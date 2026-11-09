@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    // 允许 .ts 扩展名的 import 只能在 noEmit 下用；这里是真正要出产物的构建，关掉
+    "allowImportingTsExtensions": false
+  },
+  "include": ["src"]
+}

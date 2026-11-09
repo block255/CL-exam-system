@@ -11,6 +11,9 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
 
+    // 引擎用 Node 原生类型剥离直接运行 .ts，相对 import 必须写全扩展名（importer 侧写 .ts）
+    "allowImportingTsExtensions": true,
+
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,

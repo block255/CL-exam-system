@@ -3,3 +3,30 @@ packages:
   - engine
   - desktop
   - packages/*
+
+# ── 包仓库位置 ───────────────────────────────────────────────
+# 默认 store 会落在 %LOCALAPPDATA%\pnpm\store（C 盘）；项目在 D 盘时 pnpm 会退回
+# 到工作区根建 .pnpm-store。统一压到工作区 _cache\ 下（可随时删，重建会自动下载）。
+# 相对路径按**项目根**解析：../../_cache/pnpm-store => D:\Flutter_APP_Develop\_cache\pnpm-store
+storeDir: ../../_cache/pnpm-store
+
+# ── 依赖布局 ─────────────────────────────────────────────────
+# hoisted：依赖平铺到根 node_modules。
+# 原因：pnpm 默认「隔离 + junction」布局下，包实体在 node_modules/.pnpm/，
+# 包之间靠同层兄弟目录解析；而 DSH 沙箱里 fs.realpathSync 不跟随 junction，
+# Node 保留逻辑路径 → esbuild / typescript 的平台二进制解析失败
+# （实测报错：The package "@esbuild/win32-x64" could not be found）。
+# 平铺后向上查找即可命中，受限环境与普通机器都稳定。
+nodeLinker: hoisted
+
+# ── 安装脚本放行 ─────────────────────────────────────────────
+# pnpm 默认拦截所有依赖的安装脚本；这两个必须放行：
+#  - esbuild：校验/下载平台二进制（Vite 打包与 Electron 主进程构建都要用）
+#  - electron：postinstall 下载 Electron 运行时（走 .npmrc 里的 electron_mirror）
+allowBuilds:
+  esbuild: true
+  electron: true
+
+# 关闭「依赖发布龄」门槛：pnpm 11 默认会对新发布的包询问，并把例外清单写回本文件，
+# 在锁文件已固定的前提下这只会制造噪音。
+minimumReleaseAge: 0

@@ -15,6 +15,7 @@ engine/dist/
 desktop/dist/
 desktop/release/
 desktop/out/
+packages/*/dist/
 
 # ── 发布产物：目录保留、内容不入库 ──────────────────
 dist/*

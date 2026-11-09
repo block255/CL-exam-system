@@ -17,8 +17,10 @@ $env:TEMP = Join-Path $CacheRoot 'tmp'
 $env:TMP = $env:TEMP
 $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
 $env:ELECTRON_BUILDER_BINARIES_MIRROR = 'https://npmmirror.com/mirrors/electron-builder-binaries/'
+# @electron/get 的下载缓存默认落在 %LOCALAPPDATA%\electron（工作区外，沙箱建不了目录）
+$env:electron_config_cache = Join-Path $CacheRoot 'electron'
 
-foreach ($p in @($env:npm_config_cache, $env:TEMP)) {
+foreach ($p in @($env:npm_config_cache, $env:electron_config_cache, $env:TEMP)) {
   if (-not (Test-Path -LiteralPath $p)) {
     New-Item -ItemType Directory -Force -Path $p | Out-Null
   }

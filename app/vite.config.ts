@@ -5,11 +5,13 @@ import { defineConfig } from 'vite'
 /**
  * 前端构建配置。
  *
- * 端口约定（整个项目统一，写进 notes/design/架构方案.md）：
+ * 端口约定（整个项目统一，写进 notes/design/工程配置.md）：
  *  - 5730：Vite 开发服务器（只开发时用）
  *  - 5731：引擎服务（开发/生产都是它；浏览器访问 http://127.0.0.1:5731）
  */
 export default defineConfig({
+  // 显式写 root：不依赖启动时的 cwd（从仓库根、从 app\、从桌面壳里起都能命中 app\index.html）
+  root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react()],
   resolve: {
     alias: {
