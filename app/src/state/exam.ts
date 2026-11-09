@@ -1,0 +1,217 @@
+/**
+ * 考试状态：一道试卷的作答进度。
+ *
+ * 现在只用 React useReducer 管理（还没引状态库）；数据形状对齐 notes/design/数据契约.md。
+ * 关键点：代码题的每道小问有自己的一组文件（workspace/<qid>/），互相隔离。
+ */
+import { useCallback, useMemo, useReducer } from 'react'
+import type { CodeAnswer, Paper, Question, SubQuestion } from '@hust-exam/shared'
+
+export interface ExamState {
+  paper: Paper
+  currentQuestionId: string
+  /** 选择题：subId → 选中的选项下标 */
+  choiceAnswers: Record<string, number[]>
+  /** 填空题：subId → 每个空的值 */
+  blankAnswers: Record<string, string[]>
+  /** 代码题：subId → path → 内容 */
+  codeFiles: Record<string, Record<string, string>>
+  /** 当前激活文件：subId → path */
+  activeFile: Record<string, string>
+  /** 学生是否改过代码（用于"已答"判断，初始代码不算已答） */
+  codeTouched: Record<string, boolean>
+  /** 标记待复查的题目 */
+  marks: Record<string, boolean>
+  /** 最近保存时刻（毫秒），null 表示还没保存过 */
+  savedAt: number | null
+  /** 剩余秒数（mock 由前端倒计时；正式版以服务端时间为准） */
+  remainingSec: number
+}
+
+export type ExamAction =
+  | { type: 'goto'; questionId: string }
+  | { type: 'toggleMark'; questionId: string }
+  | { type: 'choose'; subId: string; value: number[] }
+  | { type: 'fill'; subId: string; index: number; value: string }
+  | { type: 'editFile'; subId: string; path: string; content: string }
+  | { type: 'setActiveFile'; subId: string; path: string }
+  | { type: 'tick' }
+  | { type: 'saved' }
+
+function firstQuestionId(paper: Paper): string {
+  for (const section of paper.sections) {
+    const q = section.questions[0]
+    if (q) return q.id
+  }
+  return ''
+}
+
+export function createInitialState(paper: Paper): ExamState {
+  const codeFiles: Record<string, Record<string, string>> = {}
+  const activeFile: Record<string, string> = {}
+
+  for (const section of paper.sections) {
+    for (const question of section.questions) {
+      for (const sub of question.subs) {
+        if (sub.answer.kind !== 'code') continue
+        const files: Record<string, string> = {}
+        for (const f of sub.answer.files) files[f.path] = f.content
+        codeFiles[sub.id] = files
+        const first = sub.answer.files[0]
+        if (first) activeFile[sub.id] = first.path
+      }
+    }
+  }
+
+  return {
+    paper,
+    currentQuestionId: firstQuestionId(paper),
+    choiceAnswers: {},
+    blankAnswers: {},
+    codeFiles,
+    activeFile,
+    codeTouched: {},
+    marks: {},
+    savedAt: null,
+    remainingSec: paper.durationMin * 60,
+  }
+}
+
+export function examReducer(state: ExamState, action: ExamAction): ExamState {
+  switch (action.type) {
+    case 'goto':
+      return { ...state, currentQuestionId: action.questionId }
+
+    case 'toggleMark':
+      return {
+        ...state,
+        marks: { ...state.marks, [action.questionId]: !state.marks[action.questionId] },
+      }
+
+    case 'choose':
+      return {
+        ...state,
+        choiceAnswers: { ...state.choiceAnswers, [action.subId]: action.value },
+      }
+
+    case 'fill': {
+      const prev = state.blankAnswers[action.subId] ?? []
+      const next = [...prev]
+      next[action.index] = action.value
+      return { ...state, blankAnswers: { ...state.blankAnswers, [action.subId]: next } }
+    }
+
+    case 'editFile': {
+      const subFiles = state.codeFiles[action.subId] ?? {}
+      return {
+        ...state,
+        codeFiles: {
+          ...state.codeFiles,
+          [action.subId]: { ...subFiles, [action.path]: action.content },
+        },
+        codeTouched: { ...state.codeTouched, [action.subId]: true },
+      }
+    }
+
+    case 'setActiveFile':
+      return {
+        ...state,
+        activeFile: { ...state.activeFile, [action.subId]: action.path },
+      }
+
+    case 'tick':
+      return { ...state, remainingSec: Math.max(0, state.remainingSec - 1) }
+
+    case 'saved':
+      return { ...state, savedAt: Date.now() }
+
+    default:
+      return state
+  }
+}
+
+// ── 选择器 ────────────────────────────────────────────
+
+/** 展开所有小问，带上所属题目。 */
+export function flattenSubs(paper: Paper): Array<{ question: Question; sub: SubQuestion }> {
+  const out: Array<{ question: Question; sub: SubQuestion }> = []
+  for (const section of paper.sections) {
+    for (const question of section.questions) {
+      for (const sub of question.subs) out.push({ question, sub })
+    }
+  }
+  return out
+}
+
+/** 某小问是否已作答。 */
+export function isSubAnswered(state: ExamState, sub: SubQuestion): boolean {
+  switch (sub.answer.kind) {
+    case 'choice':
+      return (state.choiceAnswers[sub.id]?.length ?? 0) > 0
+    case 'blank': {
+      const values = state.blankAnswers[sub.id] ?? []
+      return values.filter((v) => v.trim().length > 0).length >= sub.answer.blanks
+    }
+    case 'code':
+      return state.codeTouched[sub.id] === true
+    default:
+      return false
+  }
+}
+
+/** 某题是否全部小问都已作答。 */
+export function isQuestionAnswered(state: ExamState, question: Question): boolean {
+  return question.subs.length > 0 && question.subs.every((sub) => isSubAnswered(state, sub))
+}
+
+/** 作答进度统计。 */
+export function progressOf(state: ExamState): { answered: number; total: number } {
+  const all = state.paper.sections.flatMap((s) => s.questions)
+  const answered = all.filter((q) => isQuestionAnswered(state, q)).length
+  return { answered, total: all.length }
+}
+
+/** 取某题里的代码小问（目前一道题最多一个编程小问）。 */
+export function codeSubOf(question: Question): { sub: SubQuestion; answer: CodeAnswer } | null {
+  for (const sub of question.subs) {
+    if (sub.answer.kind === 'code') return { sub, answer: sub.answer }
+  }
+  return null
+}
+
+/** 题目是否显示编辑器：题目声明 editor=on 且确实有代码小问。 */
+export function questionUsesEditor(question: Question): boolean {
+  return question.editor === 'on' && codeSubOf(question) !== null
+}
+
+// ── Hook ──────────────────────────────────────────────
+
+export function useExam(paper: Paper) {
+  const [state, dispatch] = useReducer(examReducer, paper, createInitialState)
+
+  const current = useMemo(() => {
+    for (const section of paper.sections) {
+      for (const question of section.questions) {
+        if (question.id === state.currentQuestionId) return { section, question }
+      }
+    }
+    return null
+  }, [paper, state.currentQuestionId])
+
+  const goto = useCallback((questionId: string) => dispatch({ type: 'goto', questionId }), [])
+  const toggleMark = useCallback((questionId: string) => dispatch({ type: 'toggleMark', questionId }), [])
+  const choose = useCallback((subId: string, value: number[]) => dispatch({ type: 'choose', subId, value }), [])
+  const fill = useCallback(
+    (subId: string, index: number, value: string) => dispatch({ type: 'fill', subId, index, value }),
+    [],
+  )
+  const editFile = useCallback(
+    (subId: string, path: string, content: string) => dispatch({ type: 'editFile', subId, path, content }),
+    [],
+  )
+  const setActiveFile = useCallback((subId: string, path: string) => dispatch({ type: 'setActiveFile', subId, path }), [])
+  const tick = useCallback(() => dispatch({ type: 'tick' }), [])
+  const markSaved = useCallback(() => dispatch({ type: 'saved' }), [])
+
+  return { state, current, goto, toggleMark, choose, fill, editFile, setActiveFile, tick, markSaved }
+}
