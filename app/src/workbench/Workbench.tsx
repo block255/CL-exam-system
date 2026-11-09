@@ -42,6 +42,14 @@ export default function Workbench() {
     }, 700)
   }, [markSaved])
 
+  // 手动保存：立即落盘（自动保存仍然生效，这只是给学生一个确定感）
+  const saveNow = useCallback(() => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    markSaved()
+    setShowSaved(true)
+    window.setTimeout(() => setShowSaved(false), 1200)
+  }, [markSaved])
+
   const onChoose = useCallback(
     (subId: string, value: number[]) => {
       choose(subId, value)
@@ -117,6 +125,7 @@ export default function Workbench() {
         studentName={mockStudent.name}
         remainingSec={state.remainingSec}
         showSaved={showSaved}
+        onSave={saveNow}
         onFinish={() => setFinishOpen(true)}
       />
 
@@ -169,6 +178,7 @@ export default function Workbench() {
                 onCursor={(line, column) => setCursor({ line, column })}
                 onRestoreFile={onRestoreFile}
                 onResetQuestion={onResetQuestion}
+                onSave={saveNow}
               />
             </>
           )}

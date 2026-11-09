@@ -1,10 +1,11 @@
-/** 顶栏：试卷标题 · 学号姓名 · 剩余时间 · 保存状态 · 交卷 */
+/** 顶栏：试卷标题 · 学号姓名 · 剩余时间 · 保存状态 · 手动保存 · 交卷 */
 export interface TopBarProps {
   title: string
   studentId: string
   studentName: string
   remainingSec: number
   showSaved: boolean
+  onSave: () => void
   onFinish: () => void
 }
 
@@ -17,7 +18,15 @@ function formatRemaining(totalSec: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`
 }
 
-export default function TopBar({ title, studentId, studentName, remainingSec, showSaved, onFinish }: TopBarProps) {
+export default function TopBar({
+  title,
+  studentId,
+  studentName,
+  remainingSec,
+  showSaved,
+  onSave,
+  onFinish,
+}: TopBarProps) {
   const urgent = remainingSec <= 5 * 60
   return (
     <header className="wb-top">
@@ -28,6 +37,9 @@ export default function TopBar({ title, studentId, studentName, remainingSec, sh
       <div className="wb-top-right">
         <span className={`wb-clock${urgent ? ' is-urgent' : ''}`}>剩余 {formatRemaining(remainingSec)}</span>
         <span className={`wb-saved${showSaved ? ' is-on' : ''}`}>✓ 已保存</span>
+        <button type="button" className="wb-save" onClick={onSave} title="立即保存当前作答（自动保存仍然生效）">
+          保存
+        </button>
         <button type="button" className="wb-finish" onClick={onFinish}>
           交卷
         </button>

@@ -13,6 +13,8 @@ export interface EditorPaneProps {
   onCursor: (line: number, column: number) => void
   onRestoreFile: () => void
   onResetQuestion: () => void
+  /** 手动保存（顶栏按钮与 Ctrl+S 共用） */
+  onSave: () => void
 }
 
 export default function EditorPane({
@@ -25,6 +27,7 @@ export default function EditorPane({
   onCursor,
   onRestoreFile,
   onResetQuestion,
+  onSave,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -32,9 +35,11 @@ export default function EditorPane({
   const suppressRef = useRef(false)
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursor)
+  const onSaveRef = useRef(onSave)
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursor
+  onSaveRef.current = onSave
 
   // 创建编辑器（只一次）
   useEffect(() => {
@@ -70,6 +75,11 @@ export default function EditorPane({
 
     const cursorSub = editor.onDidChangeCursorPosition((e) => {
       onCursorRef.current(e.position.lineNumber, e.position.column)
+    })
+
+    // Ctrl/Cmd+S：编辑器内保留 VS Code 习惯，触发"手动保存"
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      onSaveRef.current()
     })
 
     return () => {

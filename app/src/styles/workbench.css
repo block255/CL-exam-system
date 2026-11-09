@@ -627,3 +627,21 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.wb-save {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: 2px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wb-save:hover {
+  border-color: var(--fg-dim);
+}
+
+.wb-save:active {
+  background: var(--bg-3);
+}
