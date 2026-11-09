@@ -1,0 +1,44 @@
+# ══════════════════════════════════════════════════════════════════
+#  HUST C 语言上机考试 · 学生客户端 —— 仓库级忽略规则
+#
+#  仓库根 = projects\hust_CL_examination_system\（monorepo）
+#  各子包自己的构建产物也在这里统一忽略，不再各写一份。
+# ══════════════════════════════════════════════════════════════════
+
+# ── 依赖与构建中间产物 ──────────────────────────────
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+
+app/dist/
+engine/dist/
+desktop/dist/
+desktop/release/
+desktop/out/
+
+# ── 发布产物：目录保留、内容不入库 ──────────────────
+dist/*
+!dist/.gitkeep
+
+# ── 第三方二进制（体积大，由 scripts\fetch_tools.ps1 生成）──
+tools/*
+!tools/README.md
+
+# ── 原始参考资料（下载物，150 MB 级，绝不入库）──────
+references/
+
+# ── 环境与临时文件 ─────────────────────────────────
+.env
+.env.local
+*.log
+.vite/
+_cache/
+
+# ── 系统 / 编辑器 ──────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json

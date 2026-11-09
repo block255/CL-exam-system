@@ -1,0 +1,33 @@
+# 统一行尾：源码与文档一律 LF（避免 Windows CRLF 反复搅动 diff）
+# eol=lf 写在默认规则里，这样即使 clone 到的机器没配 core.eol，工作区也是 LF。
+* text=auto eol=lf
+
+*.ts     text eol=lf
+*.tsx    text eol=lf
+*.js     text eol=lf
+*.mjs    text eol=lf
+*.cjs    text eol=lf
+*.json   text eol=lf
+*.css    text eol=lf
+*.html   text eol=lf
+*.md     text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.sh     text eol=lf
+
+# Git 钩子 / 提交模板一律 LF（CRLF 会破坏 hook 的 shebang）
+.githooks/* text eol=lf
+.gitmessage text eol=lf
+
+# Windows 脚本保持 CRLF；.ps1 还必须带 UTF-8 BOM（由提交者保证，
+# 见 CONTRIBUTING §2「脚本编码铁律」）
+*.ps1    text eol=crlf
+*.cmd    text eol=crlf
+*.bat    text eol=crlf
+
+# 二进制
+*.png    binary
+*.jpg    binary
+*.ico    binary
+*.woff2  binary
+*.ttf    binary

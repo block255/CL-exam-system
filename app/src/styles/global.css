@@ -1,0 +1,65 @@
+/* 骨架期的最小样式：只保证「看起来不是默认白页」，同时先把配色变量定死。
+   真正的 VS Code 深色主题在 workbench 批次里随工作台一起做，
+   这里只放变量 + 引导页样式，避免过早形成第二套设计语言。 */
+
+:root {
+  --bg: #1e1e1e;
+  --bg-elevated: #252526;
+  --fg: #d4d4d4;
+  --fg-dim: #9d9d9d;
+  --accent: #0e639c;
+  --border: #3c3c3c;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.boot {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 48px;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.boot h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.boot .tag {
+  margin: 0;
+  color: var(--fg-dim);
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+}
+
+.boot .next {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  color: var(--fg-dim);
+  font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+  font-size: 13px;
+}

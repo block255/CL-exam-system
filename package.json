@@ -1,0 +1,19 @@
+{
+  "name": "hust-cl-exam-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HUST C 语言上机考试学生客户端（Windows + Web，VS Code 手感编辑器）",
+  "packageManager": "pnpm@11.21.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @hust-exam/app dev",
+    "dev:engine": "pnpm --filter @hust-exam/engine dev",
+    "dev:desktop": "pnpm --filter @hust-exam/desktop dev",
+    "build:web": "pnpm --filter @hust-exam/app build",
+    "build:engine": "pnpm --filter @hust-exam/engine build",
+    "typecheck": "pnpm -r --parallel typecheck"
+  }
+}

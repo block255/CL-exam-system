@@ -1,0 +1,5 @@
+packages:
+  - app
+  - engine
+  - desktop
+  - packages/*

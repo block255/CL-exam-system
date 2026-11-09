@@ -1,0 +1,33 @@
+#!/bin/sh
+# 校验提交标题：type(scope): subject
+# 启用：git config core.hooksPath .githooks
+# 说明：只拦类型/格式；标题超长只提示（中文字符数按 locale 可能不准）。
+#
+# ⚠️ 已知限制：DSH 的沙箱里 sh.exe 起不来（命名管道被禁），
+#    所以本钩子只在**用户本地终端**生效；AI 会话里的提交由 AI 自觉遵守格式。
+
+msg_file="$1"
+subject=$(grep -v '^#' "$msg_file" | sed '/^[[:space:]]*$/d' | head -n 1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|test|refactor|chore|build|ci|revert)(\([a-z0-9_./-]+\))?: .+'; then
+  echo "提交标题不符合格式：type(scope): subject" >&2
+  echo "允许的 type: feat fix docs test refactor chore build ci revert" >&2
+  echo "示例: feat(editor): Monaco 编辑器接入命令面板" >&2
+  echo "（标题不要用批次号/时间；过程写进正文）" >&2
+  exit 1
+fi
+
+len=$(printf '%s' "$subject" | wc -m | tr -d ' ')
+if [ "$len" -gt 72 ]; then
+  echo "提示：标题 $len 字符，建议 ≤72（不阻塞提交）" >&2
+fi
+
+case "$subject" in
+  *.|*。) echo "提示：标题不要以句号结尾（不阻塞提交）" >&2 ;;
+esac
+
+exit 0

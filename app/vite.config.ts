@@ -1,0 +1,28 @@
+import { fileURLToPath, URL } from 'node:url'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+/**
+ * 前端构建配置。
+ *
+ * 端口约定（整个项目统一，写进 notes/design/架构方案.md）：
+ *  - 5730：Vite 开发服务器（只开发时用）
+ *  - 5731：引擎服务（开发/生产都是它；浏览器访问 http://127.0.0.1:5731）
+ */
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      // 共享包直接指向源码：monorepo 里省掉一次构建，类型也对得上
+      '@hust-exam/shared': fileURLToPath(new URL('../packages/shared/src/index.ts', import.meta.url)),
+    },
+  },
+  server: {
+    port: 5730,
+    strictPort: true,
+  },
+  build: {
+    outDir: 'dist',
+    sourcemap: true,
+  },
+})
