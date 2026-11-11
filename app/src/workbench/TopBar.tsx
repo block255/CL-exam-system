@@ -1,4 +1,4 @@
-/** 顶栏：试卷标题 · 学号姓名 · 剩余时间 · 保存状态 · 手动保存 · 交卷 */
+/** 顶栏：试卷标题 · 学号姓名 · 剩余时间 · 保存状态 · 手动保存 · 快捷键 · 交卷 */
 export interface TopBarProps {
   title: string
   studentId: string
@@ -6,6 +6,7 @@ export interface TopBarProps {
   remainingSec: number
   showSaved: boolean
   onSave: () => void
+  onShortcuts: () => void
   onFinish: () => void
 }
 
@@ -25,6 +26,7 @@ export default function TopBar({
   remainingSec,
   showSaved,
   onSave,
+  onShortcuts,
   onFinish,
 }: TopBarProps) {
   const urgent = remainingSec <= 5 * 60
@@ -39,6 +41,9 @@ export default function TopBar({
         <span className={`wb-saved${showSaved ? ' is-on' : ''}`}>✓ 已保存</span>
         <button type="button" className="wb-save" onClick={onSave} title="立即保存当前作答（自动保存仍然生效）">
           保存
+        </button>
+        <button type="button" className="wb-keys-btn" onClick={onShortcuts} title="键盘快捷键（F1）">
+          ⌨
         </button>
         <button type="button" className="wb-finish" onClick={onFinish}>
           交卷

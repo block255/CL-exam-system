@@ -25,6 +25,8 @@ export const mockPaper: Paper = {
     paste: false,
     debug: false,
     drawer: false,
+    diagnostics: 'all',
+    diff: 'detail',
     languages: ['c'],
   },
   sections: [
@@ -119,6 +121,11 @@ export const mockPaper: Paper = {
                   {
                     path: 'util.h',
                     content: '#pragma once\n\nint count_upper(const char *s);\n',
+                  },
+                  {
+                    path: 'util.c',
+                    content:
+                      '#include "util.h"\n\nint count_upper(const char *s)\n{\n    /* TODO: 统计 s 里大写字母的个数 */\n    return 0;\n}\n',
                   },
                 ],
                 presets: [

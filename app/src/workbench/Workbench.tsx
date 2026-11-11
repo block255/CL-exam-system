@@ -1,12 +1,19 @@
-/** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 状态栏 */
+/** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 底部面板 / 状态栏 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mockPaper, mockStudent } from '../mock/paper'
 import { codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../state/exam'
-import EditorPane from './EditorPane'
+import { useRun, type RunRequest } from '../engine/useRun'
+import BottomPanel from './BottomPanel'
+import EditorPane, { type EditorApi } from './EditorPane'
 import LeftPanel from './LeftPanel'
 import QuestionView from './QuestionView'
+import ShortcutsModal from './ShortcutsModal'
 import StatusBar from './StatusBar'
 import TopBar from './TopBar'
+
+/** 状态栏高度，算面板可拖范围时要用 */
+const STATUS_H = 24
+const PANEL_MIN = 100
 
 export default function Workbench() {
   const exam = useExam(mockPaper)
@@ -18,19 +25,41 @@ export default function Workbench() {
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
   const [showSaved, setShowSaved] = useState(false)
   const [finishOpen, setFinishOpen] = useState(false)
+  const [keysOpen, setKeysOpen] = useState(false)
+  const [panelHeight, setPanelHeight] = useState(180)
+  const [panelCollapsed, setPanelCollapsed] = useState(false)
   const saveTimer = useRef<number | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
+  const draggingPanelRef = useRef(false)
+  const editorApiRef = useRef<EditorApi | null>(null)
+
+  const run = useRun()
 
   const question = current?.question ?? null
   const hasEditor = question !== null && questionUsesEditor(question)
   const codeFound = question ? codeSubOf(question) : null
+  const presets = codeFound?.answer.presets ?? []
 
   // 计时（mock：本地倒计时；正式版以服务端时间为准）
   useEffect(() => {
     const id = window.setInterval(() => tick(), 1000)
     return () => window.clearInterval(id)
   }, [tick])
+
+  // 切题：停掉上一个运行，清空面板内容与波浪线
+  useEffect(() => {
+    run.stop()
+    run.reset()
+    editorApiRef.current?.setMarkers([])
+    // run.stop / run.reset 都是稳定引用，这里只跟题号走
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.currentQuestionId])
+
+  // 编译诊断 → 编辑器波浪线
+  useEffect(() => {
+    editorApiRef.current?.setMarkers(run.diagnostics)
+  }, [run.diagnostics])
 
   // 自动保存的"闪一下"
   const pingSaved = useCallback(() => {
@@ -96,7 +125,71 @@ export default function Workbench() {
     pingSaved()
   }, [codeFound, editFile, pingSaved])
 
-  // 分隔条拖拽
+  // ── 运行测试 ──────────────────────────────────────────
+
+  const buildRequest = useCallback((): RunRequest | null => {
+    if (!question || !codeFound) return null
+    const files = state.codeFiles[codeFound.sub.id] ?? {}
+    return {
+      examId: state.paper.examId,
+      questionId: question.id,
+      language: codeFound.answer.language,
+      entryFile: codeFound.answer.entryFile,
+      files: Object.entries(files).map(([path, content]) => ({ path, content })),
+      compileArgs: codeFound.answer.compileArgs,
+      timeLimitMs: codeFound.answer.timeLimitMs,
+    }
+  }, [question, codeFound, state.codeFiles, state.paper.examId])
+
+  const runCustom = useCallback(() => {
+    const request = buildRequest()
+    if (request === null) return
+    setPanelCollapsed(false)
+    void run.startCustom(request)
+  }, [buildRequest, run])
+
+  const runPreset = useCallback(() => {
+    const request = buildRequest()
+    if (request === null || presets.length === 0) return
+    setPanelCollapsed(false)
+    void run.startPresets(request, presets)
+  }, [buildRequest, presets, run])
+
+  // 快捷键：只在这里注册"编辑器之外"的键；编辑器内的交给 Monaco
+  const handlersRef = useRef({ runCustom, setKeysOpen, keysOpen, setPanelCollapsed })
+  handlersRef.current = { runCustom, setKeysOpen, keysOpen, setPanelCollapsed }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const current = handlersRef.current
+
+      if (event.key === 'F1') {
+        event.preventDefault()
+        current.setKeysOpen(!current.keysOpen)
+        return
+      }
+      if (event.key === 'Escape' && current.keysOpen) {
+        current.setKeysOpen(false)
+        return
+      }
+      if (event.code === 'Backquote' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        current.setPanelCollapsed((prev) => !prev)
+        return
+      }
+      if (event.ctrlKey && event.altKey && event.code === 'KeyN') {
+        event.preventDefault()
+        current.runCustom()
+      }
+    }
+
+    // 捕获阶段：抢在 Monaco 与浏览器默认行为之前
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
+
+  // ── 拖拽 ──────────────────────────────────────────────
+
   const onDividerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     draggingRef.current = true
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -114,6 +207,22 @@ export default function Workbench() {
     e.currentTarget.releasePointerCapture(e.pointerId)
   }, [])
 
+  const onPanelResizeStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    draggingPanelRef.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }, [])
+  const onPanelResizeMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingPanelRef.current) return
+    const next = window.innerHeight - STATUS_H - e.clientY
+    setPanelHeight(Math.min(window.innerHeight * 0.5, Math.max(PANEL_MIN, next)))
+  }, [])
+  const onPanelResizeEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    draggingPanelRef.current = false
+    e.currentTarget.releasePointerCapture(e.pointerId)
+  }, [])
+
+  // ── 交卷 ──────────────────────────────────────────────
+
   const unanswered = flatQuestions.filter((q) => !isQuestionAnswered(state, q)).length
   const markedCount = Object.values(state.marks).filter(Boolean).length
 
@@ -126,6 +235,7 @@ export default function Workbench() {
         remainingSec={state.remainingSec}
         showSaved={showSaved}
         onSave={saveNow}
+        onShortcuts={() => setKeysOpen(true)}
         onFinish={() => setFinishOpen(true)}
       />
 
@@ -173,12 +283,40 @@ export default function Workbench() {
                 answer={codeFound.answer}
                 files={state.codeFiles[codeFound.sub.id] ?? {}}
                 activePath={state.activeFile[codeFound.sub.id]}
+                runPhase={run.phase}
+                hasPresets={presets.length > 0}
+                apiRef={editorApiRef}
                 onChange={(path, content) => onEditFile(codeFound.sub.id, path, content)}
                 onActivateFile={(path) => exam.setActiveFile(codeFound.sub.id, path)}
                 onCursor={(line, column) => setCursor({ line, column })}
                 onRestoreFile={onRestoreFile}
                 onResetQuestion={onResetQuestion}
                 onSave={saveNow}
+                onRunPreset={runPreset}
+                onRunCustom={runCustom}
+                onStop={run.stop}
+                panel={
+                  <BottomPanel
+                    tab={run.tab}
+                    onTab={run.setTab}
+                    phase={run.phase}
+                    lines={run.lines}
+                    cases={run.cases}
+                    diagnostics={run.diagnostics}
+                    exitInfo={run.exitInfo}
+                    height={panelHeight}
+                    collapsed={panelCollapsed}
+                    onToggleCollapse={() => setPanelCollapsed((prev) => !prev)}
+                    onResizeStart={onPanelResizeStart}
+                    onResizeMove={onPanelResizeMove}
+                    onResizeEnd={onPanelResizeEnd}
+                    onStdin={run.sendStdin}
+                    onEof={run.sendEof}
+                    onStop={run.stop}
+                    onClear={run.clearTerminal}
+                    onJump={(diagnostic) => editorApiRef.current?.goto(diagnostic.file, diagnostic.line, diagnostic.column)}
+                  />
+                }
               />
             </>
           )}
@@ -192,6 +330,8 @@ export default function Workbench() {
         showSaved={showSaved}
         hasEditor={hasEditor}
       />
+
+      {keysOpen && <ShortcutsModal onClose={() => setKeysOpen(false)} />}
 
       {finishOpen && (
         <div className="wb-modal-mask" onClick={() => setFinishOpen(false)}>

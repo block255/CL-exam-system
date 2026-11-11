@@ -1,0 +1,143 @@
+/** 底部面板：测试用例 / 终端 / 编译问题 */
+import { useMemo } from 'react'
+import type { BuildDiagnostic, ExitInfo } from '@hust-exam/shared'
+import type { CaseResult, PanelTab, RunPhase, TerminalLine } from '../engine/useRun'
+import CaseTable from './CaseTable'
+import TerminalView from './TerminalView'
+
+export interface BottomPanelProps {
+  tab: PanelTab
+  onTab: (tab: PanelTab) => void
+  phase: RunPhase
+  lines: TerminalLine[]
+  cases: CaseResult[]
+  diagnostics: BuildDiagnostic[]
+  exitInfo: ExitInfo | null
+  height: number
+  collapsed: boolean
+  onToggleCollapse: () => void
+  onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void
+  onResizeMove: (event: React.PointerEvent<HTMLDivElement>) => void
+  onResizeEnd: (event: React.PointerEvent<HTMLDivElement>) => void
+  onStdin: (text: string) => void
+  onEof: () => void
+  onStop: () => void
+  onClear: () => void
+  onJump: (diagnostic: BuildDiagnostic) => void
+}
+
+export default function BottomPanel({
+  tab,
+  onTab,
+  phase,
+  lines,
+  cases,
+  diagnostics,
+  exitInfo,
+  height,
+  collapsed,
+  onToggleCollapse,
+  onResizeStart,
+  onResizeMove,
+  onResizeEnd,
+  onStdin,
+  onEof,
+  onStop,
+  onClear,
+  onJump,
+}: BottomPanelProps) {
+  const problemCount = diagnostics.filter((d) => d.severity !== 'note').length
+  const passed = useMemo(() => cases.filter((c) => c.status === 'pass').length, [cases])
+
+  return (
+    <section className="wb-panel" style={collapsed ? { height: 34 } : { height }}>
+      {!collapsed && (
+        <div
+          className="wb-panel-resizer"
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+        />
+      )}
+
+      <div className="wb-panel-tabs">
+        <button
+          type="button"
+          className={`wb-panel-tab${tab === 'cases' ? ' is-active' : ''}`}
+          onClick={() => onTab('cases')}
+        >
+          测试用例
+          {cases.length > 0 && (
+            <span className="wb-panel-badge">
+              {passed}/{cases.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className={`wb-panel-tab${tab === 'terminal' ? ' is-active' : ''}`}
+          onClick={() => onTab('terminal')}
+        >
+          终端
+        </button>
+        <button
+          type="button"
+          className={`wb-panel-tab${tab === 'problems' ? ' is-active' : ''}`}
+          onClick={() => onTab('problems')}
+        >
+          编译问题
+          {problemCount > 0 && <span className="wb-panel-badge is-warn">{problemCount}</span>}
+        </button>
+
+        <div className="wb-panel-actions">
+          {tab === 'terminal' && (
+            <button type="button" className="wb-ghost" onClick={onClear} title="清空终端输出">
+              清屏
+            </button>
+          )}
+          <button type="button" className="wb-ghost" onClick={onToggleCollapse}>
+            {collapsed ? '⌃ 展开' : '⌄ 收起'}
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="wb-panel-body">
+          {tab === 'cases' && <CaseTable cases={cases} />}
+          {tab === 'terminal' && (
+            <TerminalView
+              lines={lines}
+              phase={phase}
+              exitInfo={exitInfo}
+              onStdin={onStdin}
+              onEof={onEof}
+              onStop={onStop}
+            />
+          )}
+          {tab === 'problems' &&
+            (diagnostics.length === 0 ? (
+              <div className="wb-term-empty">没有编译问题。</div>
+            ) : (
+              <div className="wb-problems">
+                {diagnostics.map((item, index) => (
+                  <button
+                    key={`${item.file}-${item.line}-${item.column}-${index}`}
+                    type="button"
+                    className={`wb-problem is-${item.severity}`}
+                    onClick={() => onJump(item)}
+                    title="跳到出错位置"
+                  >
+                    <span className="wb-problem-where">
+                      {item.file}:{item.line}:{item.column}
+                    </span>
+                    <span className="wb-problem-msg">{item.message}</span>
+                    <span className="wb-problem-sev">{item.severity}</span>
+                  </button>
+                ))}
+              </div>
+            ))}
+        </div>
+      )}
+    </section>
+  )
+}

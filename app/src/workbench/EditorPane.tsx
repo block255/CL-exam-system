@@ -1,13 +1,28 @@
-/** 编辑器区：标签页 + Monaco + 工具栏 */
+/** 编辑器区：标签页 + Monaco + 运行条 + 底部面板 */
 import { useEffect, useRef } from 'react'
-import type { CodeAnswer, SubQuestion } from '@hust-exam/shared'
+import type { BuildDiagnostic, CodeAnswer, SubQuestion } from '@hust-exam/shared'
 import { ensureTheme, languageFromPath, monaco, THEME_NAME } from '../editor/monaco'
+import type { RunPhase } from '../engine/useRun'
+
+/** 给外部（问题列表、快捷键）用的编辑器能力 */
+export interface EditorApi {
+  /** 跳到某个文件的某一行（顺带切模型） */
+  goto(path: string, line: number, column: number): void
+  /** 把编译诊断画成波浪线 */
+  setMarkers(diagnostics: BuildDiagnostic[]): void
+}
 
 export interface EditorPaneProps {
   sub: SubQuestion
   answer: CodeAnswer
   files: Record<string, string>
   activePath: string | undefined
+  runPhase: RunPhase
+  hasPresets: boolean
+  /** 由父组件持有：面板里的"编译问题"要能跳转 */
+  apiRef: React.MutableRefObject<EditorApi | null>
+  /** 底部面板（由父组件渲染后塞进来，保持布局在编辑器列内） */
+  panel: React.ReactNode
   onChange: (path: string, content: string) => void
   onActivateFile: (path: string) => void
   onCursor: (line: number, column: number) => void
@@ -15,6 +30,15 @@ export interface EditorPaneProps {
   onResetQuestion: () => void
   /** 手动保存（顶栏按钮与 Ctrl+S 共用） */
   onSave: () => void
+  onRunPreset: () => void
+  onRunCustom: () => void
+  onStop: () => void
+}
+
+function markerSeverity(severity: BuildDiagnostic['severity']): monaco.MarkerSeverity {
+  if (severity === 'error') return monaco.MarkerSeverity.Error
+  if (severity === 'warning') return monaco.MarkerSeverity.Warning
+  return monaco.MarkerSeverity.Info
 }
 
 export default function EditorPane({
@@ -22,12 +46,19 @@ export default function EditorPane({
   answer,
   files,
   activePath,
+  runPhase,
+  hasPresets,
+  apiRef,
+  panel,
   onChange,
   onActivateFile,
   onCursor,
   onRestoreFile,
   onResetQuestion,
   onSave,
+  onRunPreset,
+  onRunCustom,
+  onStop,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -36,10 +67,16 @@ export default function EditorPane({
   const onChangeRef = useRef(onChange)
   const onCursorRef = useRef(onCursor)
   const onSaveRef = useRef(onSave)
+  const onActivateFileRef = useRef(onActivateFile)
+  const filesRef = useRef(files)
+  const subIdRef = useRef(sub.id)
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursor
   onSaveRef.current = onSave
+  onActivateFileRef.current = onActivateFile
+  filesRef.current = files
+  subIdRef.current = sub.id
 
   // 创建编辑器（只一次）
   useEffect(() => {
@@ -90,6 +127,57 @@ export default function EditorPane({
     }
   }, [])
 
+  // 对外的能力（每次渲染重建，闭包里始终是最新的 files）
+  apiRef.current = {
+    goto(path: string, line: number, column: number) {
+      const editor = editorRef.current
+      if (!editor) return
+      const sid = subIdRef.current
+      const uri = monaco.Uri.parse(`inmemory://exam/${sid}/${path}`)
+      let model = monaco.editor.getModel(uri)
+      if (!model) model = monaco.editor.createModel(filesRef.current[path] ?? '', languageFromPath(path), uri)
+      if (editor.getModel() !== model) {
+        suppressRef.current = true
+        editor.setModel(model)
+        suppressRef.current = false
+      }
+      currentPathRef.current = path
+      editor.setPosition({ lineNumber: Math.max(1, line), column: Math.max(1, column) })
+      editor.revealPositionInCenter({ lineNumber: Math.max(1, line), column: Math.max(1, column) })
+      editor.focus()
+      onActivateFileRef.current(path)
+    },
+    setMarkers(diagnostics: BuildDiagnostic[]) {
+      const sid = subIdRef.current
+      const byFile = new Map<string, BuildDiagnostic[]>()
+      for (const item of diagnostics) {
+        const list = byFile.get(item.file) ?? []
+        list.push(item)
+        byFile.set(item.file, list)
+      }
+      for (const path of Object.keys(filesRef.current)) {
+        const uri = monaco.Uri.parse(`inmemory://exam/${sid}/${path}`)
+        const model = monaco.editor.getModel(uri)
+        if (!model) continue
+        const list = byFile.get(path) ?? []
+        monaco.editor.setModelMarkers(
+          model,
+          'exam-build',
+          list
+            .filter((item) => item.line > 0)
+            .map((item) => ({
+              severity: markerSeverity(item.severity),
+              message: item.message,
+              startLineNumber: item.line,
+              startColumn: Math.max(1, item.column),
+              endLineNumber: item.line,
+              endColumn: Math.max(1, item.column) + 1,
+            })),
+        )
+      }
+    },
+  }
+
   // 切换文件：建/取 model 并挂上去
   useEffect(() => {
     const editor = editorRef.current
@@ -127,6 +215,7 @@ export default function EditorPane({
   }, [sub.id])
 
   const paths = Object.keys(files)
+  const busy = runPhase !== 'idle'
 
   return (
     <section className="wb-editor">
@@ -159,18 +248,26 @@ export default function EditorPane({
       <div ref={hostRef} className="wb-editor-host" />
 
       <div className="wb-runbar">
-        <button type="button" className="wb-run" disabled title="接入引擎后可用">
-          ▶ 运行测试（预设）
+        <span className="wb-run-label">运行测试</span>
+        <button
+          type="button"
+          className="wb-run"
+          onClick={onRunPreset}
+          disabled={busy || !hasPresets}
+          title={hasPresets ? '跑本题附带的预设用例，只给差异提示' : '本题没有预设用例'}
+        >
+          ▶ 预设
         </button>
-        <button type="button" className="wb-run" disabled title="接入引擎后可用">
-          ▶ 运行测试（自定义）
-          <kbd>Ctrl+Alt+N</kbd>
+        <button type="button" className="wb-run" onClick={onRunCustom} disabled={busy} title="用你输入的 stdin 跑一次，只看输出">
+          ▶ 自定义 <kbd>Ctrl+Alt+N</kbd>
         </button>
-        <button type="button" className="wb-run wb-run-stop" disabled title="接入引擎后可用">
+        <button type="button" className="wb-run wb-run-stop" onClick={onStop} disabled={!busy}>
           ■ 停止
         </button>
-        <span className="wb-run-hint">运行测试将在接入引擎后可用</span>
+        {busy && <span className="wb-run-hint">{runPhase === 'building' ? '编译中…' : '运行中…'}</span>}
       </div>
+
+      {panel}
     </section>
   )
 }
