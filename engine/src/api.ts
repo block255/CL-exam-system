@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { WebSocket } from 'ws'
 import { Notify, Rpc, type EngineInfo, type RunEvent, type RunStartParams } from '@hust-exam/shared'
 import { compileQuestion } from './build.ts'
-import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from './config.ts'
+import { DEFAULT_MEMORY_LIMIT_MB, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from './config.ts'
 import { envWithToolchain, getPack, type LanguagePack } from './languages.ts'
 import { startProcess, type Runner } from './runner.ts'
 import { cleanBuild, materializeWorkspace, pathsOf } from './workspace.ts'
@@ -190,6 +190,8 @@ async function handleRunStart(id: unknown, params: RunStartParams, ctx: ApiConte
         ? Math.min(MAX_TIMEOUT_MS, Math.max(1000, requested))
         : Math.min(DEFAULT_TIMEOUT_MS, pack.timeoutMs ?? DEFAULT_TIMEOUT_MS)
 
+  const memoryLimitMb = params.memoryLimitMb ?? pack.memoryLimitMb ?? DEFAULT_MEMORY_LIMIT_MB
+
   let runner: Runner
   try {
     runner = startProcess(
@@ -198,6 +200,7 @@ async function handleRunStart(id: unknown, params: RunStartParams, ctx: ApiConte
         cwd: paths.workspaceDir,
         env: envWithToolchain(pack, join(paths.buildDir, 'tmp')),
         timeoutMs,
+        memoryLimitMb,
       },
       {
         onStdout: (data) => emit({ type: 'stdout', data }),

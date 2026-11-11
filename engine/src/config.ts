@@ -46,6 +46,16 @@ export const RUNTIME_DIR = join(ENGINE_ROOT, 'runtime')
 export const DEFAULT_TIMEOUT_MS = 10_000
 /** 题目级时限的上限，防止试卷里写个 300000 把学生晾在那儿 */
 export const MAX_TIMEOUT_MS = 60_000
+
+/**
+ * 学生程序的内存上限（MB）。
+ *
+ * 这不是判题标准（判分的内存限制在服务端），只是**别让一个失控程序把机房机器拖死**。
+ * 正常 C 作业只有几 MB，512 MB 是 100 倍余量；8 GB 机器上占 6%，不会触发换页风暴。
+ */
+export const DEFAULT_MEMORY_LIMIT_MB = 512
+/** 多久查一次子进程内存；漏检窗口越大越容易多吃几百 MB */
+export const MEMORY_POLL_MS = 500
 /** 单次运行的输出上限（字节），超出截断并终止 */
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 /** 编译超时（毫秒）——比运行宽松得多 */

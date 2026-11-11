@@ -81,6 +81,8 @@ export interface RunStartParams {
   compileArgs?: string[]
   /** 运行超时（毫秒）：**0 = 不限时**（自定义运行）；不给则用默认值/语言包 */
   timeoutMs?: number
+  /** 内存上限（MB），超了直接终止；不给则用默认 512 MB */
+  memoryLimitMb?: number
   /** 建好后立即写入并关闭 stdin（预设用例用）；不给则保持打开，学生边跑边输 */
   stdin?: string
   /** 复用该题上一次成功的编译产物，不重新编译（同一批用例的第 2 个开始用） */
@@ -92,7 +94,7 @@ export interface RunStartResult {
 }
 
 /** 一次运行为什么结束的 */
-export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated'
+export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated' | 'mem'
 
 /**
  * 一次运行的事件序列：
@@ -120,7 +122,7 @@ export type RunEvent =
 // ── 退出原因的人话版 ────────────────────────────────────
 
 export interface ExitInfo {
-  kind: 'ok' | 'nonzero' | 'crash' | 'timeout' | 'killed' | 'truncated'
+  kind: 'ok' | 'nonzero' | 'crash' | 'timeout' | 'killed' | 'truncated' | 'memory'
   /** 直接给界面显示的中文短说明 */
   label: string
 }
@@ -145,6 +147,7 @@ export function describeExit(exitCode: number | null, stopReason: StopReason): E
   if (stopReason === 'timeout') return { kind: 'timeout', label: '运行超时' }
   if (stopReason === 'killed') return { kind: 'killed', label: '已停止' }
   if (stopReason === 'truncated') return { kind: 'truncated', label: '输出超限，已终止' }
+  if (stopReason === 'mem') return { kind: 'memory', label: '内存超限，已终止' }
   if (exitCode === null) return { kind: 'crash', label: '异常结束（没有退出码）' }
   if (exitCode === 0) return { kind: 'ok', label: '正常结束' }
 

@@ -32,6 +32,8 @@ export interface LanguagePack {
   run: { command: string[] }
   /** 单次运行超时（毫秒）；与请求取较小值 */
   timeoutMs?: number
+  /** 单次运行的内存上限（MB）；不给则用引擎默认 */
+  memoryLimitMb?: number
   capabilities?: string[]
   template?: string
   /** ↓ 运行时填写的探测结果 */

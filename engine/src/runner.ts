@@ -7,9 +7,9 @@
  * 逐次发 WS 消息会把前端和通道打满。这里攒 16 ms 发一批，肉眼看不出延迟。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { MAX_OUTPUT_BYTES } from './config.ts'
+import { MAX_OUTPUT_BYTES, MEMORY_POLL_MS } from './config.ts'
 
-export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated'
+export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated' | 'mem'
 
 export interface RunResult {
   exitCode: number | null
@@ -53,6 +53,60 @@ function killTree(child: ChildProcess): void {
   }
 }
 
+/**
+ * 从 `tasklist /FO CSV /NH` 的一行里取内存（KB）。
+ *
+ * 形如：`"main.exe","1234","Console","1","12,345 K"`。
+ * 解析不出来就当没测到（宁可不杀，也不误杀）。
+ */
+function parseTasklistKb(csv: string): number | undefined {
+  const line = csv.trim().split(/\r?\n/)[0]
+  if (line === undefined || line === '') return undefined
+  const fields = line.split('","')
+  const last = fields[fields.length - 1]
+  if (last === undefined) return undefined
+  const match = /([\d.,\s]+)\s*K/i.exec(last)
+  if (match === null) return undefined
+  const digits = (match[1] ?? '').replace(/[^\d]/g, '')
+  if (digits === '') return undefined
+  return Number(digits)
+}
+
+/**
+ * 内存看门狗：每 500 ms 问一次子进程吃多少，超了就回调。
+ *
+ * Node 没有读子进程内存的接口，也不想为这一个数引原生模块（沙箱里也编不了），
+ * 所以用 tasklist 轮询。看的是 WorkingSet（"Mem Usage"）——学生跑飞通常是
+ * malloc 之后真的写了，页面被触碰，WorkingSet 会涨；只分配不碰不会拖死机器。
+ *
+ * @returns 停止监听的函数
+ */
+function watchMemory(pid: number, limitBytes: number, onExceed: () => void): () => void {
+  if (process.platform !== 'win32') return () => {}
+
+  let stopped = false
+  const timer = setInterval(() => {
+    if (stopped) return
+    const probe = spawn('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true })
+    let out = ''
+    probe.stdout?.setEncoding('utf8')
+    probe.stdout?.on('data', (chunk: string) => {
+      out += chunk
+    })
+    probe.on('error', () => {})
+    probe.on('close', () => {
+      if (stopped) return
+      const kb = parseTasklistKb(out)
+      if (kb !== undefined && kb * 1024 > limitBytes) onExceed()
+    })
+  }, MEMORY_POLL_MS)
+
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
+}
+
 export function startProcess(
   input: {
     command: string[]
@@ -60,6 +114,8 @@ export function startProcess(
     env?: NodeJS.ProcessEnv
     timeoutMs: number
     outputLimitBytes?: number
+    /** 内存上限（MB）；不给就不盯 */
+    memoryLimitMb?: number
   },
   hooks: RunnerHooks,
 ): Runner {
@@ -107,9 +163,19 @@ export function startProcess(
     settled = true
     if (timer !== undefined) clearTimeout(timer)
     if (flushTimer !== undefined) clearTimeout(flushTimer)
+    stopWatch?.()
     flush() // 收尾把剩下的吐干净
     hooks.onExit({ exitCode, stopReason, durationMs: Date.now() - started })
   }
+
+  const stopWatch =
+    child.pid !== undefined && (input.memoryLimitMb ?? 0) > 0
+      ? watchMemory(child.pid, (input.memoryLimitMb as number) * 1024 * 1024, () => {
+          if (settled) return
+          stopReason = 'mem'
+          killTree(child)
+        })
+      : undefined
 
   let timer: NodeJS.Timeout | undefined
   if (Number.isFinite(input.timeoutMs) && input.timeoutMs > 0) {
