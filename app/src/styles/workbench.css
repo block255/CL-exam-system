@@ -652,10 +652,11 @@
   border: 1px solid var(--border);
   color: var(--fg-dim);
   border-radius: 2px;
-  padding: 4px 8px;
-  font-size: 13px;
+  padding: 5px 10px;
+  font-size: 12px;
   cursor: pointer;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .wb-keys-btn:hover {

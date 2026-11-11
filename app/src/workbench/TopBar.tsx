@@ -43,7 +43,7 @@ export default function TopBar({
           保存
         </button>
         <button type="button" className="wb-keys-btn" onClick={onShortcuts} title="键盘快捷键（F1）">
-          ⌨
+          ⌨ 快捷键
         </button>
         <button type="button" className="wb-finish" onClick={onFinish}>
           交卷
