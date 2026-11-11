@@ -302,7 +302,8 @@ export function useRun() {
     (text: string) => {
       const runId = activeRun.current
       if (runId === null) return
-      append('stdin', `> ${text}\n`)
+      // 字符已经在终端里显示过了（内联输入），这里只把这一行落到输出流里
+      append('stdin', `${text}\n`)
       void engine.call(Rpc.runStdin, { runId, text: `${text}\n` })
     },
     [append],

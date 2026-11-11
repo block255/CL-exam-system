@@ -11,9 +11,12 @@ import ShortcutsModal from './ShortcutsModal'
 import StatusBar from './StatusBar'
 import TopBar from './TopBar'
 
-/** 状态栏高度，算面板可拖范围时要用 */
+/** 状态栏高度、顶栏高度：算面板比例时要用 */
 const STATUS_H = 24
+const TOP_H = 44
 const PANEL_MIN = 100
+/** 底部面板默认占编辑器列高的比例（用户 2026-11-11 定） */
+const DEFAULT_PANEL_RATIO = 0.382
 
 export default function Workbench() {
   const exam = useExam(mockPaper)
@@ -26,8 +29,9 @@ export default function Workbench() {
   const [showSaved, setShowSaved] = useState(false)
   const [finishOpen, setFinishOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
-  const [panelHeight, setPanelHeight] = useState(180)
+  const [panelRatio, setPanelRatio] = useState(DEFAULT_PANEL_RATIO)
   const [panelCollapsed, setPanelCollapsed] = useState(false)
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   const saveTimer = useRef<number | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
@@ -35,6 +39,16 @@ export default function Workbench() {
   const editorApiRef = useRef<EditorApi | null>(null)
 
   const run = useRun()
+
+  // 面板高度按**比例**算，窗口缩放也跟着走（写死像素时缩窗口会挤爆编辑器）
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const columnHeight = Math.max(240, viewportHeight - TOP_H - STATUS_H)
+  const panelHeight = Math.max(PANEL_MIN, Math.round(columnHeight * panelRatio))
 
   const question = current?.question ?? null
   const hasEditor = question !== null && questionUsesEditor(question)
@@ -211,11 +225,14 @@ export default function Workbench() {
     draggingPanelRef.current = true
     e.currentTarget.setPointerCapture(e.pointerId)
   }, [])
-  const onPanelResizeMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingPanelRef.current) return
-    const next = window.innerHeight - STATUS_H - e.clientY
-    setPanelHeight(Math.min(window.innerHeight * 0.5, Math.max(PANEL_MIN, next)))
-  }, [])
+  const onPanelResizeMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!draggingPanelRef.current) return
+      const next = window.innerHeight - STATUS_H - e.clientY
+      setPanelRatio(Math.min(0.7, Math.max(0.15, next / columnHeight)))
+    },
+    [columnHeight],
+  )
   const onPanelResizeEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     draggingPanelRef.current = false
     e.currentTarget.releasePointerCapture(e.pointerId)

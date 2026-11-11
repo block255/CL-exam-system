@@ -811,6 +811,7 @@
 }
 
 .wb-term-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -856,46 +857,61 @@
   color: #b5cea8;
 }
 
-.wb-term-input {
+/* 内联输入：光标画在输出流末尾，键盘交给一个看不见的 textarea */
+.wb-term-typing {
+  color: var(--fg);
+}
+
+.wb-term-caret {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  vertical-align: -2px;
+  background: var(--fg);
+  animation: wb-caret-blink 1.06s step-end infinite;
+}
+
+@keyframes wb-caret-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  50.01%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.wb-term-capture {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.wb-term-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 5px 8px;
   border-top: 1px solid var(--border);
   background: var(--bg-2);
 }
 
-.wb-term-prompt {
-  color: var(--fg-dim);
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 12px;
-}
-
-.wb-term-field {
+.wb-term-hint {
   flex: 1;
   min-width: 0;
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: 4px 8px;
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 12px;
-  outline: none;
-}
-
-.wb-term-field:focus {
-  border-color: var(--accent);
-}
-
-.wb-term-field:disabled {
-  opacity: 0.6;
-}
-
-.wb-term-status {
   font-size: 11px;
   color: var(--fg-dim);
-  margin-left: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wb-danger:hover {

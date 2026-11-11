@@ -39,11 +39,11 @@ export default function TopBar({
       <div className="wb-top-right">
         <span className={`wb-clock${urgent ? ' is-urgent' : ''}`}>剩余 {formatRemaining(remainingSec)}</span>
         <span className={`wb-saved${showSaved ? ' is-on' : ''}`}>✓ 已保存</span>
-        <button type="button" className="wb-save" onClick={onSave} title="立即保存当前作答（自动保存仍然生效）">
-          保存
-        </button>
         <button type="button" className="wb-keys-btn" onClick={onShortcuts} title="键盘快捷键（F1）">
           ⌨ 快捷键
+        </button>
+        <button type="button" className="wb-save" onClick={onSave} title="立即保存当前作答（自动保存仍然生效）">
+          保存
         </button>
         <button type="button" className="wb-finish" onClick={onFinish}>
           交卷
