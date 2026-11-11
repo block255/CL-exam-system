@@ -1087,3 +1087,120 @@
   font-size: 11px;
   margin-right: 2px;
 }
+
+/* ── 标签条：新建 / 重命名 ─────────────────────────── */
+.wb-tab-add {
+  color: var(--fg-dim);
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.wb-tab-add:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+
+.wb-tab.is-editing {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  background: var(--bg);
+}
+
+.wb-tab-input {
+  width: 130px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  padding: 3px 5px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  outline: none;
+}
+
+/* ── 右键菜单 ───────────────────────────────────────── */
+.wb-menu-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.wb-menu {
+  position: fixed;
+  min-width: 160px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.wb-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--fg);
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wb-menu-item:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.wb-menu-item.is-danger {
+  color: #f48771;
+}
+
+.wb-menu-item.is-danger:hover {
+  background: #6a2c2c;
+  color: #fff;
+}
+
+/* ── 只读文件 / 预览 ────────────────────────────────── */
+.wb-file-ro {
+  color: var(--fg-dim);
+}
+
+.wb-file-lock {
+  margin-right: 5px;
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.wb-preview {
+  width: 720px;
+  max-width: 92vw;
+}
+
+.wb-preview-lock {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 1px 6px;
+}
+
+.wb-preview-code {
+  max-height: 56vh;
+  overflow: auto;
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--fg);
+}

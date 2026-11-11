@@ -1,5 +1,4 @@
-/** 左栏：题目导航 / 我的文件 双视图（文件视图只在编程题出现） */
-import { useState } from 'react'
+/** 左栏：题目导航 / 文件 双视图（文件视图只在编程题出现） */
 import type { Paper, Question } from '@hust-exam/shared'
 import {
   codeSubOf,
@@ -9,28 +8,37 @@ import {
   type ExamState,
 } from '../state/exam'
 
+export type LeftView = 'questions' | 'files'
+
 export interface LeftPanelProps {
   paper: Paper
   state: ExamState
   currentQuestion: Question
+  /** 由工作台控制：标签条上的「文件」按钮要能把它切过去 */
+  view: LeftView
+  onViewChange: (view: LeftView) => void
   onGoto: (questionId: string) => void
   onToggleMark: (questionId: string) => void
   onActivateFile: (subId: string, path: string) => void
+  onCreateFile: () => void
+  /** 看题目原件（只读） */
+  onPreviewOriginal: (path: string) => void
 }
-
-type View = 'questions' | 'files'
 
 export default function LeftPanel({
   paper,
   state,
   currentQuestion,
+  view,
+  onViewChange,
   onGoto,
   onToggleMark,
   onActivateFile,
+  onCreateFile,
+  onPreviewOriginal,
 }: LeftPanelProps) {
-  const [view, setView] = useState<View>('questions')
   const canShowFiles = questionUsesEditor(currentQuestion)
-  const effectiveView: View = canShowFiles ? view : 'questions'
+  const effectiveView: LeftView = canShowFiles ? view : 'questions'
   const progress = progressOf(state)
 
   return (
@@ -39,7 +47,7 @@ export default function LeftPanel({
         <button
           type="button"
           className={`wb-left-tab${effectiveView === 'questions' ? ' is-active' : ''}`}
-          onClick={() => setView('questions')}
+          onClick={() => onViewChange('questions')}
         >
           题目
         </button>
@@ -47,7 +55,7 @@ export default function LeftPanel({
           <button
             type="button"
             className={`wb-left-tab${effectiveView === 'files' ? ' is-active' : ''}`}
-            onClick={() => setView('files')}
+            onClick={() => onViewChange('files')}
           >
             文件
           </button>
@@ -67,6 +75,8 @@ export default function LeftPanel({
           question={currentQuestion}
           state={state}
           onActivateFile={onActivateFile}
+          onCreateFile={onCreateFile}
+          onPreviewOriginal={onPreviewOriginal}
         />
       )}
     </aside>
@@ -134,14 +144,23 @@ function QuestionList({
   )
 }
 
+/**
+ * 文件视图：**两组分开**（用户 2026-11-11 定）。
+ *  - 我的文件：可编辑，点了在编辑器打开
+ *  - 题目提供：只读原件，点了弹出预览（不能改，只能看/复制回工作区）
+ */
 function FileList({
   question,
   state,
   onActivateFile,
+  onCreateFile,
+  onPreviewOriginal,
 }: {
   question: Question
   state: ExamState
   onActivateFile: (subId: string, path: string) => void
+  onCreateFile: () => void
+  onPreviewOriginal: (path: string) => void
 }) {
   const found = codeSubOf(question)
   if (!found) return <div className="wb-left-body wb-empty">本题不需要写代码</div>
@@ -151,6 +170,7 @@ function FileList({
   const active = state.activeFile[sub.id]
   const paths = Object.keys(files)
   const touched = state.codeTouched[sub.id] === true
+  const originals = answer.files
 
   return (
     <div className="wb-left-body">
@@ -169,13 +189,33 @@ function FileList({
             {path}
           </button>
         ))}
-        <button type="button" className="wb-file wb-file-new" disabled title="待实现">
+        <button type="button" className="wb-file wb-file-new" onClick={onCreateFile} title="新建一个空白文件">
           ＋ 新建文件
         </button>
       </div>
 
       <div className="wb-section">
-        <div className="wb-section-title">预设测试（只读）</div>
+        <div className="wb-section-title">题目提供（只读）</div>
+        {originals.length === 0 ? (
+          <div className="wb-empty wb-empty-sm">题目未提供源文件</div>
+        ) : (
+          originals.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="wb-file wb-file-ro"
+              onClick={() => onPreviewOriginal(file.path)}
+              title="查看题目给的原始版本（只读）"
+            >
+              <span className="wb-file-lock">🔒</span>
+              {file.path}
+            </button>
+          ))
+        )}
+      </div>
+
+      <div className="wb-section">
+        <div className="wb-section-title">预设用例</div>
         {answer.presets && answer.presets.length > 0 ? (
           answer.presets.map((preset) => (
             <div key={preset.name} className="wb-asset" title={`输入：${preset.stdin}`}>
@@ -183,12 +223,8 @@ function FileList({
             </div>
           ))
         ) : (
-          <div className="wb-empty wb-empty-sm">题目未提供预设测试</div>
+          <div className="wb-empty wb-empty-sm">题目未提供预设用例</div>
         )}
-      </div>
-      <div className="wb-section">
-        <div className="wb-section-title">题目附带（只读）</div>
-        <div className="wb-empty wb-empty-sm">本题未附带文件</div>
       </div>
     </div>
   )

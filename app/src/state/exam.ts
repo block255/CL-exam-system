@@ -35,6 +35,9 @@ export type ExamAction =
   | { type: 'fill'; subId: string; index: number; value: string }
   | { type: 'editFile'; subId: string; path: string; content: string }
   | { type: 'setActiveFile'; subId: string; path: string }
+  | { type: 'addFile'; subId: string; path: string }
+  | { type: 'renameFile'; subId: string; path: string; next: string }
+  | { type: 'deleteFile'; subId: string; path: string }
   | { type: 'tick' }
   | { type: 'saved' }
 
@@ -118,6 +121,51 @@ export function examReducer(state: ExamState, action: ExamAction): ExamState {
         ...state,
         activeFile: { ...state.activeFile, [action.subId]: action.path },
       }
+
+    case 'addFile': {
+      const files = state.codeFiles[action.subId] ?? {}
+      if (files[action.path] !== undefined) return state
+      return {
+        ...state,
+        codeFiles: { ...state.codeFiles, [action.subId]: { ...files, [action.path]: '' } },
+        activeFile: { ...state.activeFile, [action.subId]: action.path },
+        codeTouched: { ...state.codeTouched, [action.subId]: true },
+      }
+    }
+
+    case 'renameFile': {
+      const files = state.codeFiles[action.subId] ?? {}
+      if (files[action.path] === undefined || files[action.next] !== undefined) return state
+      if (action.path === action.next) return state
+      const next: Record<string, string> = {}
+      for (const [path, content] of Object.entries(files)) {
+        next[path === action.path ? action.next : path] = content
+      }
+      const wasActive = state.activeFile[action.subId] === action.path
+      return {
+        ...state,
+        codeFiles: { ...state.codeFiles, [action.subId]: next },
+        activeFile: wasActive
+          ? { ...state.activeFile, [action.subId]: action.next }
+          : state.activeFile,
+      }
+    }
+
+    case 'deleteFile': {
+      const files = state.codeFiles[action.subId] ?? {}
+      if (files[action.path] === undefined) return state
+      const next = { ...files }
+      delete next[action.path]
+      const remaining = Object.keys(next)
+      const wasActive = state.activeFile[action.subId] === action.path
+      return {
+        ...state,
+        codeFiles: { ...state.codeFiles, [action.subId]: next },
+        activeFile: wasActive
+          ? { ...state.activeFile, [action.subId]: remaining[0] ?? '' }
+          : state.activeFile,
+      }
+    }
 
     case 'tick':
       return { ...state, remainingSec: Math.max(0, state.remainingSec - 1) }
@@ -210,8 +258,28 @@ export function useExam(paper: Paper) {
     [],
   )
   const setActiveFile = useCallback((subId: string, path: string) => dispatch({ type: 'setActiveFile', subId, path }), [])
+  const addFile = useCallback((subId: string, path: string) => dispatch({ type: 'addFile', subId, path }), [])
+  const renameFile = useCallback(
+    (subId: string, path: string, next: string) => dispatch({ type: 'renameFile', subId, path, next }),
+    [],
+  )
+  const deleteFile = useCallback((subId: string, path: string) => dispatch({ type: 'deleteFile', subId, path }), [])
   const tick = useCallback(() => dispatch({ type: 'tick' }), [])
   const markSaved = useCallback(() => dispatch({ type: 'saved' }), [])
 
-  return { state, current, goto, toggleMark, choose, fill, editFile, setActiveFile, tick, markSaved }
+  return {
+    state,
+    current,
+    goto,
+    toggleMark,
+    choose,
+    fill,
+    editFile,
+    setActiveFile,
+    addFile,
+    renameFile,
+    deleteFile,
+    tick,
+    markSaved,
+  }
 }

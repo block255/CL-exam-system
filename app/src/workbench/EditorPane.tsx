@@ -1,5 +1,5 @@
 /** 编辑器区：标签页 + Monaco + 运行条 + 底部面板 */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BuildDiagnostic, CodeAnswer, SubQuestion } from '@hust-exam/shared'
 import { ensureTheme, languageFromPath, monaco, THEME_NAME } from '../editor/monaco'
 import type { RunPhase } from '../engine/useRun'
@@ -23,8 +23,15 @@ export interface EditorPaneProps {
   apiRef: React.MutableRefObject<EditorApi | null>
   /** 底部面板（由父组件渲染后塞进来，保持布局在编辑器列内） */
   panel: React.ReactNode
+  /** 题目下发的文件名：这些不能改名/删除 */
+  originalPaths: ReadonlySet<string>
   onChange: (path: string, content: string) => void
   onActivateFile: (path: string) => void
+  onCreateFile: () => void
+  onRenameFile: (path: string, next: string) => void
+  onDeleteFile: (path: string) => void
+  /** 让左栏切到文件列表 */
+  onOpenFileList: () => void
   onCursor: (line: number, column: number) => void
   onRestoreFile: () => void
   onResetQuestion: () => void
@@ -50,8 +57,13 @@ export default function EditorPane({
   hasPresets,
   apiRef,
   panel,
+  originalPaths,
   onChange,
   onActivateFile,
+  onCreateFile,
+  onRenameFile,
+  onDeleteFile,
+  onOpenFileList,
   onCursor,
   onRestoreFile,
   onResetQuestion,
@@ -217,22 +229,84 @@ export default function EditorPane({
   const paths = Object.keys(files)
   const busy = runPhase !== 'idle'
 
+  const [editing, setEditing] = useState<{ path: string; value: string } | null>(null)
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number; confirm: boolean } | null>(null)
+  const cancelledRef = useRef(false)
+
+  const commitRename = () => {
+    if (editing === null) return
+    const next = editing.value.trim()
+    setEditing(null)
+    if (cancelledRef.current) {
+      cancelledRef.current = false
+      return
+    }
+    if (next === '' || next === editing.path) return
+    if (/[\\/\s]/.test(next)) return
+    if (files[next] !== undefined) return
+    onRenameFile(editing.path, next)
+  }
+
+  const copyCode = (path: string) => {
+    void navigator.clipboard.writeText(files[path] ?? '')
+  }
+
   return (
     <section className="wb-editor">
       <div className="wb-editor-tabs">
         <div className="wb-tabs-list">
-          {paths.map((path) => (
-            <button
-              key={path}
-              type="button"
-              className={`wb-tab${path === activePath ? ' is-active' : ''}`}
-              onClick={() => onActivateFile(path)}
-            >
-              {path}
-            </button>
-          ))}
+          {paths.map((path) => {
+            if (editing !== null && editing.path === path) {
+              return (
+                <span key={path} className="wb-tab is-editing">
+                  <input
+                    className="wb-tab-input"
+                    value={editing.value}
+                    autoFocus
+                    onChange={(event) => setEditing({ path, value: event.target.value })}
+                    onBlur={commitRename}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        commitRename()
+                      }
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        cancelledRef.current = true
+                        setEditing(null)
+                      }
+                    }}
+                  />
+                </span>
+              )
+            }
+            const locked = originalPaths.has(path)
+            return (
+              <button
+                key={path}
+                type="button"
+                className={`wb-tab${path === activePath ? ' is-active' : ''}`}
+                onClick={() => onActivateFile(path)}
+                onDoubleClick={() => {
+                  if (!locked) setEditing({ path, value: path })
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setMenu({ path, x: event.clientX, y: event.clientY, confirm: false })
+                }}
+              >
+                {path}
+              </button>
+            )
+          })}
+          <button type="button" className="wb-tab wb-tab-add" onClick={onCreateFile} title="新建文件">
+            ＋
+          </button>
         </div>
         <div className="wb-editor-actions">
+          <button type="button" className="wb-ghost" onClick={onOpenFileList} title="在左栏查看文件列表（题目提供的原件在那一组）">
+            📁 文件
+          </button>
           <button type="button" className="wb-ghost" onClick={onRestoreFile} title="把当前文件还原成题目下发的版本">
             恢复此文件
           </button>
@@ -244,6 +318,68 @@ export default function EditorPane({
           </span>
         </div>
       </div>
+
+      {menu !== null && (
+        <div
+          className="wb-menu-mask"
+          onClick={() => setMenu(null)}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            setMenu(null)
+          }}
+        >
+          <div
+            className="wb-menu"
+            style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 150) }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="wb-menu-item"
+              onClick={() => {
+                copyCode(menu.path)
+                setMenu(null)
+              }}
+            >
+              复制代码
+            </button>
+            {!originalPaths.has(menu.path) && (
+              <>
+                <button
+                  type="button"
+                  className="wb-menu-item"
+                  onClick={() => {
+                    setEditing({ path: menu.path, value: menu.path })
+                    setMenu(null)
+                  }}
+                >
+                  重命名
+                </button>
+                {menu.confirm ? (
+                  <button
+                    type="button"
+                    className="wb-menu-item is-danger"
+                    onClick={() => {
+                      onDeleteFile(menu.path)
+                      setMenu(null)
+                    }}
+                  >
+                    确认删除「{menu.path}」
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="wb-menu-item is-danger"
+                    onClick={() => setMenu({ ...menu, confirm: true })}
+                  >
+                    删除…
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <div ref={hostRef} className="wb-editor-host" />
 

@@ -5,7 +5,7 @@ import { codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../s
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi } from './EditorPane'
-import LeftPanel from './LeftPanel'
+import LeftPanel, { type LeftView } from './LeftPanel'
 import QuestionView from './QuestionView'
 import ShortcutsModal from './ShortcutsModal'
 import StatusBar from './StatusBar'
@@ -22,7 +22,7 @@ export default function Workbench() {
   const exam = useExam(mockPaper)
   const { state, current } = exam
   // 解构出稳定的回调引用：exam 对象每次渲染都是新的，直接拿它当依赖会让 effect 反复重建
-  const { tick, markSaved, choose, fill, editFile } = exam
+  const { tick, markSaved, choose, fill, editFile, addFile, renameFile, deleteFile } = exam
 
   const [ratio, setRatio] = useState(0.45)
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
@@ -32,6 +32,8 @@ export default function Workbench() {
   const [panelRatio, setPanelRatio] = useState(DEFAULT_PANEL_RATIO)
   const [panelCollapsed, setPanelCollapsed] = useState(false)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
+  const [leftView, setLeftView] = useState<LeftView>('questions')
+  const [preview, setPreview] = useState<{ path: string; content: string } | null>(null)
   const saveTimer = useRef<number | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
@@ -121,9 +123,59 @@ export default function Workbench() {
     [flatQuestions, state.currentQuestionId],
   )
 
-  // 恢复此文件 / 重置本题
-  const onRestoreFile = useCallback(() => {
+  // ── 文件管理 ──────────────────────────────────────────
+
+  /** 题目下发的文件名：这些不能改名/删除 */
+  const originalPaths = useMemo(
+    () => new Set((codeFound?.answer.files ?? []).map((file) => file.path)),
+    [codeFound],
+  )
+
+  const onCreateFile = useCallback(() => {
     if (!codeFound) return
+    const files = state.codeFiles[codeFound.sub.id] ?? {}
+    const entry = codeFound.answer.entryFile
+    const dot = entry === undefined ? -1 : entry.lastIndexOf('.')
+    const ext = dot > 0 ? (entry as string).slice(dot) : '.c'
+    let name = `untitled${ext}`
+    let index = 2
+    while (files[name] !== undefined) {
+      name = `untitled${index}${ext}`
+      index += 1
+    }
+    addFile(codeFound.sub.id, name)
+    setLeftView('files')
+    pingSaved()
+  }, [codeFound, state.codeFiles, addFile, pingSaved])
+
+  const onRenameFile = useCallback(
+    (path: string, next: string) => {
+      if (!codeFound) return
+      renameFile(codeFound.sub.id, path, next)
+      pingSaved()
+    },
+    [codeFound, renameFile, pingSaved],
+  )
+
+  const onDeleteFile = useCallback(
+    (path: string) => {
+      if (!codeFound) return
+      deleteFile(codeFound.sub.id, path)
+      pingSaved()
+    },
+    [codeFound, deleteFile, pingSaved],
+  )
+
+  const onPreviewOriginal = useCallback(
+    (path: string) => {
+      const file = codeFound?.answer.files.find((item) => item.path === path)
+      if (file) setPreview({ path: file.path, content: file.content })
+    },
+    [codeFound],
+  )
+
+  // 恢复此文件 / 重置本题
+  const onRestoreFile = useCallback(() => {    if (!codeFound) return
     const path = state.activeFile[codeFound.sub.id]
     if (!path) return
     const original = codeFound.answer.files.find((f) => f.path === path)
@@ -262,9 +314,13 @@ export default function Workbench() {
             paper={state.paper}
             state={state}
             currentQuestion={question}
+            view={leftView}
+            onViewChange={setLeftView}
             onGoto={exam.goto}
             onToggleMark={exam.toggleMark}
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
+            onCreateFile={onCreateFile}
+            onPreviewOriginal={onPreviewOriginal}
           />
         )}
 
@@ -303,8 +359,13 @@ export default function Workbench() {
                 runPhase={run.phase}
                 hasPresets={presets.length > 0}
                 apiRef={editorApiRef}
+                originalPaths={originalPaths}
                 onChange={(path, content) => onEditFile(codeFound.sub.id, path, content)}
                 onActivateFile={(path) => exam.setActiveFile(codeFound.sub.id, path)}
+                onCreateFile={onCreateFile}
+                onRenameFile={onRenameFile}
+                onDeleteFile={onDeleteFile}
+                onOpenFileList={() => setLeftView('files')}
                 onCursor={(line, column) => setCursor({ line, column })}
                 onRestoreFile={onRestoreFile}
                 onResetQuestion={onResetQuestion}
@@ -349,6 +410,32 @@ export default function Workbench() {
       />
 
       {keysOpen && <ShortcutsModal onClose={() => setKeysOpen(false)} />}
+
+      {preview !== null && (
+        <div className="wb-modal-mask" onClick={() => setPreview(null)}>
+          <div className="wb-modal wb-preview" onClick={(e) => e.stopPropagation()}>
+            <div className="wb-modal-title">
+              题目原始版本 · {preview.path}
+              <span className="wb-preview-lock">只读</span>
+            </div>
+            <pre className="wb-preview-code">{preview.content}</pre>
+            <div className="wb-modal-actions">
+              <button
+                type="button"
+                className="wb-ghost"
+                onClick={() => {
+                  void navigator.clipboard.writeText(preview.content)
+                }}
+              >
+                复制全文
+              </button>
+              <button type="button" className="wb-primary" onClick={() => setPreview(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {finishOpen && (
         <div className="wb-modal-mask" onClick={() => setFinishOpen(false)}>
