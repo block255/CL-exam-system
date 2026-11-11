@@ -1023,6 +1023,35 @@
   margin-top: 6px;
 }
 
+/* 差异色块：绿=缺少、红=多出 */
+.wb-diff-miss {
+  background: #1f4d2e;
+  color: #b8e8c4;
+  border-radius: 2px;
+}
+
+.wb-diff-extra {
+  background: #5c1f1f;
+  color: #ffc9c9;
+  border-radius: 2px;
+}
+
+.wb-case-legend {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+.wb-case-legend .wb-diff-miss,
+.wb-case-legend .wb-diff-extra {
+  padding: 0 5px;
+}
+
+.wb-case-note {
+  margin-left: 10px;
+  opacity: 0.75;
+}
+
 .wb-case-exit {
   color: var(--fg-dim);
   font-size: 11px;

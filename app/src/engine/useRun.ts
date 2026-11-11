@@ -16,7 +16,7 @@ import {
   type StopReason,
 } from '@hust-exam/shared'
 import { engine } from './client'
-import { compareStdout } from './compare'
+import { compareStdout, type DiffSegment } from './compare'
 
 export type TerminalKind = 'cmd' | 'out' | 'err' | 'info' | 'stdin'
 
@@ -34,7 +34,8 @@ export interface CaseResult {
   expected: string
   status: CaseStatus
   actual: string
-  hint?: string
+  /** 差异分段：期望侧标绿、实际侧标红；通过或没跑时不填 */
+  diff?: { expected: DiffSegment[]; actual: DiffSegment[] }
   exitLabel?: string
   durationMs?: number
 }
@@ -82,11 +83,11 @@ function judgeCase(expected: string, outcome: Outcome): Omit<CaseResult, 'name' 
   const exit = describeExit(outcome.exitCode, outcome.stopReason)
   const base = { actual: outcome.stdout, exitLabel: exit.label, durationMs: outcome.durationMs }
 
-  if (exit.kind === 'timeout') return { ...base, status: 'timeout', hint: '运行超时' }
-  if (exit.kind === 'crash' || exit.kind === 'nonzero') return { ...base, status: 'crash', hint: exit.label }
+  if (exit.kind === 'timeout') return { ...base, status: 'timeout' }
+  if (exit.kind === 'crash' || exit.kind === 'nonzero') return { ...base, status: 'crash' }
 
   const diff = compareStdout(expected, outcome.stdout)
-  return diff.same ? { ...base, status: 'pass' } : { ...base, status: 'diff', hint: diff.hint }
+  return diff.same ? { ...base, status: 'pass' } : { ...base, status: 'diff', diff }
 }
 
 export function useRun() {

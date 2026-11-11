@@ -1,6 +1,7 @@
-/** 预设用例表：每组一行摘要，展开看输入/期望/实际 */
+/** 预设用例表：每组一行摘要，展开看输入与**色块标出的差异** */
 import { useState } from 'react'
 import type { CaseResult, CaseStatus } from '../engine/useRun'
+import type { DiffSegment } from '../engine/compare'
 
 const STATUS_MARK: Record<CaseStatus, string> = {
   pending: '○',
@@ -25,6 +26,23 @@ const STATUS_TEXT: Record<CaseStatus, string> = {
 function oneLine(text: string): string {
   const flat = text.replace(/\r?\n/g, '⏎')
   return flat.length > 32 ? `${flat.slice(0, 32)}…` : flat
+}
+
+/**
+ * 差异段渲染。
+ * 空格在等宽字体里看不见，所以换成不断行空格，靠背景色变成"色块"；
+ * 差异段里的换行额外补一个 ⏎，否则整行差异看不出来。
+ */
+function renderSegments(segments: DiffSegment[]) {
+  return segments.map((seg, index) => {
+    if (seg.kind === 'same') return <span key={index}>{seg.text}</span>
+    const text = seg.text.replace(/ /g, '\u00A0').replace(/\n/g, '⏎\n')
+    return (
+      <span key={index} className={seg.kind === 'missing' ? 'wb-diff-miss' : 'wb-diff-extra'}>
+        {text === '' ? '\u00A0' : text}
+      </span>
+    )
+  })
 }
 
 export interface CaseTableProps {
@@ -60,13 +78,18 @@ export default function CaseTable({ cases }: CaseTableProps) {
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">期望</span>
-                  <pre>{item.expected === '' ? '（无）' : item.expected}</pre>
+                  <pre>{item.diff !== undefined ? renderSegments(item.diff.expected) : item.expected || '（无）'}</pre>
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">实际</span>
-                  <pre>{item.actual === '' ? '（无输出）' : item.actual}</pre>
+                  <pre>{item.diff !== undefined ? renderSegments(item.diff.actual) : item.actual || '（无输出）'}</pre>
                 </div>
-                {item.hint !== undefined && <div className="wb-case-hint">{item.hint}</div>}
+                {item.diff !== undefined && (
+                  <div className="wb-case-legend">
+                    <span className="wb-diff-miss">绿色</span> 缺少的字符 · <span className="wb-diff-extra">红色</span> 多出的字符
+                    <span className="wb-case-note">末尾空格与换行不影响判定</span>
+                  </div>
+                )}
                 {item.exitLabel !== undefined && <div className="wb-case-exit">{item.exitLabel}</div>}
               </div>
             )}
