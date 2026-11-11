@@ -8,7 +8,7 @@
   "run": {
     "command": ["{toolchain}/python.exe", "-u", "{file}"]
   },
-  "timeoutMs": 5000,
+  "timeoutMs": 10000,
   "capabilities": ["highlight", "run"],
   "template": "def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n"
 }

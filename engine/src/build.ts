@@ -7,7 +7,7 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, readdir } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative } from 'node:path'
 import type { BuildDiagnostic } from '@hust-exam/shared'
 import { BUILD_TIMEOUT_MS, RUNTIME_DIR } from './config.ts'
@@ -24,6 +24,10 @@ export interface BuildResult {
   durationMs: number
   /** 失败时给界面看的短原因（不替代 diagnostics） */
   reason?: string
+  /** 给终端回显的编译命令（绝对路径已缩成相对形式，prelude 注入不显示） */
+  compileLine?: string
+  /** 给终端回显的运行命令 */
+  execLine?: string
 }
 
 export async function compileQuestion(input: {
@@ -41,14 +45,19 @@ export async function compileQuestion(input: {
     temp: paths.buildDir,
   }
 
+  const shorten = (text: string) =>
+    text.split(paths.buildDir).join('./build').split(paths.workspaceDir).join('.').split('\\').join('/')
+
   // 解释型语言没有编译阶段，直接算通过
   if (!pack.compile) {
+    const runCommand = expandArgs(pack.run.command, pack, ctx)
     return {
       ok: true,
       exePath: '',
-      runCommand: expandArgs(pack.run.command, pack, ctx),
+      runCommand,
       diagnostics: [],
       durationMs: 0,
+      execLine: shorten(runCommand.map((a, i) => (i === 0 ? basename(a) : a)).join(' ')),
     }
   }
 
@@ -63,6 +72,8 @@ export async function compileQuestion(input: {
 
   const exePath = join(paths.buildDir, `${basename(entryFile, extname(entryFile))}.exe`)
   ctx.out = exePath
+  // 多文件题：把工作区里同后缀的源文件一起交给编译器（入口排第一，方便看命令）
+  ctx.sources = await collectSources(paths.workspaceDir, pack.extensions, entryFile)
 
   const args = [
     ...expandArgs(pack.compile.command, pack, ctx),
@@ -80,6 +91,13 @@ export async function compileQuestion(input: {
   const diagnostics = parseDiagnostics(run.stderr, paths.workspaceDir)
   const ok = run.exitCode === 0 && existsSync(exePath)
 
+  // 回显用：去掉 prelude 注入（那是我们的机制，不该混进学生看到的编译命令）
+  const displayArgs = [
+    ...expandArgs(pack.compile.command, pack, ctx),
+    ...(input.extraArgs ?? []),
+  ]
+  const compileLine = shorten([basename(displayArgs[0] ?? ''), ...displayArgs.slice(1)].join(' '))
+
   return {
     ok,
     exePath,
@@ -87,6 +105,8 @@ export async function compileQuestion(input: {
     diagnostics,
     durationMs: Date.now() - started,
     reason: ok ? undefined : run.timedOut ? '编译超时' : (firstLine(run.stderr) ?? '编译失败'),
+    compileLine,
+    execLine: shorten(exePath),
   }
 }
 
@@ -142,6 +162,36 @@ function execCapture(
     })
     child.on('close', (code) => done(code))
   })
+}
+
+/**
+ * 列工作区里所有该语言的源文件（相对路径，入口排第一）。
+ *
+ * 多文件题（main.c + util.c）必须一起编译，否则链接期就报 undefined reference。
+ */
+async function collectSources(root: string, extensions: string[], entryFile: string): Promise<string[]> {
+  const found: string[] = []
+
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+      if (entry.isDirectory()) {
+        await walk(join(dir, entry.name), rel)
+        continue
+      }
+      if (extensions.some((ext) => entry.name.toLowerCase().endsWith(ext))) found.push(rel)
+    }
+  }
+
+  try {
+    await walk(root, '')
+  } catch {
+    return [entryFile]
+  }
+
+  const rest = found.filter((path) => path !== entryFile).sort()
+  return [entryFile, ...rest]
 }
 
 /** `main.c:6:5: error: 'x' undeclared` */

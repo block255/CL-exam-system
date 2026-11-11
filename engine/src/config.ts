@@ -37,8 +37,15 @@ export const USER_LANG_DIR = join(DATA_ROOT, 'languages')
 /** 引擎随包资源（prelude 等） */
 export const RUNTIME_DIR = join(ENGINE_ROOT, 'runtime')
 
-/** 运行超时默认值（毫秒）；语言包与请求可再收紧 */
-export const DEFAULT_TIMEOUT_MS = 5000
+/**
+ * 运行超时默认值（毫秒）。
+ *
+ * 这只是**预设比对**用的防死循环上限，不是判题时限（判分在服务端，另有一套）。
+ * 题目可以用 `CodeAnswer.timeLimitMs` 覆盖；自定义运行不限时（见 api.ts）。
+ */
+export const DEFAULT_TIMEOUT_MS = 10_000
+/** 题目级时限的上限，防止试卷里写个 300000 把学生晾在那儿 */
+export const MAX_TIMEOUT_MS = 60_000
 /** 单次运行的输出上限（字节），超出截断并终止 */
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 /** 编译超时（毫秒）——比运行宽松得多 */

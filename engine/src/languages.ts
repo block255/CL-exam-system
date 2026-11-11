@@ -94,6 +94,8 @@ export interface ExpandContext {
   workspace: string
   temp: string
   prelude?: string
+  /** 参与编译的全部源文件（工作区相对路径，入口排第一） */
+  sources?: string[]
 }
 
 function varsOf(pack: LanguagePack, ctx: ExpandContext): Record<string, string> {
@@ -112,7 +114,18 @@ function varsOf(pack: LanguagePack, ctx: ExpandContext): Record<string, string> 
 
 export function expandArgs(argv: string[], pack: LanguagePack, ctx: ExpandContext): string[] {
   const vars = varsOf(pack, ctx)
-  return argv.map((arg) => arg.replace(/\{(\w+)\}/g, (m, key: string) => vars[key] ?? m))
+  const out: string[] = []
+
+  for (const arg of argv) {
+    // `{sources}` 会展开成**多个参数**，不能当普通占位符拼成一行
+    if (arg === '{sources}') {
+      out.push(...(ctx.sources ?? []))
+      continue
+    }
+    out.push(arg.replace(/\{(\w+)\}/g, (match, key: string) => vars[key] ?? match))
+  }
+
+  return out
 }
 
 /**

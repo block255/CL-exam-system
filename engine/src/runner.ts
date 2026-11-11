@@ -6,7 +6,7 @@
  * 输出**合批**：关掉缓冲后，死循环 printf 一秒能产生上万次写，
  * 逐次发 WS 消息会把前端和通道打满。这里攒 16 ms 发一批，肉眼看不出延迟。
  */
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { MAX_OUTPUT_BYTES } from './config.ts'
 
 export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated'
@@ -32,6 +32,26 @@ export interface Runner {
 
 /** 合批窗口（毫秒） */
 const FLUSH_MS = 16
+
+/**
+ * 连子孙一起杀掉。
+ *
+ * Windows 上 `child.kill()` 只结束直接进程，学生程序 `system()` 起的东西会变孤儿；
+ * `taskkill /T` 才会整棵树带走。
+ */
+function killTree(child: ChildProcess): void {
+  const pid = child.pid
+  if (pid === undefined) return
+  if (process.platform !== 'win32') {
+    child.kill('SIGKILL')
+    return
+  }
+  try {
+    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+  } catch {
+    child.kill()
+  }
+}
 
 export function startProcess(
   input: {
@@ -85,17 +105,20 @@ export function startProcess(
   const finish = (exitCode: number | null) => {
     if (settled) return
     settled = true
-    clearTimeout(timer)
+    if (timer !== undefined) clearTimeout(timer)
     if (flushTimer !== undefined) clearTimeout(flushTimer)
     flush() // 收尾把剩下的吐干净
     hooks.onExit({ exitCode, stopReason, durationMs: Date.now() - started })
   }
 
-  const timer = setTimeout(() => {
-    if (settled) return
-    stopReason = 'timeout'
-    child.kill()
-  }, Math.max(1, input.timeoutMs))
+  let timer: NodeJS.Timeout | undefined
+  if (Number.isFinite(input.timeoutMs) && input.timeoutMs > 0) {
+    timer = setTimeout(() => {
+      if (settled) return
+      stopReason = 'timeout'
+      killTree(child)
+    }, input.timeoutMs)
+  }
 
   const forward = (stream: 'stdout' | 'stderr') => (chunk: string) => {
     if (settled) return
@@ -106,7 +129,7 @@ export function startProcess(
         const mb = (limitBytes / 1024 / 1024).toFixed(0)
         pendingOut += `\n[输出超过 ${mb} MB，已截断并终止]\n`
         flush()
-        child.kill()
+        killTree(child)
       }
       return
     }
@@ -143,7 +166,7 @@ export function startProcess(
     kill() {
       if (settled) return
       stopReason = 'killed'
-      child.kill()
+      killTree(child)
     },
   }
 }

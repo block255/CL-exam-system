@@ -14,13 +14,13 @@
       "-fdiagnostics-color=never",
       "-o",
       "{out}",
-      "{file}"
+      "{sources}"
     ],
     "output": "{out}",
     "prelude": { "file": "stdio-unbuffered.h", "args": ["-include", "{prelude}"] }
   },
   "run": { "command": ["{out}"] },
-  "timeoutMs": 5000,
+  "timeoutMs": 10000,
   "capabilities": ["highlight", "diagnostics", "run"],
   "template": "#include <iostream>\n\nint main() {\n    return 0;\n}\n"
 }

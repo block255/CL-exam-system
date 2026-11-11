@@ -79,13 +79,20 @@ export interface RunStartParams {
   files: SourceFile[]
   /** 试卷级额外编译参数，追加在语言包参数之后 */
   compileArgs?: string[]
-  /** 运行超时（毫秒），与语言包取较小值 */
+  /** 运行超时（毫秒）：**0 = 不限时**（自定义运行）；不给则用默认值/语言包 */
   timeoutMs?: number
+  /** 建好后立即写入并关闭 stdin（预设用例用）；不给则保持打开，学生边跑边输 */
+  stdin?: string
+  /** 复用该题上一次成功的编译产物，不重新编译（同一批用例的第 2 个开始用） */
+  reuseBuild?: boolean
 }
 
 export interface RunStartResult {
   runId: string
 }
+
+/** 一次运行为什么结束的 */
+export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated'
 
 /**
  * 一次运行的事件序列：
@@ -95,11 +102,59 @@ export interface RunStartResult {
  */
 export type RunEvent =
   | { type: 'build-started' }
-  | { type: 'build-finished'; ok: boolean; durationMs: number; diagnostics: BuildDiagnostic[] }
+  | {
+      type: 'build-finished'
+      ok: boolean
+      durationMs: number
+      diagnostics: BuildDiagnostic[]
+      /** 给终端显示（已把绝对路径缩成 ./build/... 与 ./main.c） */
+      compileLine?: string
+      /** 运行时那一行，如 `./build/main.exe` */
+      execLine?: string
+    }
   | { type: 'stdout'; data: string }
   | { type: 'stderr'; data: string }
-  | { type: 'exited'; exitCode: number | null; stopReason: 'exit' | 'timeout' | 'killed' | 'truncated'; durationMs: number }
+  | { type: 'exited'; exitCode: number | null; stopReason: StopReason; durationMs: number }
   | { type: 'failed'; message: string }
+
+// ── 退出原因的人话版 ────────────────────────────────────
+
+export interface ExitInfo {
+  kind: 'ok' | 'nonzero' | 'crash' | 'timeout' | 'killed' | 'truncated'
+  /** 直接给界面显示的中文短说明 */
+  label: string
+}
+
+/** Windows 的 NTSTATUS（4 字节，无符号解读）→ 中文 */
+const NTSTATUS_LABELS: Record<number, string> = {
+  0xc0000005: '访问越界',
+  0xc00000fd: '栈溢出',
+  0xc0000094: '整数除零',
+  0xc0000409: '栈缓冲区溢出',
+  0xc000001d: '非法指令',
+  0xc000013a: '被强制终止',
+}
+
+/**
+ * 把 exitCode + stopReason 翻译成人话。
+ *
+ * 崩溃不是一个模糊概念：Windows 上崩溃会以 NTSTATUS 作为退出码返回，
+ * 例如 -1073741819 = 0xC0000005。学生看到"崩溃：访问越界"比看到一串负数有用得多。
+ */
+export function describeExit(exitCode: number | null, stopReason: StopReason): ExitInfo {
+  if (stopReason === 'timeout') return { kind: 'timeout', label: '运行超时' }
+  if (stopReason === 'killed') return { kind: 'killed', label: '已停止' }
+  if (stopReason === 'truncated') return { kind: 'truncated', label: '输出超限，已终止' }
+  if (exitCode === null) return { kind: 'crash', label: '异常结束（没有退出码）' }
+  if (exitCode === 0) return { kind: 'ok', label: '正常结束' }
+
+  const unsigned = exitCode >>> 0
+  const hex = `0x${unsigned.toString(16).toUpperCase()}`
+  const crash = NTSTATUS_LABELS[unsigned]
+  if (crash !== undefined) return { kind: 'crash', label: `崩溃：${crash}（${hex}）` }
+  if (unsigned >= 0xc0000000) return { kind: 'crash', label: `崩溃（${hex}）` }
+  return { kind: 'nonzero', label: `退出码 ${exitCode}` }
+}
 
 // ══════════════════════════════════════════════════════════
 // 二、数据契约（客户端 ↔ 考试服务端）
@@ -202,6 +257,11 @@ export interface CodeAnswer {
   /** 入口文件（多文件时用） */
   entryFile?: string
   compileArgs?: string[]
+  /**
+   * 「运行测试（预设）」的时限（毫秒）。老师按题目难度设，1–60 秒。
+   * 缺省用引擎默认（10 秒）。**只用于预设比对**；自定义运行不限时。
+   */
+  timeLimitMs?: number
   /** 题目自带的初始文件集合（改错题就是"带 bug 的 files"） */
   files: SourceFile[]
   presets?: PresetCase[]
