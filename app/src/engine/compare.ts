@@ -55,9 +55,19 @@ function clipSegments(segments: DiffSegment[]): DiffSegment[] {
   return out
 }
 
-/** 末尾空白不算：`3  \n\n` 与 `3` 等价 */
+/**
+ * 归一化（参考头歌的宽容度）：
+ *  - 每行**行末**的空格/Tab 全部忽略
+ *  - 末尾的空行忽略
+ * 行首空格、行与行之间的内容差异**仍然算**。
+ */
 function normalize(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\s+$/, '')
+  const lines = text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n')
 }
 
 export function compareStdout(expectedRaw: string, actualRaw: string): DiffResult {
