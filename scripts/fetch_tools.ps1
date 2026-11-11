@@ -9,7 +9,7 @@
 #   tools\clangd\bin\clangd.exe
 #   tools\clangd\lib\clang\<版本>\...      （clangd 需要它来解析标准库头文件）
 #   tools\pyright\dist\pyright-langserver.js
-#   tools\mingw\...                        （后期加；现在直接用系统 gcc）
+#   tools\mingw\bin\gcc.exe               （C/C++ 编译器，裁剪版 MinGW）
 
 param([switch]$Force)
 
@@ -37,7 +37,15 @@ function Expand-Tool {
     return
   }
 
-  if (Test-Path -LiteralPath $Dest) { Remove-Item -LiteralPath $Dest -Recurse -Force }
+  if (Test-Path -LiteralPath $Dest) {
+    $item = Get-Item -LiteralPath $Dest -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      # 目录联接（开发期常见）：只删链接本身，绝不动它指向的真实目录
+      [IO.Directory]::Delete($Dest)
+    } else {
+      Remove-Item -LiteralPath $Dest -Recurse -Force
+    }
+  }
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
   Write-Host "[$Name] 解压 $([System.IO.Path]::GetFileName($Archive)) ..."
@@ -67,6 +75,17 @@ Expand-Tool -Name 'pyright' `
     param($d)
     $entry = Join-Path $d 'dist\pyright-langserver.js'
     if (-not (Test-Path -LiteralPath $entry)) { throw "pyright\dist\pyright-langserver.js 不存在，解压结构可能变了" }
+  }
+
+Expand-Tool -Name 'mingw' `
+  -Archive (Join-Path $refs 'MinGW\mingw-c-cpp-toolchain.zip') `
+  -Dest (Join-Path $tools 'mingw') `
+  -Verify {
+    param($d)
+    $gcc = Join-Path $d 'bin\gcc.exe'
+    if (-not (Test-Path -LiteralPath $gcc)) { throw 'mingw\bin\gcc.exe 不存在，解压结构可能变了' }
+    $version = (& $gcc --version 2>&1 | Select-Object -First 1)
+    Write-Host "        版本：$version"
   }
 
 Write-Host ''

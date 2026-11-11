@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "c",
+  "name": "C",
+  "extensions": [".c"],
+  "monaco": "c",
+  "toolchain": { "id": "mingw", "path": "{tools}/mingw" },
+  "compile": {
+    "command": [
+      "{toolchain}/bin/gcc.exe",
+      "-std=c11",
+      "-Wall",
+      "-O2",
+      "-fdiagnostics-color=never",
+      "-o",
+      "{out}",
+      "{file}"
+    ],
+    "output": "{out}",
+    "prelude": { "file": "stdio-unbuffered.h", "args": ["-include", "{prelude}"] }
+  },
+  "run": { "command": ["{out}"] },
+  "timeoutMs": 5000,
+  "capabilities": ["highlight", "diagnostics", "run"],
+  "template": "#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n"
+}

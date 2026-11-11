@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "cpp",
+  "name": "C++",
+  "extensions": [".cpp", ".cc", ".cxx"],
+  "monaco": "cpp",
+  "toolchain": { "id": "mingw", "path": "{tools}/mingw" },
+  "compile": {
+    "command": [
+      "{toolchain}/bin/g++.exe",
+      "-std=c++17",
+      "-Wall",
+      "-O2",
+      "-fdiagnostics-color=never",
+      "-o",
+      "{out}",
+      "{file}"
+    ],
+    "output": "{out}",
+    "prelude": { "file": "stdio-unbuffered.h", "args": ["-include", "{prelude}"] }
+  },
+  "run": { "command": ["{out}"] },
+  "timeoutMs": 5000,
+  "capabilities": ["highlight", "diagnostics", "run"],
+  "template": "#include <iostream>\n\nint main() {\n    return 0;\n}\n"
+}

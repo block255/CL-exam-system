@@ -29,15 +29,77 @@ export interface EngineInfo {
   port: number
   /** 已探测到工具链的语言 id，如 ['c', 'cpp'] */
   languages: string[]
+  /** 语言可用性明细：不可用时给出原因，界面上直接显示 */
+  languageStatus?: { id: string; name: string; available: boolean; reason?: string }[]
 }
 
 /** RPC 方法名。前端与引擎共用，避免两边各写一份字符串。 */
 export const Rpc = {
   ping: 'engine.ping',
   health: 'engine.health',
+  /** 编译并运行一次：立即返回 runId，过程用 Notify.runEvent 推送 */
+  runStart: 'run.start',
+  /** 向运行中的进程写 stdin */
+  runStdin: 'run.stdin',
+  /** 关闭 stdin（学生程序读到 EOF） */
+  runEof: 'run.eof',
+  /** 终止运行 */
+  runKill: 'run.kill',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
+
+/** 引擎 → 前端的通知方法（没有 id，不进 Rpc 表）。 */
+export const Notify = {
+  runEvent: 'run.event',
+} as const
+
+// ── 运行测试 ────────────────────────────────────────────
+
+/** 编译诊断：由引擎解析 gcc/clang 的 stderr 得到。 */
+export interface BuildDiagnostic {
+  /** 工作区相对路径 */
+  file: string
+  /** 1 起；无法定位时为 0 */
+  line: number
+  column: number
+  severity: 'error' | 'warning' | 'note'
+  message: string
+}
+
+/** 运行测试请求：引擎负责写工作区、编译、运行、回收。 */
+export interface RunStartParams {
+  examId: string
+  questionId: string
+  /** 语言包 id：c / cpp / python */
+  language: string
+  /** 入口文件（工作区相对路径）；缺省由引擎按扩展名匹配 */
+  entryFile?: string
+  /** 该题当前的全部文件 */
+  files: SourceFile[]
+  /** 试卷级额外编译参数，追加在语言包参数之后 */
+  compileArgs?: string[]
+  /** 运行超时（毫秒），与语言包取较小值 */
+  timeoutMs?: number
+}
+
+export interface RunStartResult {
+  runId: string
+}
+
+/**
+ * 一次运行的事件序列：
+ *  - 正常：`build-started` → `build-finished` → `stdout`/`stderr`… → `exited`
+ *  - 编译失败：`build-started` → `build-finished(ok:false)` → `exited(exitCode:null)`
+ *  - 起不来（语言不可用 / 文件非法 / spawn 失败）：只有 `failed`，终态
+ */
+export type RunEvent =
+  | { type: 'build-started' }
+  | { type: 'build-finished'; ok: boolean; durationMs: number; diagnostics: BuildDiagnostic[] }
+  | { type: 'stdout'; data: string }
+  | { type: 'stderr'; data: string }
+  | { type: 'exited'; exitCode: number | null; stopReason: 'exit' | 'timeout' | 'killed' | 'truncated'; durationMs: number }
+  | { type: 'failed'; message: string }
 
 // ══════════════════════════════════════════════════════════
 // 二、数据契约（客户端 ↔ 考试服务端）
@@ -67,8 +129,27 @@ export interface ExamPolicy {
   debug: boolean
   /** 允许随时打开的全局代码抽屉（半开卷） */
   drawer: boolean
+  /** 编译诊断可见度：all = 原文 + markers + 「编译问题」列表；none = 只告编译成败 */
+  diagnostics: 'all' | 'none'
+  /** 预设比对详细度：detail = 差异定位 + 可展开原文；verdict = 只告通过与否 */
+  diff: 'detail' | 'verdict'
   /** 允许使用的语言 id */
   languages: string[]
+}
+
+/** 内置默认策略（合并顺序的最底层，见 客户端功能结构 §6）。 */
+export const DEFAULT_POLICY: ExamPolicy = {
+  compile: true,
+  run: true,
+  test: true,
+  hint: true,
+  completion: false,
+  paste: true,
+  debug: false,
+  drawer: false,
+  diagnostics: 'all',
+  diff: 'detail',
+  languages: ['c', 'cpp'],
 }
 
 /** 附件引用：试卷里附带的源码/图片/数据文件。 */

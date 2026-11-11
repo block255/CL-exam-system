@@ -1,0 +1,199 @@
+/**
+ * 语言包加载与工具链探测。
+ *
+ * 语言包 = 一份 JSON + 一份工具链目录，"加一门语言"不改代码（架构方案 §10）。
+ * 本期只加载**内置包**；用户包留给练习模式，届时走 USER_LANG_DIR。
+ */
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { isAbsolute, join, resolve } from 'node:path'
+import { BUILTIN_LANG_DIR, REPO_ROOT, TOOLS_ROOT } from './config.ts'
+
+export interface PreludeSpec {
+  /** 相对 ENGINE/runtime 的文件名，引擎会复制进 build 目录 */
+  file: string
+  /** 注入参数，可用 {prelude} 占位 */
+  args: string[]
+}
+
+export interface LanguagePack {
+  schema: 1
+  id: string
+  name: string
+  extensions: string[]
+  monaco?: string
+  toolchain?: { id: string; path: string }
+  /** 编译型语言才有；解释型语言（Python）留空 */
+  compile?: {
+    command: string[]
+    output?: string
+    prelude?: PreludeSpec
+  }
+  run: { command: string[] }
+  /** 单次运行超时（毫秒）；与请求取较小值 */
+  timeoutMs?: number
+  capabilities?: string[]
+  template?: string
+  /** ↓ 运行时填写的探测结果 */
+  available?: boolean
+  unavailableReason?: string
+}
+
+const packs = new Map<string, LanguagePack>()
+
+export function loadBuiltinPacks(): LanguagePack[] {
+  packs.clear()
+  if (!existsSync(BUILTIN_LANG_DIR)) return []
+
+  for (const name of readdirSync(BUILTIN_LANG_DIR)) {
+    if (!name.endsWith('.json')) continue
+    const path = join(BUILTIN_LANG_DIR, name)
+    try {
+      const pack = JSON.parse(readFileSync(path, 'utf8')) as LanguagePack
+      if (!pack?.id || !Array.isArray(pack.run?.command)) {
+        console.error(`[engine] 语言包缺字段，跳过：${name}`)
+        continue
+      }
+      packs.set(pack.id, pack)
+    } catch (err) {
+      console.error(`[engine] 语言包解析失败：${name}`, err)
+    }
+  }
+  return allPacks()
+}
+
+export function getPack(id: string): LanguagePack | undefined {
+  return packs.get(id)
+}
+
+export function allPacks(): LanguagePack[] {
+  return [...packs.values()]
+}
+
+export function availableIds(): string[] {
+  return allPacks()
+    .filter((p) => p.available)
+    .map((p) => p.id)
+}
+
+/** 语言包里的工具链目录（绝对路径） */
+export function toolchainDir(pack: LanguagePack): string {
+  const raw = pack.toolchain?.path ?? '{tools}'
+  const expanded = raw.replaceAll('{tools}', TOOLS_ROOT)
+  return isAbsolute(expanded) ? expanded : resolve(REPO_ROOT, expanded)
+}
+
+/** 占位符上下文：一次编译/运行里与具体文件相关的那些值 */
+export interface ExpandContext {
+  /** 入口文件（工作区相对路径） */
+  file: string
+  /** 产物绝对路径 */
+  out: string
+  /** 工作区绝对路径 */
+  dir: string
+  workspace: string
+  temp: string
+  prelude?: string
+}
+
+function varsOf(pack: LanguagePack, ctx: ExpandContext): Record<string, string> {
+  const vars: Record<string, string> = {
+    tools: TOOLS_ROOT,
+    file: ctx.file,
+    out: ctx.out,
+    dir: ctx.dir,
+    workspace: ctx.workspace,
+    temp: ctx.temp,
+  }
+  if (pack.toolchain) vars.toolchain = toolchainDir(pack)
+  if (ctx.prelude) vars.prelude = ctx.prelude as string
+  return vars
+}
+
+export function expandArgs(argv: string[], pack: LanguagePack, ctx: ExpandContext): string[] {
+  const vars = varsOf(pack, ctx)
+  return argv.map((arg) => arg.replace(/\{(\w+)\}/g, (m, key: string) => vars[key] ?? m))
+}
+
+/**
+ * 子进程环境：把工具链 bin 加进 PATH，并给编译器/学生程序一个**专属临时目录**。
+ *
+ * 编译用绝对路径调 gcc，不靠 PATH 找程序（学生塞假 gcc 劫持不了）；
+ * 这里加 PATH 只是为了让学生程序能找到 libstdc++-6.dll 之类的运行库。
+ *
+ * TMP/TEMP 必须换掉：gcc 要在临时目录里放中间文件，而系统 TEMP 未必可写
+ * （机房受限账户、还原卡、沙箱都可能只读）。指到 build\tmp 还能保证随题清理。
+ */
+export function envWithToolchain(pack: LanguagePack, tempDir?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  if (pack.toolchain) {
+    const bin = join(toolchainDir(pack), 'bin')
+    env.PATH = `${bin};${process.env.PATH ?? ''}`
+  }
+  if (tempDir !== undefined) {
+    env.TMP = tempDir
+    env.TEMP = tempDir
+  }
+  return env
+}
+
+const EMPTY_CTX: ExpandContext = { file: '', out: '', dir: '', workspace: '', temp: '' }
+
+/** 用来探测的语言包主程序：编译型取编译器，解释型取解释器 */
+function primaryExecutable(pack: LanguagePack): string | undefined {
+  const argv = pack.compile?.command ?? pack.run.command
+  const head = argv[0]
+  if (!head) return undefined
+  return expandArgs([head], pack, EMPTY_CTX)[0]
+}
+
+/**
+ * 探测：可执行文件存在 + `--version` 能跑。
+ * 失败就把原因记在包里，界面上直接显示，而不是等学生点「运行」才报错。
+ */
+export async function probePack(pack: LanguagePack): Promise<void> {
+  const exe = primaryExecutable(pack)
+  if (!exe) {
+    pack.available = false
+    pack.unavailableReason = '语言包没有可执行命令'
+    return
+  }
+  if (!existsSync(exe)) {
+    pack.available = false
+    pack.unavailableReason = `找不到 ${exe}`
+    return
+  }
+  try {
+    await checkVersion(exe)
+    pack.available = true
+    pack.unavailableReason = undefined
+  } catch (err) {
+    pack.available = false
+    pack.unavailableReason = `无法执行：${(err as Error).message}`
+  }
+}
+
+function checkVersion(exe: string): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(exe, ['--version'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('--version 超时'))
+    }, 3000)
+
+    let stderr = ''
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolvePromise()
+      else reject(new Error(`退出码 ${code ?? 'null'} ${stderr.trim()}`))
+    })
+  })
+}

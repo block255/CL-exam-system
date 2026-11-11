@@ -1,0 +1,184 @@
+/**
+ * 编译：语言包命令展开 → spawn → 解析 stderr 成结构化诊断。
+ *
+ * 两个要点：
+ *  1. 编译器用**绝对路径**调，不靠 PATH 找（防学生放个假 gcc 劫持）
+ *  2. prelude 复制进 build 目录再注入——不污染工作区，也不进提交
+ */
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, relative } from 'node:path'
+import type { BuildDiagnostic } from '@hust-exam/shared'
+import { BUILD_TIMEOUT_MS, RUNTIME_DIR } from './config.ts'
+import { envWithToolchain, expandArgs, type ExpandContext, type LanguagePack } from './languages.ts'
+import type { QuestionPaths } from './workspace.ts'
+
+export interface BuildResult {
+  ok: boolean
+  /** 编译产物绝对路径；解释型语言为空串 */
+  exePath: string
+  /** 已展开占位符的运行命令 */
+  runCommand: string[]
+  diagnostics: BuildDiagnostic[]
+  durationMs: number
+  /** 失败时给界面看的短原因（不替代 diagnostics） */
+  reason?: string
+}
+
+export async function compileQuestion(input: {
+  pack: LanguagePack
+  paths: QuestionPaths
+  entryFile: string
+  extraArgs?: string[]
+}): Promise<BuildResult> {
+  const { pack, paths, entryFile } = input
+  const ctx: ExpandContext = {
+    file: entryFile,
+    out: '',
+    dir: paths.workspaceDir,
+    workspace: paths.workspaceDir,
+    temp: paths.buildDir,
+  }
+
+  // 解释型语言没有编译阶段，直接算通过
+  if (!pack.compile) {
+    return {
+      ok: true,
+      exePath: '',
+      runCommand: expandArgs(pack.run.command, pack, ctx),
+      diagnostics: [],
+      durationMs: 0,
+    }
+  }
+
+  const started = Date.now()
+
+  if (pack.compile.prelude) {
+    const src = join(RUNTIME_DIR, pack.compile.prelude.file)
+    const dst = join(paths.buildDir, pack.compile.prelude.file)
+    await writeFile(dst, await readFile(src), 'utf8')
+    ctx.prelude = dst
+  }
+
+  const exePath = join(paths.buildDir, `${basename(entryFile, extname(entryFile))}.exe`)
+  ctx.out = exePath
+
+  const args = [
+    ...expandArgs(pack.compile.command, pack, ctx),
+    ...(pack.compile.prelude ? expandArgs(pack.compile.prelude.args, pack, ctx) : []),
+    ...(input.extraArgs ?? []),
+  ]
+
+  const run = await execCapture(
+    args[0] ?? '',
+    args.slice(1),
+    paths.workspaceDir,
+    envWithToolchain(pack, join(paths.buildDir, 'tmp')),
+    BUILD_TIMEOUT_MS,
+  )
+  const diagnostics = parseDiagnostics(run.stderr, paths.workspaceDir)
+  const ok = run.exitCode === 0 && existsSync(exePath)
+
+  return {
+    ok,
+    exePath,
+    runCommand: [exePath],
+    diagnostics,
+    durationMs: Date.now() - started,
+    reason: ok ? undefined : run.timedOut ? '编译超时' : (firstLine(run.stderr) ?? '编译失败'),
+  }
+}
+
+interface CaptureResult {
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  timedOut: boolean
+}
+
+function execCapture(
+  file: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<CaptureResult> {
+  return new Promise((resolvePromise) => {
+    if (file === '') {
+      resolvePromise({ exitCode: null, stdout: '', stderr: '没有可执行的编译命令', timedOut: false })
+      return
+    }
+
+    const child = spawn(file, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    let settled = false
+
+    const done = (exitCode: number | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolvePromise({ exitCode, stdout, stderr, timedOut })
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', (err) => {
+      stderr += `${err.message}\n`
+      done(null)
+    })
+    child.on('close', (code) => done(code))
+  })
+}
+
+/** `main.c:6:5: error: 'x' undeclared` */
+const DIAG_RE = /^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note):\s*(.*)$/
+
+export function parseDiagnostics(stderr: string, workspaceDir: string): BuildDiagnostic[] {
+  const out: BuildDiagnostic[] = []
+  for (const line of stderr.split(/\r?\n/)) {
+    const match = DIAG_RE.exec(line)
+    if (!match) continue
+
+    const rawFile = match[1] ?? ''
+    const rawSeverity = match[4] ?? 'error'
+    const severity: BuildDiagnostic['severity'] =
+      rawSeverity === 'warning' ? 'warning' : rawSeverity === 'note' ? 'note' : 'error'
+
+    out.push({
+      file: toWorkspaceRelative(rawFile, workspaceDir),
+      line: Number(match[2] ?? 0),
+      column: match[3] === undefined ? 0 : Number(match[3]),
+      severity,
+      message: (match[5] ?? '').trim(),
+    })
+  }
+  return out
+}
+
+function toWorkspaceRelative(file: string, workspaceDir: string): string {
+  if (!isAbsolute(file)) return file.split('\\').join('/')
+  const rel = relative(workspaceDir, file)
+  return rel !== '' && !rel.startsWith('..') ? rel.split('\\').join('/') : file
+}
+
+function firstLine(text: string): string | undefined {
+  const line = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l !== '')
+  return line === undefined ? undefined : line.slice(0, 200)
+}

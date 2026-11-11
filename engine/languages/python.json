@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "python",
+  "name": "Python",
+  "extensions": [".py"],
+  "monaco": "python",
+  "toolchain": { "id": "python", "path": "{tools}/python" },
+  "run": {
+    "command": ["{toolchain}/python.exe", "-u", "{file}"]
+  },
+  "timeoutMs": 5000,
+  "capabilities": ["highlight", "run"],
+  "template": "def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n"
+}
