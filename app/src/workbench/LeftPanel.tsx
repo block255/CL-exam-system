@@ -21,8 +21,8 @@ export interface LeftPanelProps {
   onToggleMark: (questionId: string) => void
   onActivateFile: (subId: string, path: string) => void
   onCreateFile: () => void
-  /** 看题目原件（只读） */
-  onPreviewOriginal: (path: string) => void
+  /** 打开题目提供的只读源文件（在编辑器里只读打开） */
+  onOpenOriginal: (path: string) => void
 }
 
 export default function LeftPanel({
@@ -35,7 +35,7 @@ export default function LeftPanel({
   onToggleMark,
   onActivateFile,
   onCreateFile,
-  onPreviewOriginal,
+  onOpenOriginal,
 }: LeftPanelProps) {
   const canShowFiles = questionUsesEditor(currentQuestion)
   const effectiveView: LeftView = canShowFiles ? view : 'questions'
@@ -76,7 +76,7 @@ export default function LeftPanel({
           state={state}
           onActivateFile={onActivateFile}
           onCreateFile={onCreateFile}
-          onPreviewOriginal={onPreviewOriginal}
+          onOpenOriginal={onOpenOriginal}
         />
       )}
     </aside>
@@ -154,13 +154,13 @@ function FileList({
   state,
   onActivateFile,
   onCreateFile,
-  onPreviewOriginal,
+  onOpenOriginal,
 }: {
   question: Question
   state: ExamState
   onActivateFile: (subId: string, path: string) => void
   onCreateFile: () => void
-  onPreviewOriginal: (path: string) => void
+  onOpenOriginal: (path: string) => void
 }) {
   const found = codeSubOf(question)
   if (!found) return <div className="wb-left-body wb-empty">本题不需要写代码</div>
@@ -168,9 +168,11 @@ function FileList({
   const { sub, answer } = found
   const files = state.codeFiles[sub.id] ?? {}
   const active = state.activeFile[sub.id]
-  const paths = Object.keys(files)
   const touched = state.codeTouched[sub.id] === true
-  const originals = answer.files
+  // 同一目录里的两堆文件：靠 role 区分，不是两份内容
+  const readonlySet = new Set(answer.files.filter((file) => file.role === 'readonly').map((file) => file.path))
+  const paths = Object.keys(files).filter((path) => !readonlySet.has(path))
+  const originals = answer.files.filter((file) => readonlySet.has(file.path))
 
   return (
     <div className="wb-left-body">
@@ -197,15 +199,15 @@ function FileList({
       <div className="wb-section">
         <div className="wb-section-title">题目提供（只读）</div>
         {originals.length === 0 ? (
-          <div className="wb-empty wb-empty-sm">题目未提供源文件</div>
+          <div className="wb-empty wb-empty-sm">题目未提供只读源文件</div>
         ) : (
           originals.map((file) => (
             <button
               key={file.path}
               type="button"
               className="wb-file wb-file-ro"
-              onClick={() => onPreviewOriginal(file.path)}
-              title="查看题目给的原始版本（只读）"
+              onClick={() => onOpenOriginal(file.path)}
+              title="在编辑器里只读打开"
             >
               <span className="wb-file-lock">🔒</span>
               {file.path}

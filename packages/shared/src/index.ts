@@ -241,6 +241,13 @@ export interface BlankAnswer {
 export interface SourceFile {
   path: string
   content: string
+  /**
+   * 文件角色（缺省 editable）：
+   *  - `editable`：学生可改，提交时带当前内容
+   *  - `readonly`：题目提供、**学生不能改**；物理上仍在同一目录（`#include "x.h"` 才找得到），
+   *    界面上单独列一组，提交时**也一起打包**（判题环境需要它才能编译）
+   */
+  role?: 'editable' | 'readonly'
 }
 
 /** 预设测试点（学生端只用于「运行测试（预设）」的差异提示，不判分）。 */

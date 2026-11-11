@@ -5,12 +5,14 @@ import { ensureTheme, languageFromPath, monaco, THEME_NAME } from '../editor/mon
 import type { RunPhase } from '../engine/useRun'
 
 /** 给外部（问题列表、快捷键）用的编辑器能力 */
-export interface EditorApi {
-  /** 跳到某个文件的某一行（顺带切模型） */
+export interface EditorApi {  /** 跳到某个文件的某一行（顺带切模型） */
   goto(path: string, line: number, column: number): void
   /** 把编译诊断画成波浪线 */
   setMarkers(diagnostics: BuildDiagnostic[]): void
 }
+
+/** 标签条的两组文件：工作区（可编辑）/ 源文件（题目提供，只读） */
+export type FileMode = 'workspace' | 'original'
 
 export interface EditorPaneProps {
   sub: SubQuestion
@@ -23,8 +25,11 @@ export interface EditorPaneProps {
   apiRef: React.MutableRefObject<EditorApi | null>
   /** 底部面板（由父组件渲染后塞进来，保持布局在编辑器列内） */
   panel: React.ReactNode
-  /** 题目下发的文件名：这些不能改名/删除 */
-  originalPaths: ReadonlySet<string>
+  /** 题目下发的只读文件名：不能改、不能改名删除，提交时照样打包 */
+  readonlyPaths: ReadonlySet<string>
+  /** 标签条当前显示哪一组：工作区（可编辑）还是源文件（只读） */
+  fileMode: FileMode
+  onToggleFileMode: () => void
   onChange: (path: string, content: string) => void
   onActivateFile: (path: string) => void
   onCreateFile: () => void
@@ -57,7 +62,9 @@ export default function EditorPane({
   hasPresets,
   apiRef,
   panel,
-  originalPaths,
+  readonlyPaths,
+  fileMode,
+  onToggleFileMode,
   onChange,
   onActivateFile,
   onCreateFile,
@@ -82,6 +89,12 @@ export default function EditorPane({
   const onActivateFileRef = useRef(onActivateFile)
   const filesRef = useRef(files)
   const subIdRef = useRef(sub.id)
+  /** 当前打开的是不是只读文件：只读时不能把内容写回状态 */
+  const readonlyActiveRef = useRef(false)
+  const readonlyPathsRef = useRef(readonlyPaths)
+
+  readonlyPathsRef.current = readonlyPaths
+  readonlyActiveRef.current = activePath !== undefined && readonlyPaths.has(activePath)
 
   onChangeRef.current = onChange
   onCursorRef.current = onCursor
@@ -117,6 +130,7 @@ export default function EditorPane({
 
     const contentSub = editor.onDidChangeModelContent(() => {
       if (suppressRef.current) return
+      if (readonlyActiveRef.current) return
       const path = currentPathRef.current
       if (!path) return
       onChangeRef.current(path, editor.getValue())
@@ -206,6 +220,8 @@ export default function EditorPane({
       editor.setModel(model)
       suppressRef.current = false
     }
+    // 只读文件：能点、能选、能复制，但改不了
+    editor.updateOptions({ readOnly: readonlyPathsRef.current.has(activePath) })
   }, [sub.id, activePath, files])
 
   // 外部内容变化（恢复初始代码等）同步进 model
@@ -226,7 +242,10 @@ export default function EditorPane({
     editorRef.current?.focus()
   }, [sub.id])
 
-  const paths = Object.keys(files)
+  const allPaths = Object.keys(files)
+  const paths = allPaths.filter((path) =>
+    fileMode === 'original' ? readonlyPaths.has(path) : !readonlyPaths.has(path),
+  )
   const busy = runPhase !== 'idle'
 
   const [editing, setEditing] = useState<{ path: string; value: string } | null>(null)
@@ -254,6 +273,14 @@ export default function EditorPane({
   return (
     <section className="wb-editor">
       <div className="wb-editor-tabs">
+        <button
+          type="button"
+          className={`wb-fileswitch${fileMode === 'original' ? ' is-original' : ''}`}
+          onClick={onToggleFileMode}
+          title="点一下切换：工作区文件（可编辑）↔ 题目提供的源文件（只读）"
+        >
+          ⇄ {fileMode === 'original' ? '源文件 🔒' : '工作区'}
+        </button>
         <div className="wb-tabs-list">
           {paths.map((path) => {
             if (editing !== null && editing.path === path) {
@@ -280,7 +307,7 @@ export default function EditorPane({
                 </span>
               )
             }
-            const locked = originalPaths.has(path)
+            const locked = readonlyPaths.has(path)
             return (
               <button
                 key={path}
@@ -299,13 +326,20 @@ export default function EditorPane({
               </button>
             )
           })}
-          <button type="button" className="wb-tab wb-tab-add" onClick={onCreateFile} title="新建文件">
-            ＋
-          </button>
+          {fileMode === 'workspace' && (
+            <button type="button" className="wb-tab wb-tab-add" onClick={onCreateFile} title="新建文件">
+              ＋
+            </button>
+          )}
+          {paths.length === 0 && (
+            <span className="wb-tabs-empty">
+              {fileMode === 'original' ? '本题没有提供只读源文件' : '本题没有文件'}
+            </span>
+          )}
         </div>
         <div className="wb-editor-actions">
-          <button type="button" className="wb-ghost" onClick={onOpenFileList} title="在左栏查看文件列表（题目提供的原件在那一组）">
-            📁 文件
+          <button type="button" className="wb-ghost" onClick={onOpenFileList} title="在左栏查看文件列表（题目提供的源文件也在那一组）">
+            📁 文件（左侧栏）
           </button>
           <button type="button" className="wb-ghost" onClick={onRestoreFile} title="把当前文件还原成题目下发的版本">
             恢复此文件
@@ -343,7 +377,7 @@ export default function EditorPane({
             >
               复制代码
             </button>
-            {!originalPaths.has(menu.path) && (
+            {!readonlyPaths.has(menu.path) && (
               <>
                 <button
                   type="button"

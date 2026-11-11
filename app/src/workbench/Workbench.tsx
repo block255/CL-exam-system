@@ -4,7 +4,7 @@ import { mockPaper, mockStudent } from '../mock/paper'
 import { codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../state/exam'
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
-import EditorPane, { type EditorApi } from './EditorPane'
+import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
 import LeftPanel, { type LeftView } from './LeftPanel'
 import QuestionView from './QuestionView'
 import ShortcutsModal from './ShortcutsModal'
@@ -22,7 +22,7 @@ export default function Workbench() {
   const exam = useExam(mockPaper)
   const { state, current } = exam
   // 解构出稳定的回调引用：exam 对象每次渲染都是新的，直接拿它当依赖会让 effect 反复重建
-  const { tick, markSaved, choose, fill, editFile, addFile, renameFile, deleteFile } = exam
+  const { tick, markSaved, choose, fill, editFile, addFile, renameFile, deleteFile, setActiveFile } = exam
 
   const [ratio, setRatio] = useState(0.45)
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
@@ -33,7 +33,7 @@ export default function Workbench() {
   const [panelCollapsed, setPanelCollapsed] = useState(false)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   const [leftView, setLeftView] = useState<LeftView>('questions')
-  const [preview, setPreview] = useState<{ path: string; content: string } | null>(null)
+  const [fileMode, setFileMode] = useState<FileMode>('workspace')
   const saveTimer = useRef<number | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
@@ -68,6 +68,7 @@ export default function Workbench() {
     run.stop()
     run.reset()
     editorApiRef.current?.setMarkers([])
+    setFileMode('workspace')
     // run.stop / run.reset 都是稳定引用，这里只跟题号走
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentQuestionId])
@@ -125,10 +126,33 @@ export default function Workbench() {
 
   // ── 文件管理 ──────────────────────────────────────────
 
-  /** 题目下发的文件名：这些不能改名/删除 */
-  const originalPaths = useMemo(
-    () => new Set((codeFound?.answer.files ?? []).map((file) => file.path)),
+  /** 题目提供的只读文件：不能改、不能改名删除，提交时照样一起打包 */
+  const readonlyPaths = useMemo(
+    () => new Set((codeFound?.answer.files ?? []).filter((file) => file.role === 'readonly').map((file) => file.path)),
     [codeFound],
+  )
+
+  /** 标签条切换：工作区 ↔ 源文件（点一下就换，不用下拉） */
+  const toggleFileMode = useCallback(() => {
+    if (!codeFound) return
+    const files = state.codeFiles[codeFound.sub.id] ?? {}
+    const next: FileMode = fileMode === 'workspace' ? 'original' : 'workspace'
+    const nextPaths = Object.keys(files).filter((path) =>
+      next === 'original' ? readonlyPaths.has(path) : !readonlyPaths.has(path),
+    )
+    setFileMode(next)
+    const first = nextPaths[0]
+    if (first !== undefined) setActiveFile(codeFound.sub.id, first)
+  }, [codeFound, fileMode, readonlyPaths, state.codeFiles, setActiveFile])
+
+  /** 左栏点只读文件：切到源文件列表并在编辑器只读打开 */
+  const onOpenOriginal = useCallback(
+    (path: string) => {
+      if (!codeFound) return
+      setFileMode('original')
+      setActiveFile(codeFound.sub.id, path)
+    },
+    [codeFound, setActiveFile],
   )
 
   const onCreateFile = useCallback(() => {
@@ -164,14 +188,6 @@ export default function Workbench() {
       pingSaved()
     },
     [codeFound, deleteFile, pingSaved],
-  )
-
-  const onPreviewOriginal = useCallback(
-    (path: string) => {
-      const file = codeFound?.answer.files.find((item) => item.path === path)
-      if (file) setPreview({ path: file.path, content: file.content })
-    },
-    [codeFound],
   )
 
   // 恢复此文件 / 重置本题
@@ -320,7 +336,7 @@ export default function Workbench() {
             onToggleMark={exam.toggleMark}
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
             onCreateFile={onCreateFile}
-            onPreviewOriginal={onPreviewOriginal}
+            onOpenOriginal={onOpenOriginal}
           />
         )}
 
@@ -359,7 +375,9 @@ export default function Workbench() {
                 runPhase={run.phase}
                 hasPresets={presets.length > 0}
                 apiRef={editorApiRef}
-                originalPaths={originalPaths}
+                readonlyPaths={readonlyPaths}
+                fileMode={fileMode}
+                onToggleFileMode={toggleFileMode}
                 onChange={(path, content) => onEditFile(codeFound.sub.id, path, content)}
                 onActivateFile={(path) => exam.setActiveFile(codeFound.sub.id, path)}
                 onCreateFile={onCreateFile}
@@ -410,32 +428,6 @@ export default function Workbench() {
       />
 
       {keysOpen && <ShortcutsModal onClose={() => setKeysOpen(false)} />}
-
-      {preview !== null && (
-        <div className="wb-modal-mask" onClick={() => setPreview(null)}>
-          <div className="wb-modal wb-preview" onClick={(e) => e.stopPropagation()}>
-            <div className="wb-modal-title">
-              题目原始版本 · {preview.path}
-              <span className="wb-preview-lock">只读</span>
-            </div>
-            <pre className="wb-preview-code">{preview.content}</pre>
-            <div className="wb-modal-actions">
-              <button
-                type="button"
-                className="wb-ghost"
-                onClick={() => {
-                  void navigator.clipboard.writeText(preview.content)
-                }}
-              >
-                复制全文
-              </button>
-              <button type="button" className="wb-primary" onClick={() => setPreview(null)}>
-                关闭
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {finishOpen && (
         <div className="wb-modal-mask" onClick={() => setFinishOpen(false)}>

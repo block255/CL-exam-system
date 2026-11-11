@@ -121,6 +121,7 @@ export const mockPaper: Paper = {
                   {
                     path: 'util.h',
                     content: '#pragma once\n\nint count_upper(const char *s);\n',
+                    role: 'readonly',
                   },
                   {
                     path: 'util.c',

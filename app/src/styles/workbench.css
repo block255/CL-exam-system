@@ -1088,6 +1088,34 @@
   margin-right: 2px;
 }
 
+/* ── 标签条：工作区/源文件 切换 ─────────────────────── */
+.wb-fileswitch {
+  background: var(--bg-3);
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--fg-dim);
+  padding: 0 10px;
+  height: 100%;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wb-fileswitch:hover {
+  color: var(--fg);
+}
+
+.wb-fileswitch.is-original {
+  color: #d7ba7d;
+}
+
+.wb-tabs-empty {
+  color: var(--fg-dim);
+  font-size: 11px;
+  padding: 0 10px;
+  align-self: center;
+}
+
 /* ── 标签条：新建 / 重命名 ─────────────────────────── */
 .wb-tab-add {
   color: var(--fg-dim);
