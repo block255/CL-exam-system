@@ -6,9 +6,21 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { WebSocket } from 'ws'
-import { Notify, Rpc, type EngineInfo, type RunEvent, type RunStartParams } from '@hust-exam/shared'
+import {
+  Notify,
+  Rpc,
+  type EngineInfo,
+  type PaperSaveParams,
+  type ReceiptSaveParams,
+  type RunEvent,
+  type RunStartParams,
+  type WorkspaceClearParams,
+  type WorkspaceLoadParams,
+  type WorkspaceSaveParams,
+} from '@hust-exam/shared'
 import {
   cleanBuild,
+  clearSession,
   compileQuestion,
   DEFAULT_MEMORY_LIMIT_MB,
   DEFAULT_TIMEOUT_MS,
@@ -17,7 +29,11 @@ import {
   materializeWorkspace,
   MAX_TIMEOUT_MS,
   pathsOf,
+  readSnapshot,
+  savePaperCache,
+  saveReceipt,
   startProcess,
+  writeSnapshot,
   type LanguagePack,
   type Runner,
 } from '@hust-exam/runner-core'
@@ -105,6 +121,33 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
         if (!runner) return ctx.replyError(id, -32602, '运行不存在或已结束')
         runner.kill()
         ctx.reply(id, {})
+        return
+      }
+
+      // ── 作答存档 ──────────────────────────────────────
+      case Rpc.workspaceSave: {
+        const p = params as unknown as WorkspaceSaveParams
+        void handleWorkspaceSave(id, p, ctx)
+        return
+      }
+      case Rpc.workspaceLoad: {
+        const p = params as unknown as WorkspaceLoadParams
+        void handleWorkspaceLoad(id, p, ctx)
+        return
+      }
+      case Rpc.workspaceClear: {
+        const p = params as unknown as WorkspaceClearParams
+        void handleWorkspaceClear(id, p, ctx)
+        return
+      }
+      case Rpc.paperSave: {
+        const p = params as unknown as PaperSaveParams
+        void handlePaperSave(id, p, ctx)
+        return
+      }
+      case Rpc.receiptSave: {
+        const p = params as unknown as ReceiptSaveParams
+        void handleReceiptSave(id, p, ctx)
         return
       }
       default:
@@ -244,4 +287,72 @@ function resolveEntry(pack: LanguagePack, params: RunStartParams): string {
   const hit = files.find((f) => pack.extensions.some((ext) => f.path.toLowerCase().endsWith(ext)))
   if (!hit) throw new Error(`没有 ${pack.extensions.join(' / ')} 文件`)
   return hit.path
+}
+
+// ── 作答存档的处理函数 ──────────────────────────────────
+//
+// 全部"要么成功要么报错"，不做部分成功：渲染进程据此决定状态栏显示"已保存"还是"未存档"。
+
+async function handleWorkspaceSave(
+  id: unknown,
+  params: WorkspaceSaveParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    const paths = pathsOf(params.examId, params.questionId)
+    const savedAt = await writeSnapshot(paths, params.files ?? [])
+    ctx.reply(id, { savedAt })
+  } catch (err) {
+    ctx.replyError(id, -32000, `存档失败：${(err as Error).message}`)
+  }
+}
+
+async function handleWorkspaceLoad(
+  id: unknown,
+  params: WorkspaceLoadParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    const paths = pathsOf(params.examId, params.questionId)
+    ctx.reply(id, await readSnapshot(paths))
+  } catch (err) {
+    ctx.replyError(id, -32000, `读存档失败：${(err as Error).message}`)
+  }
+}
+
+async function handleWorkspaceClear(
+  id: unknown,
+  params: WorkspaceClearParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    ctx.reply(id, { removed: await clearSession(params.examId) })
+  } catch (err) {
+    ctx.replyError(id, -32000, `清场失败：${(err as Error).message}`)
+  }
+}
+
+async function handlePaperSave(
+  id: unknown,
+  params: PaperSaveParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    const savedAt = await savePaperCache(params.examId, params.paper)
+    ctx.reply(id, { savedAt })
+  } catch (err) {
+    ctx.replyError(id, -32000, `试卷缓存失败：${(err as Error).message}`)
+  }
+}
+
+async function handleReceiptSave(
+  id: unknown,
+  params: ReceiptSaveParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    ctx.reply(id, { savedAt: await saveReceipt(params.examId, params.receipt) })
+  } catch (err) {
+    ctx.replyError(id, -32000, `回执落盘失败：${(err as Error).message}`)
+  }
 }

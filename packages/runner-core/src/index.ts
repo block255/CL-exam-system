@@ -42,9 +42,15 @@ export {
 
 export {
   cleanBuild,
+  clearSession,
   materializeWorkspace,
   pathsOf,
+  readSnapshot,
   safeRelPath,
+  savePaperCache,
+  saveReceipt,
+  sessionDirOf,
+  writeSnapshot,
   type QuestionPaths,
 } from './workspace.ts'
 

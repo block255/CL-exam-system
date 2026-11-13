@@ -1,8 +1,10 @@
 /** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 底部面板 / 状态栏 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Paper, Student } from '@hust-exam/shared'
+import type { Paper, SourceFile, Student } from '@hust-exam/shared'
 import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam, type ExamState } from '../state/exam'
 import { remainingSec } from '../session/clock'
+import { saveQuestion, snapshotOf } from '../session/persist'
+import SaveBadge, { type SaveState } from './SaveBadge'
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
@@ -40,7 +42,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
 
   const [ratio, setRatio] = useState(0.45)
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
-  const [showSaved, setShowSaved] = useState(false)
+  const [saveState, setSaveState] = useState<SaveState>('idle')
   const [finishOpen, setFinishOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const [panelRatio, setPanelRatio] = useState(DEFAULT_PANEL_RATIO)
@@ -48,7 +50,6 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   const [leftView, setLeftView] = useState<LeftView>('questions')
   const [fileMode, setFileMode] = useState<FileMode>('workspace')
-  const saveTimer = useRef<number | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
   const draggingPanelRef = useRef(false)
@@ -81,14 +82,6 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
   }, [])
   const remaining = useMemo(() => remainingSec(paper.endAt, offsetMs), [paper.endAt, offsetMs, beat])
 
-  // 时间到：自动交卷。只触发一次，之后等会话层把页面切走。
-  const timeUpFired = useRef(false)
-  useEffect(() => {
-    if (remaining > 0 || timeUpFired.current || submitting) return
-    timeUpFired.current = true
-    onSubmit(state, 'timeup')
-  }, [remaining, submitting, onSubmit, state])
-
   // 切题：停掉上一个运行，清空面板内容与波浪线
   useEffect(() => {
     run.stop()
@@ -104,44 +97,112 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
     editorApiRef.current?.setMarkers(run.diagnostics)
   }, [run.diagnostics])
 
-  // 自动保存的"闪一下"
-  const pingSaved = useCallback(() => {
-    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => {
-      markSaved()
-      setShowSaved(true)
-      window.setTimeout(() => setShowSaved(false), 1200)
-    }, 700)
-  }, [markSaved])
+  // ── 作答存档（真的写盘，经引擎）──────────────────────
+  //
+  // 内存是真相，磁盘是快照：存档失败只影响崩溃恢复，**不拦交卷**。
 
-  // 手动保存：立即落盘（自动保存仍然生效，这只是给学生一个确定感）
+  /** 当前题要写盘的内容；每次渲染刷新，副作用里读它 */
+  const savePayload = useRef<{ qid: string; files: SourceFile[] } | null>(null)
+  /** 上次成功存盘的签名，用来跳过"内容没变"的重复写 */
+  const savedSig = useRef<string>('')
+
+  const payload = question !== null && codeFound !== null
+    ? { qid: question.id, files: snapshotOf(state.codeFiles[codeFound.sub.id] ?? {}, codeFound.answer.files) }
+    : null
+  savePayload.current = payload
+
+  const flushSave = useCallback(async (): Promise<boolean> => {
+    const current = savePayload.current
+    if (current === null) return true
+    const sig = `${current.qid}\u0000${JSON.stringify(current.files)}`
+    if (sig === savedSig.current) return true
+    setSaveState('saving')
+    try {
+      await saveQuestion(paper.examId, current.qid, current.files)
+      savedSig.current = sig
+      setSaveState('saved')
+      markSaved()
+      return true
+    } catch {
+      setSaveState('failed')
+      return false
+    }
+  }, [paper.examId, markSaved])
+
+  // 停笔 2 秒后存一次
+  useEffect(() => {
+    const id = window.setTimeout(() => void flushSave(), 2000)
+    return () => window.clearTimeout(id)
+  }, [state.codeFiles, state.currentQuestionId, flushSave])
+
+  // 每 30 秒兜底
+  useEffect(() => {
+    const id = window.setInterval(() => void flushSave(), 30_000)
+    return () => window.clearInterval(id)
+  }, [flushSave])
+
   const saveNow = useCallback(() => {
-    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
-    markSaved()
-    setShowSaved(true)
-    window.setTimeout(() => setShowSaved(false), 1200)
-  }, [markSaved])
+    void flushSave()
+  }, [flushSave])
+
+  /**
+   * 交卷前：从编辑器读一次当前内容并合进 state。
+   *
+   * 这一步是纯内存操作，**没有失败路径**——它消掉"最后一个字符 vs 点击交卷"那一拍的竞态。
+   * 存档顺手做一次，失败也不影响交卷（见 本地存储.md §3）。
+   */
+  const submitWith = useCallback(
+    (reason: 'manual' | 'timeup') => {
+      const live = editorApiRef.current?.getActive() ?? null
+      let merged = state
+      if (live !== null && codeFound !== null) {
+        const subFiles = state.codeFiles[codeFound.sub.id] ?? {}
+        merged = {
+          ...state,
+          codeFiles: { ...state.codeFiles, [codeFound.sub.id]: { ...subFiles, [live.path]: live.content } },
+        }
+      }
+      void flushSave()
+      onSubmit(merged, reason)
+    },
+    [state, codeFound, flushSave, onSubmit],
+  )
+
+  /** 切题：先把当前题存一次再跳（存的是切换前那一题） */
+  const gotoWithSave = useCallback(
+    (questionId: string) => {
+      void flushSave()
+      exam.goto(questionId)
+    },
+    [flushSave, exam],
+  )
+
+
+  // 时间到：自动交卷。只触发一次，之后等会话层把页面切走。
+  const timeUpFired = useRef(false)
+  useEffect(() => {
+    if (remaining > 0 || timeUpFired.current || submitting) return
+    timeUpFired.current = true
+    submitWith('timeup')
+  }, [remaining, submitting, submitWith])
 
   const onChoose = useCallback(
     (subId: string, value: number[]) => {
       choose(subId, value)
-      pingSaved()
     },
-    [choose, pingSaved],
+    [choose],
   )
   const onFill = useCallback(
     (subId: string, index: number, value: string) => {
       fill(subId, index, value)
-      pingSaved()
     },
-    [fill, pingSaved],
+    [fill],
   )
   const onEditFile = useCallback(
     (subId: string, path: string, content: string) => {
       editFile(subId, path, content)
-      pingSaved()
     },
-    [editFile, pingSaved],
+    [editFile],
   )
 
   const flatQuestions = useMemo(() => state.paper.sections.flatMap((s) => s.questions), [state.paper])
@@ -195,25 +256,22 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
     }
     addFile(codeFound.sub.id, name)
     setLeftView('files')
-    pingSaved()
-  }, [codeFound, state.codeFiles, addFile, pingSaved])
+  }, [codeFound, state.codeFiles, addFile])
 
   const onRenameFile = useCallback(
     (path: string, next: string) => {
       if (!codeFound) return
       renameFile(codeFound.sub.id, path, next)
-      pingSaved()
     },
-    [codeFound, renameFile, pingSaved],
+    [codeFound, renameFile],
   )
 
   const onDeleteFile = useCallback(
     (path: string) => {
       if (!codeFound) return
       deleteFile(codeFound.sub.id, path)
-      pingSaved()
     },
-    [codeFound, deleteFile, pingSaved],
+    [codeFound, deleteFile],
   )
 
   // 恢复此文件 / 重置本题
@@ -222,16 +280,14 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
     if (!path) return
     const original = codeFound.answer.files.find((f) => f.path === path)
     editFile(codeFound.sub.id, path, original?.content ?? '')
-    pingSaved()
-  }, [codeFound, state.activeFile, editFile, pingSaved])
+  }, [codeFound, state.activeFile, editFile])
 
   const onResetQuestion = useCallback(() => {
     if (!codeFound) return
     for (const f of codeFound.answer.files) {
       editFile(codeFound.sub.id, f.path, f.content)
     }
-    pingSaved()
-  }, [codeFound, editFile, pingSaved])
+  }, [codeFound, editFile])
 
   // ── 运行测试 ──────────────────────────────────────────
 
@@ -354,7 +410,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
         studentId={student.studentId}
         studentName={student.name}
         remainingSec={remaining}
-        showSaved={showSaved}
+        saveState={saveState}
         onSave={saveNow}
         onShortcuts={() => setKeysOpen(true)}
         onFinish={() => setFinishOpen(true)}
@@ -368,7 +424,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
             currentQuestion={question}
             view={leftView}
             onViewChange={setLeftView}
-            onGoto={exam.goto}
+            onGoto={gotoWithSave}
             onToggleMark={exam.toggleMark}
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
             onCreateFile={onCreateFile}
@@ -459,7 +515,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
         language={codeFound?.answer.language ?? '—'}
         line={cursor.line}
         column={cursor.column}
-        showSaved={showSaved}
+        saveState={saveState}
         hasEditor={hasEditor}
       />
 
@@ -484,7 +540,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
                 disabled={submitting}
                 onClick={() => {
                   setFinishOpen(false)
-                  onSubmit(state, 'manual')
+                  submitWith('manual')
                 }}
               >
                 {submitting ? '正在交卷…' : '确认交卷'}

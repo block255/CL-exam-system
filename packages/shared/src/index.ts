@@ -44,6 +44,16 @@ export const Rpc = {
   runEof: 'run.eof',
   /** 终止运行 */
   runKill: 'run.kill',
+  /** 读作答存档；没有存档时 files 为空数组 */
+  workspaceLoad: 'workspace.load',
+  /** 写作答存档：整目录快照，多出来的旧文件会被删掉 */
+  workspaceSave: 'workspace.save',
+  /** 交卷成功后清场：删掉整个 sessions/<examId> */
+  workspaceClear: 'workspace.clear',
+  /** 试卷缓存（崩溃恢复用） */
+  paperSave: 'paper.save',
+  /** 交卷回执落盘（**清场也不删**） */
+  receiptSave: 'receipt.save',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
@@ -90,6 +100,64 @@ export interface RunStartParams {
 
 export interface RunStartResult {
   runId: string
+}
+
+// ── 作答存档（前端 ↔ 本机引擎）─────────────────────────
+//
+// 为什么要引擎来写盘：渲染进程（浏览器 / Electron renderer）没有文件系统权限。
+// 引擎本来就在同一台机器上，而且磁盘布局（DATA_ROOT）已经在它手里。
+
+export interface WorkspaceLoadParams {
+  examId: string
+  questionId: string
+}
+
+export interface WorkspaceLoadResult {
+  /** 没有存档时为空数组 */
+  files: SourceFile[]
+  /** 存档时刻；没有存档时缺省 */
+  savedAt?: string
+}
+
+export interface WorkspaceSaveParams {
+  examId: string
+  questionId: string
+  /**
+   * 这一题的**全部**文件（含只读）。
+   * 只读文件的内容由调用方从试卷取，不要用编辑器里的内容。
+   */
+  files: SourceFile[]
+}
+
+export interface WorkspaceSaveResult {
+  savedAt: string
+}
+
+export interface WorkspaceClearParams {
+  examId: string
+}
+
+export interface WorkspaceClearResult {
+  /** 被删掉的顶层条目，便于日志 */
+  removed: string[]
+}
+
+export interface PaperSaveParams {
+  examId: string
+  paper: Paper
+}
+
+export interface PaperSaveResult {
+  savedAt: string
+}
+
+export interface ReceiptSaveParams {
+  examId: string
+  receipt: SubmitReceipt
+}
+
+export interface ReceiptSaveResult {
+  savedAt: string
 }
 
 /** 一次运行为什么结束的 */

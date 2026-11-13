@@ -1116,3 +1116,8 @@
   color: #f48771;
   font-size: 12px;
 }
+/* 存档失败：常驻显示，不淡出（学生要能看见） */
+.wb-saved.is-failed {
+  color: #f48771;
+  opacity: 1;
+}

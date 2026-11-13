@@ -13,6 +13,7 @@ import { mergePolicy } from '@hust-exam/shared'
 import { bestSample, isStarted, offsetOf } from './clock'
 import { createMockSource, type PaperSource } from './source'
 import { buildSubmission } from '../submission/build'
+import { cachePaper, clearExam, saveReceipt } from './persist'
 import type { ExamState } from '../state/exam'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted'
@@ -124,6 +125,8 @@ export function useSession(): Session {
         }
         tokenRef.current = res.data.result.token
         const paper = await src.fetchPaper(res.data.result.token)
+        // 试卷落盘（进考试页之前就写，崩溃后还能恢复）
+        void cachePaper(paper.data.examId, paper.data).catch(() => undefined)
         setState((s) => {
           const next = { ...s, busy: false, student: res.data.student, paper: paper.data }
           // 已过开考时刻就直接进考试，否则先去待考页
@@ -163,6 +166,9 @@ export function useSession(): Session {
           policy: policyOf(paper),
         })
         const res = await source().submit(tokenRef.current ?? '', pkg)
+        // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
+        void saveReceipt(pkg.examId, res.data).catch(() => undefined)
+        void clearExam(pkg.examId).catch(() => undefined)
         setState((s) => ({ ...s, busy: false, receipt: res.data, phase: 'submitted' }))
       } catch (err) {
         // 交卷失败：回到考试页，学生还能再交一次（不做本地留存是下一批的事）

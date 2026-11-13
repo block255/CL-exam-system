@@ -9,6 +9,11 @@ export interface EditorApi {  /** 跳到某个文件的某一行（顺带切模�
   goto(path: string, line: number, column: number): void
   /** 把编译诊断画成波浪线 */
   setMarkers(diagnostics: BuildDiagnostic[]): void
+  /**
+   * 读当前模型的内容。交卷前用它消掉"最后一个字符 vs 点击"那一拍的竞态。
+   * 没有打开的模型时返回 null。
+   */
+  getActive(): { path: string; content: string } | null
 }
 
 /** 标签条的两组文件：工作区（可编辑）/ 源文件（题目提供，只读） */
@@ -172,6 +177,13 @@ export default function EditorPane({
       editor.revealPositionInCenter({ lineNumber: Math.max(1, line), column: Math.max(1, column) })
       editor.focus()
       onActivateFileRef.current(path)
+    },
+    getActive() {
+      const editor = editorRef.current
+      const path = currentPathRef.current
+      const model = editor?.getModel()
+      if (!path || !model) return null
+      return { path, content: model.getValue() }
     },
     setMarkers(diagnostics: BuildDiagnostic[]) {
       const sid = subIdRef.current
