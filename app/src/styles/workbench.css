@@ -281,48 +281,17 @@
   font-weight: 600;
 }
 
+/* 题面块样式在 packages/exam-ui/src/question.css，与编辑器预览共用 */
+
 .wb-question-score {
   color: var(--fg-dim);
   font-size: 12px;
 }
 
-.wb-text {
-  margin: 0 0 12px;
-  line-height: 1.75;
-}
 
-.wb-inline-code {
-  background: var(--bg-3);
-  padding: 1px 5px;
-  border-radius: 2px;
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 12.5px;
-}
 
-.wb-codeblock {
-  position: relative;
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  background: #141414;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  overflow: auto;
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: #d4d4d4;
-}
 
-.wb-codeblock-tag {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  font-size: 10px;
-  color: var(--fg-dim);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: 0 4px;
-}
+
 
 .wb-subs {
   margin-top: 8px;

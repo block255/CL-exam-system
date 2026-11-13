@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@hust-exam/exam-ui": "workspace:*",
     "@hust-exam/shared": "workspace:*",
     "monaco-editor": "0.55.1",
     "react": "^19.3.1",

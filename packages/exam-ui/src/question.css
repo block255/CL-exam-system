@@ -1,0 +1,55 @@
+/*
+ * 题面样式。
+ *
+ * 这个包会被客户端和试卷编辑器各打包一份，所以：
+ *  - 主题色用 `var(--xxx, 回退值)`，宿主能改，单独用时也不难看
+ *  - 类名沿用 `wb-`（workbench 时代的名字），改动它们只会带来无谓的视觉回归风险
+ */
+
+.wb-text {
+  margin: 0 0 12px;
+  line-height: 1.75;
+}
+
+.wb-inline-code {
+  background: var(--bg-3, #2d2d30);
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.wb-codeblock {
+  position: relative;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: #141414;
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+  overflow: auto;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #d4d4d4;
+}
+
+.wb-codeblock-tag {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 10px;
+  color: var(--fg-dim, #9d9d9d);
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 2px;
+  padding: 0 4px;
+}
+
+/* 未实现的题面块（图片附件）的占位 */
+.wb-missing {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border, #3c3c3c);
+  border-radius: 3px;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+}

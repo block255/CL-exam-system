@@ -1,5 +1,8 @@
 /** 题面：内容块 + 小问作答 */
-import type { ContentBlock, Question, SubQuestion } from '@hust-exam/shared'
+import type { Question, SubQuestion } from '@hust-exam/shared'
+// 题面块由 packages/exam-ui 提供：试卷编辑器的实时预览用的是同一份，
+// 否则会出现"编辑器里排版好好的、学生那边错位"
+import { ContentBlockView } from '@hust-exam/exam-ui'
 import { isSubAnswered, type ExamState } from '../state/exam'
 
 export interface QuestionViewProps {
@@ -41,45 +44,6 @@ export default function QuestionView({ question, number, state, onChoose, onFill
       </div>
     </section>
   )
-}
-
-function ContentBlockView({ block }: { block: ContentBlock }) {
-  if (block.kind === 'text') return <p className="wb-text">{renderInline(block.md)}</p>
-  if (block.kind === 'code') {
-    return (
-      <pre className="wb-codeblock">
-        <code>{block.source}</code>
-        {block.readonly && <span className="wb-codeblock-tag">只读</span>}
-      </pre>
-    )
-  }
-  // image：本期没接附件，占位
-  return <div className="wb-text wb-empty">[图片 {block.assetId}]</div>
-}
-
-/** 极简行内标记：`code` 与 **粗体**，够用即可。 */
-function renderInline(md: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = []
-  const re = /(`[^`]+`|\*\*[^*]+\*\*)/g
-  let last = 0
-  let key = 0
-  for (const m of md.matchAll(re)) {
-    const idx = m.index ?? 0
-    if (idx > last) nodes.push(md.slice(last, idx))
-    const token = m[0]
-    if (token.startsWith('`')) {
-      nodes.push(
-        <code key={key++} className="wb-inline-code">
-          {token.slice(1, -1)}
-        </code>,
-      )
-    } else {
-      nodes.push(<strong key={key++}>{token.slice(2, -2)}</strong>)
-    }
-    last = idx + token.length
-  }
-  if (last < md.length) nodes.push(md.slice(last))
-  return nodes
 }
 
 function SubView({
