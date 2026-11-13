@@ -28,6 +28,10 @@ tools/*
 # ── 原始参考资料（下载物，150 MB 级，绝不入库）──────
 references/
 
+# ── 测试数据：样卷入库存；生成的"短时卷"与真实题目不入库 ──
+test_data/real/
+test_data/sample-quick-paper.json
+
 # ── 环境与临时文件 ─────────────────────────────────
 .env
 .env.local

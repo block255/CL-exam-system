@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "contract": "paper",
+  "examId": "sample-always-open",
+  "title": "样卷 · 随时可进（测试用）",
+  "startAt": "2020-01-01T00:00:00+08:00",
+  "endAt": "2099-12-31T23:59:59+08:00",
+  "policy": {
+    "compile": true,
+    "run": true,
+    "test": true,
+    "hint": false,
+    "completion": false,
+    "paste": false,
+    "debug": false,
+    "drawer": false,
+    "diagnostics": "all",
+    "diff": "detail",
+    "languages": ["c"]
+  },
+  "assets": [],
+  "sections": [
+    {
+      "id": "part-a",
+      "title": "一、选择与填空",
+      "access": "open",
+      "questions": [
+        {
+          "id": "q1",
+          "title": "程序输出",
+          "score": 2,
+          "editor": "off",
+          "content": [
+            { "kind": "text", "md": "下列程序的输出是：" },
+            {
+              "kind": "code",
+              "language": "c",
+              "readonly": true,
+              "source": "#include <stdio.h>\n\nint main(void) {\n    int a = 3, b = 4;\n    printf(\"%d\", a + b);\n    return 0;\n}"
+            }
+          ],
+          "subs": [
+            {
+              "id": "q1-1",
+              "prompt": "输出是？",
+              "score": 2,
+              "answer": { "kind": "choice", "multiple": false, "options": ["34", "7", "12", "编译错误"] }
+            }
+          ]
+        },
+        {
+          "id": "q2",
+          "title": "循环与累加",
+          "score": 4,
+          "editor": "off",
+          "content": [
+            { "kind": "text", "md": "阅读下面的程序，填写运行结果（两个空）。" },
+            {
+              "kind": "code",
+              "language": "c",
+              "readonly": true,
+              "source": "#include <stdio.h>\n\nint main(void) {\n    int i;\n    int s = 0;\n    for (i = 1; i <= 5; i++) {\n        if (i % 2 == 0) continue;\n        s += i;\n    }\n    printf(\"%d %d\\n\", i, s);\n    return 0;\n}"
+            }
+          ],
+          "subs": [
+            {
+              "id": "q2-1",
+              "prompt": "循环结束后 i 与 s 的值（按顺序填两个空）",
+              "score": 4,
+              "answer": { "kind": "blank", "blanks": 2, "maxLength": 16 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "part-b",
+      "title": "二、编程题",
+      "access": "open",
+      "questions": [
+        {
+          "id": "q3",
+          "title": "统计大写字母",
+          "score": 20,
+          "editor": "on",
+          "content": [
+            {
+              "kind": "text",
+              "md": "实现函数 `int count_upper(const char *s)`，返回字符串中大写字母的个数，并在 `main` 中读入一行文本后输出结果。"
+            },
+            { "kind": "text", "md": "样例输入：`AbC123dE`，样例输出：`3`。" }
+          ],
+          "subs": [
+            {
+              "id": "q3-1",
+              "prompt": "在右侧编辑器中完成",
+              "score": 20,
+              "answer": {
+                "kind": "code",
+                "language": "c",
+                "entryFile": "main.c",
+                "compileArgs": ["-std=c11", "-Wall"],
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.c",
+                    "content": "#include <stdio.h>\n#include \"util.h\"\n\nint main(void) {\n    char buf[256];\n    if (scanf(\"%255s\", buf) != 1) return 0;\n    printf(\"%d\\n\", count_upper(buf));\n    return 0;\n}\n",
+                    "role": "editable"
+                  },
+                  {
+                    "path": "util.h",
+                    "content": "#pragma once\n\nint count_upper(const char *s);\n",
+                    "role": "readonly"
+                  },
+                  {
+                    "path": "util.c",
+                    "content": "#include \"util.h\"\n\nint count_upper(const char *s)\n{\n    /* TODO: 统计 s 里大写字母的个数 */\n    return 0;\n}\n",
+                    "role": "editable"
+                  }
+                ],
+                "presets": [
+                  { "name": "样例 1", "stdin": "AbC123dE\n", "expectedStdout": "3\n" },
+                  { "name": "样例 2", "stdin": "hello\n", "expectedStdout": "0\n" }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
