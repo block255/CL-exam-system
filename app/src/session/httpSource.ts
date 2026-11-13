@@ -1,0 +1,100 @@
+/**
+ * 真·卷源：跟收卷服务说话（`契约/通信协议.md`）。
+ *
+ * 开发时页面在 5730、服务端在 8080，属于跨源，所以服务端要发 CORS 头
+ * （见 `server/src/http.ts`）。
+ */
+import type {
+  ApiResponse,
+  ExamMeta,
+  LoginResult,
+  Paper,
+  Student,
+  SubmissionPackage,
+  SubmitReceipt,
+} from '@hust-exam/shared'
+import type { Fetched, PaperSource } from './source'
+
+/** 服务端返回的业务错误：带上 code，必要时带已有回执 */
+export class ApiFailure extends Error {
+  readonly code: string
+  readonly receipt?: SubmitReceipt
+
+  constructor(code: string, message: string, receipt?: SubmitReceipt) {
+    super(message)
+    this.name = 'ApiFailure'
+    this.code = code
+    this.receipt = receipt
+  }
+}
+
+export function createHttpSource(baseUrl: string): PaperSource {
+  const base = baseUrl.replace(/\/+$/, '')
+
+  async function request<T>(path: string, init: { method?: string; token?: string; body?: unknown } = {}): Promise<Fetched<T>> {
+    const t0 = Date.now()
+    const headers: Record<string, string> = {}
+    if (init.body !== undefined) headers['content-type'] = 'application/json'
+    if (init.token !== undefined) headers.authorization = `Bearer ${init.token}`
+
+    let res: Response
+    try {
+      res = await fetch(`${base}${path}`, {
+        method: init.method ?? 'GET',
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      })
+    } catch (err) {
+      // 网络层失败：连不上、被防火墙挡了、服务端没起
+      throw new ApiFailure('network', `连不上服务端（${(err as Error).message}）`)
+    }
+
+    const rttMs = Date.now() - t0
+    const text = await res.text()
+    let envelope: ApiResponse<T>
+    try {
+      envelope = JSON.parse(text) as ApiResponse<T>
+    } catch {
+      throw new ApiFailure('bad-envelope', `服务端返回的不是 JSON（HTTP ${res.status}）`)
+    }
+
+    const sample = { t0, rttMs, serverMs: Date.parse(envelope.serverTime) || Date.now() }
+
+    if (!envelope.ok) {
+      throw new ApiFailure(envelope.error.code, envelope.error.message, envelope.error.receipt)
+    }
+    return { data: envelope.data, sample }
+  }
+
+  return {
+    label: base,
+
+    fetchMeta() {
+      return request<ExamMeta>('/api/meta')
+    },
+
+    async login(studentId, password) {
+      const res = await request<LoginResult>('/api/login', {
+        method: 'POST',
+        body: { studentId, password },
+      })
+      const result = res.data
+      const student: Student = result.student
+      return { data: { result, student }, sample: res.sample }
+    },
+
+    async fetchPaper(token) {
+      const res = await request<{ paper: Paper }>('/api/paper', { token })
+      return { data: res.data.paper, sample: res.sample }
+    },
+
+    async submit(token, pkg: SubmissionPackage) {
+      const res = await request<SubmitReceipt>('/api/submit', {
+        method: 'POST',
+        token,
+        body: pkg,
+      })
+      return { data: res.data, sample: res.sample }
+    },
+  }
+}

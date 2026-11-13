@@ -1,6 +1,7 @@
 packages:
   - app
   - engine
+  - server
   - desktop
   - packages/*
 

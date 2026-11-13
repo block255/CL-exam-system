@@ -4,7 +4,7 @@ import { formatRemaining, isStarted } from '../session/clock'
 import type { Session } from '../session/useSession'
 
 export default function WaitingPage({ session }: { session: Session }) {
-  const { state, enterExam } = session
+  const { state, enterExam, resumePaper } = session
   const meta = state.meta
   const [, setBeat] = useState(0)
 
@@ -13,9 +13,18 @@ export default function WaitingPage({ session }: { session: Session }) {
     return () => window.clearInterval(id)
   }, [])
 
+  // 已经到了开考时刻就进考试；但卷子还没到（被 403 too-early 挡过）就先补拉
   useEffect(() => {
-    if (meta !== null && isStarted(meta.exam.startAt, state.offsetMs)) enterExam()
+    if (meta === null) return
+    if (isStarted(meta.exam.startAt, state.offsetMs)) enterExam()
   })
+
+  // 每 3 秒试一次拉卷：窗口一开就能进，不用学生动手
+  useEffect(() => {
+    if (state.paper !== null) return
+    const id = window.setInterval(() => void resumePaper(), 3000)
+    return () => window.clearInterval(id)
+  }, [state.paper, resumePaper])
 
   if (meta === null) return null
   const { exam } = meta
@@ -44,7 +53,11 @@ export default function WaitingPage({ session }: { session: Session }) {
         </dl>
 
         <p className="pg-countdown">开考倒计时 {formatRemaining(toStart)}</p>
-        <p className="pg-hint">时间到会自动进入考试，不需要任何操作。请勿关闭窗口。</p>
+        <p className="pg-hint">
+          {state.paper === null
+            ? '试卷将在开考前几分钟下发，到时会自动进入考试。请勿关闭窗口。'
+            : '时间到会自动进入考试，不需要任何操作。请勿关闭窗口。'}
+        </p>
       </div>
     </div>
   )

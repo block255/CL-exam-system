@@ -8,6 +8,7 @@
 import type { ExamMeta, LoginResult, Paper, Student, SubmissionPackage, SubmitReceipt } from '@hust-exam/shared'
 import { mockPaper, mockStudent } from '../mock/paper'
 import type { TimeSample } from './clock'
+import { createHttpSource } from './httpSource'
 
 /** 一次请求的结果：数据 + 校时样本 */
 export interface Fetched<T> {
@@ -33,6 +34,36 @@ function delay(ms: number): Promise<void> {
 function sampled<T>(data: T, rttMs: number): Fetched<T> {
   const now = Date.now()
   return { data, sample: { t0: now - rttMs, serverMs: now, rttMs } }
+}
+
+/** 默认服务端地址：**不要写 localhost**，它可能解析成 IPv6 的 ::1 而服务端只听 IPv4 */
+const DEFAULT_SERVER_URL = 'http://127.0.0.1:8080'
+
+/**
+ * 服务端地址从哪来。
+ *
+ * 装机时应该读 `server.json`（Electron 里经 preload），浏览器里读不到任意文件，
+ * 所以开发期先用 `?server=` 或 `VITE_SERVER_URL` 顶上。
+ */
+export function serverUrl(): string {
+  if (typeof window !== 'undefined') {
+    const fromQuery = new URLSearchParams(window.location.search).get('server')
+    if (fromQuery !== null && fromQuery !== '') return fromQuery
+  }
+  const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined
+  return fromEnv !== undefined && fromEnv !== '' ? fromEnv : DEFAULT_SERVER_URL
+}
+
+/**
+ * 选哪个卷源。
+ *
+ * 开发默认用 mock（不用起服务端就能调界面），加 `?source=http` 连真服务端。
+ * 正式构建默认 http。**mock 那段不会进分发版**（编译期按 DEV 决定）。
+ */
+export function createSource(): PaperSource {
+  const override = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('source') : null
+  const mode = override ?? (import.meta.env.DEV ? 'mock' : 'http')
+  return mode === 'http' ? createHttpSource(serverUrl()) : createMockSource()
 }
 
 export interface MockSourceOptions {

@@ -126,6 +126,19 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  server:
+    dependencies:
+      '@hust-exam/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
 packages:
 
   '@electron-internal/extract-zip@1.0.8':

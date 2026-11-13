@@ -5,9 +5,9 @@
  *   home → login → waiting → inExam → submitting → submitted
  *
  * **锁定从进入登录页开始**（不是开考）——首页阶段不锁，否则连不上服务器就退不出来。
- * 本批只做状态与页面；本地持久化、断网重试、切屏记录留给下一批。
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { mergePolicy } from '@hust-exam/shared'
 import type {
   ExamMeta,
   ExamPolicy,
@@ -17,24 +17,25 @@ import type {
   SubmissionPackage,
   SubmitReceipt,
 } from '@hust-exam/shared'
-import { mergePolicy } from '@hust-exam/shared'
 import { bestSample, isStarted, offsetOf } from './clock'
-import { createMockSource, type PaperSource } from './source'
-import { buildSubmission } from '../submission/build'
+import { ApiFailure } from './httpSource'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
+import { createSource, type PaperSource } from './source'
+import { buildSubmission } from '../submission/build'
 import type { ExamState } from '../state/exam'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted'
 
 export interface SessionState {
   phase: Phase
-  /** 连接中 / 交卷中 */
+  /** 连接中 / 登录中 / 交卷中 */
   busy: boolean
   /** 给用户看的一次性错误 */
   error: string | null
   sourceLabel: string
   meta: ExamMeta | null
   student: Student | null
+  /** 还没拉到卷时为 null（例如被 403 too-early 挡回来） */
   paper: Paper | null
   receipt: SubmitReceipt | null
   /** 服务端时刻 = 本地时刻 + offsetMs */
@@ -47,17 +48,19 @@ export interface SessionState {
 
 export interface Session {
   state: SessionState
-  /** 首页：连接服务端（拿元信息 + 校时） */
+  /** 首页：连接服务端（拿元信息 + 校时 + 扫残留 + 裁回执） */
   connect(): Promise<void>
-  /** 登录；成功后拉卷，并按时间决定去待考还是考试 */
+  /** 登录；之后拉卷，按时间决定去待考还是考试 */
   login(studentId: string, password: string): Promise<void>
   /** 待考页：到点了进考试（由页面定时调用） */
   enterExam(): void
+  /** 还没拉到卷时（被 too-early 挡过），由待考页轮询重试 */
+  resumePaper(): Promise<void>
   /** 交卷。需要当前作答状态，由调用方（考试页）给。 */
   submit(examState: ExamState, reason: 'manual' | 'timeup'): Promise<void>
-  /** 丢弃一场残留（删它的存档与编译产物）*/
+  /** 丢弃一场残留（删它的存档与编译产物） */
   discardStale(examId: string): Promise<void>
-  /** 交卷失败后回到考试页（本批只有 mock，正常情况下用不到） */
+  /** 交卷失败后回到考试页 */
   backToExam(): void
 }
 
@@ -83,7 +86,7 @@ export function useSession(): Session {
   }))
 
   const source = useCallback((): PaperSource => {
-    if (sourceRef.current === null) sourceRef.current = createMockSource()
+    if (sourceRef.current === null) sourceRef.current = createSource()
     return sourceRef.current
   }, [])
 
@@ -101,7 +104,8 @@ export function useSession(): Session {
       }
       const best = bestSample(samples)
       if (meta === null || best === null) throw new Error('服务端没有返回元信息')
-      // 扫残留 + 裁回执：两件都是"启动时的家务事"，失败不影响考试
+
+      // 启动时的家务事：扫残留、裁回执。两件事失败都不影响考试。
       const stale = await scanSessions().catch(() => [] as StaleSession[])
       void pruneReceipts(20).catch(() => undefined)
 
@@ -119,10 +123,49 @@ export function useSession(): Session {
     }
   }, [source])
 
+  /**
+   * 拉卷。
+   *
+   * 被 403 `too-early` 挡回来时进待考页（不是报错）——待考页只需要元信息就能画，
+   * 等窗口开了再由 `resumePaper()` 补拉。
+   */
+  const pullPaper = useCallback(
+    async (token: string, student: Student): Promise<void> => {
+      try {
+        const paper = await source().fetchPaper(token)
+        // 试卷落盘：崩溃后还能恢复
+        void cachePaper(paper.data.examId, paper.data).catch(() => undefined)
+        setState((s) => {
+          const next = { ...s, busy: false, student, paper: paper.data, error: null }
+          return isStarted(paper.data.startAt, s.offsetMs)
+            ? { ...next, phase: 'inExam', startedAt: new Date().toISOString() }
+            : { ...next, phase: 'waiting' }
+        })
+      } catch (err) {
+        const failure = err as ApiFailure
+        if (failure.code === 'too-early') {
+          setState((s) => ({ ...s, busy: false, student, phase: 'waiting', error: null }))
+          return
+        }
+        if (failure.code === 'already-submitted') {
+          setState((s) => ({
+            ...s,
+            busy: false,
+            student,
+            phase: 'submitted',
+            receipt: failure.receipt ?? null,
+          }))
+          return
+        }
+        setState((s) => ({ ...s, busy: false, error: failure.message }))
+      }
+    },
+    [source],
+  )
+
   const login = useCallback(
     async (studentId: string, password: string) => {
-      const meta = state.meta
-      if (meta === null) {
+      if (state.meta === null) {
         setState((s) => ({ ...s, error: '还没连上服务器' }))
         return
       }
@@ -130,35 +173,35 @@ export function useSession(): Session {
       const src = source()
       try {
         const res = await src.login(studentId, password)
-        if (res.data.result.alreadySubmitted) {
-          // 已交过卷：直接进成功页，不再开卷
+        const { result, student } = res.data
+        tokenRef.current = result.token
+
+        // 已交过卷：直接进成功页，不再开卷
+        if (result.alreadySubmitted) {
           setState((s) => ({
             ...s,
             busy: false,
-            student: res.data.student,
-            receipt: res.data.result.receipt ?? null,
+            student,
+            receipt: result.receipt ?? null,
             phase: 'submitted',
           }))
           return
         }
-        tokenRef.current = res.data.result.token
-        const paper = await src.fetchPaper(res.data.result.token)
-        // 试卷落盘（进考试页之前就写，崩溃后还能恢复）
-        void cachePaper(paper.data.examId, paper.data).catch(() => undefined)
-        setState((s) => {
-          const next = { ...s, busy: false, student: res.data.student, paper: paper.data }
-          // 已过开考时刻就直接进考试，否则先去待考页
-          if (isStarted(paper.data.startAt, s.offsetMs)) {
-            return { ...next, phase: 'inExam', startedAt: new Date().toISOString() }
-          }
-          return { ...next, phase: 'waiting' }
-        })
+
+        await pullPaper(result.token, student)
       } catch (err) {
         setState((s) => ({ ...s, busy: false, error: (err as Error).message }))
       }
     },
-    [source, state.meta],
+    [pullPaper, source, state.meta],
   )
+
+  const resumePaper = useCallback(async () => {
+    const token = tokenRef.current
+    const student = state.student
+    if (token === null || student === null || state.paper !== null) return
+    await pullPaper(token, student)
+  }, [pullPaper, state.paper, state.student])
 
   const enterExam = useCallback(() => {
     setState((s) => (s.phase === 'waiting' ? { ...s, phase: 'inExam', startedAt: new Date().toISOString() } : s))
@@ -173,6 +216,7 @@ export function useSession(): Session {
       }
       setState((s) => ({ ...s, phase: 'submitting', busy: true, error: null }))
       try {
+        // 交卷包从**内存**构建（内存是真相）；存档失败不影响这里
         const pkg: SubmissionPackage = await buildSubmission({
           paper,
           paperSha256: meta.exam.paperSha256,
@@ -189,8 +233,8 @@ export function useSession(): Session {
         void clearExam(pkg.examId).catch(() => undefined)
         setState((s) => ({ ...s, busy: false, receipt: res.data, phase: 'submitted' }))
       } catch (err) {
-        // 交卷失败：回到考试页，学生还能再交一次（不做本地留存是下一批的事）
-        setState((s) => ({ ...s, busy: false, phase: 'inExam', error: `交卷失败：${(err as Error).message}` }))
+        const message = err instanceof ApiFailure ? `交卷失败：${err.message}` : `交卷失败：${(err as Error).message}`
+        setState((s) => ({ ...s, busy: false, phase: 'inExam', error: message }))
       }
     },
     [source, state],
@@ -210,8 +254,8 @@ export function useSession(): Session {
   }, [])
 
   return useMemo(
-    () => ({ state, connect, login, enterExam, submit, backToExam, discardStale }),
-    [state, connect, login, enterExam, submit, backToExam, discardStale],
+    () => ({ state, connect, login, enterExam, resumePaper, submit, discardStale, backToExam }),
+    [state, connect, login, enterExam, resumePaper, submit, discardStale, backToExam],
   )
 }
 
