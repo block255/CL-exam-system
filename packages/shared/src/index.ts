@@ -54,6 +54,10 @@ export const Rpc = {
   paperSave: 'paper.save',
   /** 交卷回执落盘（**清场也不删**） */
   receiptSave: 'receipt.save',
+  /** 扫残留：启动时看有没有未交卷的存档 */
+  sessionScan: 'session.scan',
+  /** 裁回执：只留最近 N 场 */
+  receiptPrune: 'receipt.prune',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
@@ -158,6 +162,34 @@ export interface ReceiptSaveParams {
 
 export interface ReceiptSaveResult {
   savedAt: string
+}
+
+/** 一处残留：交卷前崩掉留下的存档 */
+export interface StaleSession {
+  examId: string
+  /** 存档里最新的文件时间；没有存档时缺省 */
+  savedAt?: string
+  /** 有存档的题目 id */
+  questions: string[]
+  /** 文件个数（存档 + 编译产物） */
+  fileCount: number
+  /** 占多少字节（含编译产物） */
+  bytes: number
+  /** 有没有 build/ 编译产物（启动时优先清掉） */
+  hasBuild: boolean
+}
+
+export interface SessionScanResult {
+  stale: StaleSession[]
+}
+
+export interface ReceiptPruneParams {
+  /** 保留最近多少场；缺省 20 */
+  keep?: number
+}
+
+export interface ReceiptPruneResult {
+  removed: string[]
 }
 
 /** 一次运行为什么结束的 */

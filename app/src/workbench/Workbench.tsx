@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Paper, SourceFile, Student } from '@hust-exam/shared'
 import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam, type ExamState } from '../state/exam'
 import { remainingSec } from '../session/clock'
-import { saveQuestion, snapshotOf } from '../session/persist'
+import { loadQuestion, saveQuestion, snapshotOf } from '../session/persist'
 import SaveBadge, { type SaveState } from './SaveBadge'
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
@@ -38,7 +38,7 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
   const exam = useExam(paper)
   const { state, current } = exam
   // 解构出稳定的回调引用：exam 对象每次渲染都是新的，直接拿它当依赖会让 effect 反复重建
-  const { markSaved, choose, fill, editFile, addFile, renameFile, deleteFile, setActiveFile } = exam
+  const { hydrate, markSaved, choose, fill, editFile, addFile, renameFile, deleteFile, setActiveFile } = exam
 
   const [ratio, setRatio] = useState(0.45)
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
@@ -140,6 +140,33 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
     const id = window.setInterval(() => void flushSave(), 30_000)
     return () => window.clearInterval(id)
   }, [flushSave])
+
+  // ── 读档恢复 ──────────────────────────────────────────
+  //
+  // 每进一道题先看一眼磁盘上有没有这道题的存档（交卷前崩过才会有）。
+  // 只在"这道题还没被编辑过"时应用，避免把学生刚敲的东西盖掉。
+  const hydratedRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (question === null || codeFound === null) return
+    const qid = question.id
+    if (hydratedRef.current.has(qid)) return
+    hydratedRef.current.add(qid)
+    if (state.codeTouched[codeFound.sub.id] === true) return
+
+    void loadQuestion(paper.examId, qid)
+      .then((res) => {
+        if (res.files.length === 0) return
+        const restored: Record<string, string> = {}
+        for (const file of res.files) restored[file.path] = file.content
+        // 与题目初始内容不同 = 学生真写过，恢复后要算"已答"
+        const initial = new Map((codeFound.answer.files ?? []).map((f) => [f.path, f.content]))
+        const touched =
+          Object.keys(restored).length !== initial.size ||
+          Object.entries(restored).some(([path, content]) => initial.get(path) !== content)
+        hydrate(codeFound.sub.id, restored, touched)
+      })
+      .catch(() => undefined)
+  }, [question, codeFound, state.codeTouched, hydrate, paper.examId])
 
   const saveNow = useCallback(() => {
     void flushSave()

@@ -13,6 +13,9 @@ import {
   type SourceFile,
   type WorkspaceClearResult,
   type WorkspaceLoadResult,
+  type ReceiptPruneResult,
+  type SessionScanResult,
+  type StaleSession,
   type SubmitReceipt,
   type WorkspaceSaveResult,
 } from '@hust-exam/shared'
@@ -51,6 +54,18 @@ export async function cachePaper(examId: string, paper: Paper): Promise<string> 
 export async function saveReceipt(examId: string, receipt: SubmitReceipt): Promise<string> {
   const res = await engine.call<{ savedAt: string }>(Rpc.receiptSave, { examId, receipt })
   return res.savedAt
+}
+
+/** 扫残留：交卷前崩过留下的存档 */
+export async function scanSessions(): Promise<StaleSession[]> {
+  const res = await engine.call<SessionScanResult>(Rpc.sessionScan, {})
+  return res.stale
+}
+
+/** 裁回执：只留最近 keep 场 */
+export async function pruneReceipts(keep = 20): Promise<string[]> {
+  const res = await engine.call<ReceiptPruneResult>(Rpc.receiptPrune, { keep })
+  return res.removed
 }
 
 /**

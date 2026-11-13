@@ -37,6 +37,7 @@ export type ExamAction =
   | { type: 'addFile'; subId: string; path: string }
   | { type: 'renameFile'; subId: string; path: string; next: string }
   | { type: 'deleteFile'; subId: string; path: string }
+  | { type: 'hydrate'; subId: string; files: Record<string, string>; touched: boolean }
   | { type: 'saved' }
 
 function firstQuestionId(paper: Paper): string {
@@ -165,6 +166,17 @@ export function examReducer(state: ExamState, action: ExamAction): ExamState {
     }
 
 
+    case 'hydrate': {
+      // 从磁盘存档恢复这一题（只在没编辑过时调用）
+      const next = { ...state, codeFiles: { ...state.codeFiles, [action.subId]: { ...action.files } } }
+      if (state.activeFile[action.subId] === undefined) {
+        const first = Object.keys(action.files)[0]
+        if (first !== undefined) next.activeFile = { ...state.activeFile, [action.subId]: first }
+      }
+      if (action.touched) next.codeTouched = { ...state.codeTouched, [action.subId]: true }
+      return next
+    }
+
     case 'saved':
       return { ...state, savedAt: Date.now() }
 
@@ -262,6 +274,11 @@ export function useExam(paper: Paper) {
     [],
   )
   const deleteFile = useCallback((subId: string, path: string) => dispatch({ type: 'deleteFile', subId, path }), [])
+  const hydrate = useCallback(
+    (subId: string, files: Record<string, string>, touched: boolean) =>
+      dispatch({ type: 'hydrate', subId, files, touched }),
+    [],
+  )
   const markSaved = useCallback(() => dispatch({ type: 'saved' }), [])
 
   return {
@@ -276,6 +293,7 @@ export function useExam(paper: Paper) {
     addFile,
     renameFile,
     deleteFile,
+    hydrate,
     markSaved,
   }
 }

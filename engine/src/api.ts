@@ -11,6 +11,7 @@ import {
   Rpc,
   type EngineInfo,
   type PaperSaveParams,
+  type ReceiptPruneParams,
   type ReceiptSaveParams,
   type RunEvent,
   type RunStartParams,
@@ -29,9 +30,11 @@ import {
   materializeWorkspace,
   MAX_TIMEOUT_MS,
   pathsOf,
+  pruneReceipts,
   readSnapshot,
   savePaperCache,
   saveReceipt,
+  scanSessions,
   startProcess,
   writeSnapshot,
   type LanguagePack,
@@ -148,6 +151,15 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
       case Rpc.receiptSave: {
         const p = params as unknown as ReceiptSaveParams
         void handleReceiptSave(id, p, ctx)
+        return
+      }
+      case Rpc.sessionScan: {
+        void handleSessionScan(id, ctx)
+        return
+      }
+      case Rpc.receiptPrune: {
+        const p = params as unknown as ReceiptPruneParams
+        void handleReceiptPrune(id, p, ctx)
         return
       }
       default:
@@ -354,5 +366,25 @@ async function handleReceiptSave(
     ctx.reply(id, { savedAt: await saveReceipt(params.examId, params.receipt) })
   } catch (err) {
     ctx.replyError(id, -32000, `回执落盘失败：${(err as Error).message}`)
+  }
+}
+
+async function handleSessionScan(id: unknown, ctx: ApiContext): Promise<void> {
+  try {
+    ctx.reply(id, { stale: await scanSessions() })
+  } catch (err) {
+    ctx.replyError(id, -32000, `扫描残留失败：${(err as Error).message}`)
+  }
+}
+
+async function handleReceiptPrune(
+  id: unknown,
+  params: ReceiptPruneParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    ctx.reply(id, { removed: await pruneReceipts(params.keep ?? 20) })
+  } catch (err) {
+    ctx.replyError(id, -32000, `裁回执失败：${(err as Error).message}`)
   }
 }

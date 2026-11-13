@@ -8,12 +8,20 @@
  * 本批只做状态与页面；本地持久化、断网重试、切屏记录留给下一批。
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { ExamMeta, ExamPolicy, Paper, Student, SubmissionPackage, SubmitReceipt } from '@hust-exam/shared'
+import type {
+  ExamMeta,
+  ExamPolicy,
+  Paper,
+  StaleSession,
+  Student,
+  SubmissionPackage,
+  SubmitReceipt,
+} from '@hust-exam/shared'
 import { mergePolicy } from '@hust-exam/shared'
 import { bestSample, isStarted, offsetOf } from './clock'
 import { createMockSource, type PaperSource } from './source'
 import { buildSubmission } from '../submission/build'
-import { cachePaper, clearExam, saveReceipt } from './persist'
+import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
 import type { ExamState } from '../state/exam'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted'
@@ -31,6 +39,8 @@ export interface SessionState {
   receipt: SubmitReceipt | null
   /** 服务端时刻 = 本地时刻 + offsetMs */
   offsetMs: number
+  /** 交卷前崩掉留下的残留（启动时扫出来的） */
+  stale: StaleSession[]
   /** 进入考试页的时刻（交卷包里的 startedAt） */
   startedAt: string | null
 }
@@ -45,6 +55,8 @@ export interface Session {
   enterExam(): void
   /** 交卷。需要当前作答状态，由调用方（考试页）给。 */
   submit(examState: ExamState, reason: 'manual' | 'timeup'): Promise<void>
+  /** 丢弃一场残留（删它的存档与编译产物）*/
+  discardStale(examId: string): Promise<void>
   /** 交卷失败后回到考试页（本批只有 mock，正常情况下用不到） */
   backToExam(): void
 }
@@ -66,6 +78,7 @@ export function useSession(): Session {
     paper: null,
     receipt: null,
     offsetMs: 0,
+    stale: [],
     startedAt: null,
   }))
 
@@ -88,10 +101,15 @@ export function useSession(): Session {
       }
       const best = bestSample(samples)
       if (meta === null || best === null) throw new Error('服务端没有返回元信息')
+      // 扫残留 + 裁回执：两件都是"启动时的家务事"，失败不影响考试
+      const stale = await scanSessions().catch(() => [] as StaleSession[])
+      void pruneReceipts(20).catch(() => undefined)
+
       setState((s) => ({
         ...s,
         busy: false,
         meta,
+        stale,
         offsetMs: offsetOf(best),
         sourceLabel: meta.serverName,
         phase: 'login',
@@ -178,13 +196,22 @@ export function useSession(): Session {
     [source, state],
   )
 
+  const discardStale = useCallback(async (examId: string) => {
+    try {
+      await clearExam(examId)
+    } catch {
+      // 删不掉也把它从列表里去掉，别一直烦学生
+    }
+    setState((s) => ({ ...s, stale: s.stale.filter((item) => item.examId !== examId) }))
+  }, [])
+
   const backToExam = useCallback(() => {
     setState((s) => ({ ...s, phase: 'inExam' }))
   }, [])
 
   return useMemo(
-    () => ({ state, connect, login, enterExam, submit, backToExam }),
-    [state, connect, login, enterExam, submit, backToExam],
+    () => ({ state, connect, login, enterExam, submit, backToExam, discardStale }),
+    [state, connect, login, enterExam, submit, backToExam, discardStale],
   )
 }
 

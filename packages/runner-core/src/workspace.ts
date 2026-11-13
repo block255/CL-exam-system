@@ -7,7 +7,7 @@
  */
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
-import type { SourceFile } from '@hust-exam/shared'
+import type { SourceFile, StaleSession } from '@hust-exam/shared'
 import { options } from './config.ts'
 
 export interface QuestionPaths {
@@ -185,6 +185,93 @@ export async function saveReceipt(examId: string, receipt: unknown): Promise<str
   await mkdir(dir, { recursive: true })
   await writeFileAtomic(join(dir, `${safeSegment(examId)}.json`), JSON.stringify(receipt, null, 2))
   return new Date().toISOString()
+}
+
+/** 递归统计目录：文件数 + 字节数 */
+async function measure(root: string): Promise<{ fileCount: number; bytes: number }> {
+  let fileCount = 0
+  let bytes = 0
+  const walk = async (dir: string): Promise<void> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const abs = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(abs)
+        continue
+      }
+      fileCount += 1
+      try {
+        bytes += (await stat(abs)).size
+      } catch {
+        // 统计不到就当 0，不影响扫描
+      }
+    }
+  }
+  await walk(root)
+  return { fileCount, bytes }
+}
+
+/**
+ * 扫残留：`sessions/` 下每一场都看一眼。
+ *
+ * 正常情况下交卷成功就把整个 `sessions/<examId>` 删掉了，
+ * 所以这里出现的东西 = "交卷前崩过"。
+ */
+export async function scanSessions(): Promise<StaleSession[]> {
+  const root = join(options().dataRoot, 'sessions')
+  let names: string[] = []
+  try {
+    names = (await readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)
+  } catch {
+    return []
+  }
+
+  const out: StaleSession[] = []
+  for (const examId of names) {
+    const dir = join(root, examId)
+    const snapshot = await readSnapshot({ sessionDir: dir, workspaceDir: join(dir, 'workspace'), buildDir: join(dir, 'build') })
+    const questions = (await readdir(join(dir, 'workspace')).catch(() => [] as string[])).slice()
+    const hasBuild = await stat(join(dir, 'build')).then(() => true).catch(() => false)
+    const { fileCount, bytes } = await measure(dir)
+    out.push({ examId, savedAt: snapshot.savedAt, questions, fileCount, bytes, hasBuild })
+  }
+  return out
+}
+
+/** 清掉一场的编译产物（残留先删 build，保留作答）*/
+export async function clearBuildOf(examId: string): Promise<void> {
+  await rm(join(sessionDirOf(examId), 'build'), { recursive: true, force: true })
+}
+
+/**
+ * 裁回执：只留最近 N 场。
+ *
+ * 回执不参与授权判断（服务端才是权威），所以旧的回执裁掉是安全的；
+ * 留着的意义只是"断网重新登录时能显示已交卷"。
+ */
+export async function pruneReceipts(keep = 20): Promise<string[]> {
+  const dir = join(options().dataRoot, 'receipts')
+  let entries
+  try {
+    entries = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && e.name.endsWith('.json'))
+  } catch {
+    return []
+  }
+  const withTime = await Promise.all(
+    entries.map(async (e) => ({ name: e.name, mtime: (await stat(join(dir, e.name))).mtimeMs })),
+  )
+  withTime.sort((a, b) => b.mtime - a.mtime)
+  const removed: string[] = []
+  for (const item of withTime.slice(Math.max(0, keep))) {
+    await rm(join(dir, item.name), { force: true })
+    removed.push(item.name.replace(/\.json$/, ''))
+  }
+  return removed
 }
 
 /** 每次运行前清空 build：否则可能拿上一版的旧 exe 骗自己 */
