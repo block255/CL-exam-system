@@ -1,15 +1,17 @@
 /**
  * 运行：spawn 学生程序，流式转发 stdout/stderr，管 stdin、超时与输出上限。
  *
- * 不引 ConPTY / node-pty：输出即时性靠编译期的 prelude 关缓冲解决（架构方案 §10.5）。
+ * 不引 ConPTY / node-pty：输出即时性靠编译期的 prelude 关缓冲解决（见 共享/语言包.md）。
  *
  * 输出**合批**：关掉缓冲后，死循环 printf 一秒能产生上万次写，
  * 逐次发 WS 消息会把前端和通道打满。这里攒 16 ms 发一批，肉眼看不出延迟。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import type { StopReason } from '@hust-exam/shared'
 import { MAX_OUTPUT_BYTES, MEMORY_POLL_MS } from './config.ts'
 
-export type StopReason = 'exit' | 'timeout' | 'killed' | 'truncated' | 'mem'
+// 停止原因只有一份定义，在 @hust-exam/shared；这里转出去方便宿主直接用
+export type { StopReason }
 
 export interface RunResult {
   exitCode: number | null

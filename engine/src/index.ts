@@ -10,13 +10,18 @@
 import { createServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 import { PROTOCOL_VERSION, type EngineInfo } from '@hust-exam/shared'
+import {
+  allPacks,
+  availableIds,
+  configureRunnerCore,
+  loadBuiltinPacks,
+  probePack,
+} from '@hust-exam/runner-core'
 import { attachApi } from './api.ts'
-import { DATA_ROOT, TOOLS_ROOT } from './config.ts'
-import { allPacks, availableIds, loadBuiltinPacks, probePack } from './languages.ts'
+import { DATA_ROOT, HOST, PORT as port, REPO_ROOT, TOOLS_ROOT } from './config.ts'
 
-const DEFAULT_PORT = 5731
-const port = Number(process.env.HUST_EXAM_ENGINE_PORT ?? DEFAULT_PORT)
-
+// 先把工具链与数据根告诉 runner-core，再加载语言包（探测要用到工具链）
+configureRunnerCore({ toolsRoot: TOOLS_ROOT, dataRoot: DATA_ROOT, installRoot: REPO_ROOT })
 loadBuiltinPacks()
 
 const info: EngineInfo = {
@@ -42,8 +47,8 @@ const http = createServer((req, res) => {
 const wss = new WebSocketServer({ server: http, path: '/ws' })
 wss.on('connection', (socket) => attachApi(socket, () => info))
 
-http.listen(port, '127.0.0.1', () => {
-  console.log(`[engine] listening on http://127.0.0.1:${port}  (health: /health, ws: /ws)`)
+http.listen(port, HOST, () => {
+  console.log(`[engine] listening on http://${HOST}:${port}  (health: /health, ws: /ws)`)
   console.log(`[engine] tools = ${TOOLS_ROOT}`)
   console.log(`[engine] data  = ${DATA_ROOT}`)
   void probeLanguages()

@@ -7,11 +7,20 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { WebSocket } from 'ws'
 import { Notify, Rpc, type EngineInfo, type RunEvent, type RunStartParams } from '@hust-exam/shared'
-import { compileQuestion } from './build.ts'
-import { DEFAULT_MEMORY_LIMIT_MB, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from './config.ts'
-import { envWithToolchain, getPack, type LanguagePack } from './languages.ts'
-import { startProcess, type Runner } from './runner.ts'
-import { cleanBuild, materializeWorkspace, pathsOf } from './workspace.ts'
+import {
+  cleanBuild,
+  compileQuestion,
+  DEFAULT_MEMORY_LIMIT_MB,
+  DEFAULT_TIMEOUT_MS,
+  envWithToolchain,
+  getPack,
+  materializeWorkspace,
+  MAX_TIMEOUT_MS,
+  pathsOf,
+  startProcess,
+  type LanguagePack,
+  type Runner,
+} from '@hust-exam/runner-core'
 
 interface BuildCacheEntry {
   runCommand: string[]

@@ -8,7 +8,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import type { SourceFile } from '@hust-exam/shared'
-import { DATA_ROOT } from './config.ts'
+import { options } from './config.ts'
 
 export interface QuestionPaths {
   sessionDir: string
@@ -33,7 +33,7 @@ function safeSegment(value: string): string {
 }
 
 export function pathsOf(examId: string, questionId: string): QuestionPaths {
-  const sessionDir = join(DATA_ROOT, 'sessions', safeSegment(examId))
+  const sessionDir = join(options().dataRoot, 'sessions', safeSegment(examId))
   return {
     sessionDir,
     workspaceDir: join(sessionDir, 'workspace', safeSegment(questionId)),

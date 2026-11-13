@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { readFile, writeFile, readdir } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative } from 'node:path'
 import type { BuildDiagnostic } from '@hust-exam/shared'
-import { BUILD_TIMEOUT_MS, RUNTIME_DIR } from './config.ts'
+import { BUILD_TIMEOUT_MS, options } from './config.ts'
 import { envWithToolchain, expandArgs, type ExpandContext, type LanguagePack } from './languages.ts'
 import type { QuestionPaths } from './workspace.ts'
 
@@ -64,7 +64,7 @@ export async function compileQuestion(input: {
   const started = Date.now()
 
   if (pack.compile.prelude) {
-    const src = join(RUNTIME_DIR, pack.compile.prelude.file)
+    const src = join(options().runtimeDir, pack.compile.prelude.file)
     const dst = join(paths.buildDir, pack.compile.prelude.file)
     await writeFile(dst, await readFile(src), 'utf8')
     ctx.prelude = dst

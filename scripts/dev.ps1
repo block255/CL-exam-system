@@ -14,8 +14,8 @@ $ErrorActionPreference = 'Stop'
 # 显式带 flag 的调用生效，隐式安装会用到另一份 store，反而产生两份缓存。
 #
 # 子命令一律走**根脚本**（pnpm run dev:xxx），而不是直接 --filter 包：
-# 因为 dev:engine 需要先构建 packages\shared（引擎用 Node 原生 TS 跑不了
-# node_modules 里的 .ts），根脚本已经把这一步串好。
+# 因为 dev:engine 需要先构建 packages\shared 与 packages\runner-core（引擎用 Node
+# 原生 TS 跑不了 node_modules 里的 .ts），根脚本已经把这一步串好。
 switch ($Target) {
   # 常规环境：直接装（electron 的 postinstall 会走 .npmrc 里的 electron_mirror 下载运行体）。
   # 受限/断网环境：先 `pnpm install --ignore-scripts`，再跑 scripts\fix_electron.ps1。

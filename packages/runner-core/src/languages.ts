@@ -1,16 +1,16 @@
 /**
  * 语言包加载与工具链探测。
  *
- * 语言包 = 一份 JSON + 一份工具链目录，"加一门语言"不改代码（架构方案 §10）。
- * 本期只加载**内置包**；用户包留给练习模式，届时走 USER_LANG_DIR。
+ * 语言包 = 一份 JSON + 一份工具链目录，"加一门语言"不改代码。
+ * 本期只加载**内置包**；用户包留给练习模式，届时走 options().userLanguagesDir。
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { isAbsolute, join, resolve } from 'node:path'
-import { BUILTIN_LANG_DIR, REPO_ROOT, TOOLS_ROOT } from './config.ts'
+import { options } from './config.ts'
 
 export interface PreludeSpec {
-  /** 相对 ENGINE/runtime 的文件名，引擎会复制进 build 目录 */
+  /** 相对 runtime/ 的文件名，runner-core 会复制进 build 目录 */
   file: string
   /** 注入参数，可用 {prelude} 占位 */
   args: string[]
@@ -45,11 +45,12 @@ const packs = new Map<string, LanguagePack>()
 
 export function loadBuiltinPacks(): LanguagePack[] {
   packs.clear()
-  if (!existsSync(BUILTIN_LANG_DIR)) return []
+  const dir = options().languagesDir
+  if (!existsSync(dir)) return []
 
-  for (const name of readdirSync(BUILTIN_LANG_DIR)) {
+  for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue
-    const path = join(BUILTIN_LANG_DIR, name)
+    const path = join(dir, name)
     try {
       const pack = JSON.parse(readFileSync(path, 'utf8')) as LanguagePack
       if (!pack?.id || !Array.isArray(pack.run?.command)) {
@@ -81,8 +82,9 @@ export function availableIds(): string[] {
 /** 语言包里的工具链目录（绝对路径） */
 export function toolchainDir(pack: LanguagePack): string {
   const raw = pack.toolchain?.path ?? '{tools}'
-  const expanded = raw.replaceAll('{tools}', TOOLS_ROOT)
-  return isAbsolute(expanded) ? expanded : resolve(REPO_ROOT, expanded)
+  const opts = options()
+  const expanded = raw.replaceAll('{tools}', opts.toolsRoot)
+  return isAbsolute(expanded) ? expanded : resolve(opts.installRoot, expanded)
 }
 
 /** 占位符上下文：一次编译/运行里与具体文件相关的那些值 */
@@ -102,7 +104,7 @@ export interface ExpandContext {
 
 function varsOf(pack: LanguagePack, ctx: ExpandContext): Record<string, string> {
   const vars: Record<string, string> = {
-    tools: TOOLS_ROOT,
+    tools: options().toolsRoot,
     file: ctx.file,
     out: ctx.out,
     dir: ctx.dir,

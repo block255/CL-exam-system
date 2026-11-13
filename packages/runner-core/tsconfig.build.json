@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    // 源码里写 `./config.ts`（Node 原生跑 .ts 需要全扩展名），
+    // 但产物必须是 `./config.js` —— 靠 rewriteRelativeImportExtensions 转
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    // 构建时依赖解析到 @hust-exam/shared 的**产物**，而不是源码：
+    // 源码在 rootDir 之外，会把 tsc 的 rootDir 约束撞爆（TS6059）。
+    // 所以 build:packages 必须先 shared 再 runner-core。
+    "paths": {
+      "@hust-exam/shared": ["packages/shared/dist/index.d.ts"],
+      "@hust-exam/shared/*": ["packages/shared/dist/*"]
+    }
+  },
+  "include": ["src"]
+}

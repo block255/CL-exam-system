@@ -1,0 +1,31 @@
+{
+  "name": "@hust-exam/runner-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "编译 / 运行 / 语言包 / 工作区 —— 客户端引擎、判题器、试卷编辑器共用",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "languages",
+    "runtime"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5.9.3"
+  }
+}

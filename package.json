@@ -10,8 +10,10 @@
   },
   "scripts": {
     "build:shared": "pnpm --filter @hust-exam/shared build",
+    "build:runner-core": "pnpm --filter @hust-exam/runner-core build",
+    "build:packages": "pnpm run build:shared && pnpm run build:runner-core",
     "dev:web": "pnpm --filter @hust-exam/app dev",
-    "dev:engine": "pnpm run build:shared && pnpm --filter @hust-exam/engine dev",
+    "dev:engine": "pnpm run build:packages && pnpm --filter @hust-exam/engine dev",
     "dev:desktop": "pnpm --filter @hust-exam/desktop dev",
     "build:web": "pnpm --filter @hust-exam/app build",
     "build:engine": "pnpm --filter @hust-exam/engine build",

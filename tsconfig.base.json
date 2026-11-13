@@ -27,7 +27,9 @@
     "baseUrl": ".",
     "paths": {
       "@hust-exam/shared": ["packages/shared/src/index.ts"],
-      "@hust-exam/shared/*": ["packages/shared/src/*"]
+      "@hust-exam/shared/*": ["packages/shared/src/*"],
+      "@hust-exam/runner-core": ["packages/runner-core/src/index.ts"],
+      "@hust-exam/runner-core/*": ["packages/runner-core/src/*"]
     }
   }
 }
