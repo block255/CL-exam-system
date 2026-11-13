@@ -669,6 +669,13 @@ export interface ExamMeta {
     title: string
     startAt: string
     endAt: string
+    /**
+     * 本次试卷文件的 sha256。
+     *
+     * 客户端**算不出来**（哈希针对文件字节，客户端拿到的是解析后的 JSON），
+     * 所以由服务端在元信息里给出，交卷时原样带回，判题器据此核对"答的和我判的是同一份卷"。
+     */
+    paperSha256: string
     questionCount: number
     sectionCount: number
     /** 给首页显示"本场允许编译运行"这类提示，完整策略在 paper 里 */

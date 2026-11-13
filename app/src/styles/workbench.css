@@ -1108,3 +1108,11 @@
   white-space: pre;
   color: var(--fg);
 }
+/* ── 交卷失败的提示条（顶栏上方）────────────────────── */
+.wb-notice {
+  padding: 6px 16px;
+  background: rgba(190, 60, 60, 0.16);
+  border-bottom: 1px solid rgba(190, 60, 60, 0.5);
+  color: #f48771;
+  font-size: 12px;
+}

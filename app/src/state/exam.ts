@@ -25,8 +25,6 @@ export interface ExamState {
   marks: Record<string, boolean>
   /** 最近保存时刻（毫秒），null 表示还没保存过 */
   savedAt: number | null
-  /** 剩余秒数（mock 由前端倒计时；正式版以服务端时间为准） */
-  remainingSec: number
 }
 
 export type ExamAction =
@@ -39,7 +37,6 @@ export type ExamAction =
   | { type: 'addFile'; subId: string; path: string }
   | { type: 'renameFile'; subId: string; path: string; next: string }
   | { type: 'deleteFile'; subId: string; path: string }
-  | { type: 'tick' }
   | { type: 'saved' }
 
 function firstQuestionId(paper: Paper): string {
@@ -77,7 +74,6 @@ export function createInitialState(paper: Paper): ExamState {
     codeTouched: {},
     marks: {},
     savedAt: null,
-    remainingSec: Math.max(0, Math.floor((Date.parse(paper.endAt) - Date.now()) / 1000)),
   }
 }
 
@@ -168,8 +164,6 @@ export function examReducer(state: ExamState, action: ExamAction): ExamState {
       }
     }
 
-    case 'tick':
-      return { ...state, remainingSec: Math.max(0, state.remainingSec - 1) }
 
     case 'saved':
       return { ...state, savedAt: Date.now() }
@@ -268,7 +262,6 @@ export function useExam(paper: Paper) {
     [],
   )
   const deleteFile = useCallback((subId: string, path: string) => dispatch({ type: 'deleteFile', subId, path }), [])
-  const tick = useCallback(() => dispatch({ type: 'tick' }), [])
   const markSaved = useCallback(() => dispatch({ type: 'saved' }), [])
 
   return {
@@ -283,7 +276,6 @@ export function useExam(paper: Paper) {
     addFile,
     renameFile,
     deleteFile,
-    tick,
     markSaved,
   }
 }

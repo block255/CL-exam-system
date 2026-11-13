@@ -1,7 +1,8 @@
 /** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 底部面板 / 状态栏 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { mockPaper, mockStudent } from '../mock/paper'
-import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../state/exam'
+import type { Paper, Student } from '@hust-exam/shared'
+import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam, type ExamState } from '../state/exam'
+import { remainingSec } from '../session/clock'
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
@@ -18,11 +19,24 @@ const PANEL_MIN = 100
 /** 底部面板默认占编辑器列高的比例（用户 2026-11-11 定） */
 const DEFAULT_PANEL_RATIO = 0.382
 
-export default function Workbench() {
-  const exam = useExam(mockPaper)
+export interface WorkbenchProps {
+  paper: Paper
+  student: Student
+  /** 服务端时刻 = 本地时刻 + offsetMs（倒计时与开考判断都用它） */
+  offsetMs: number
+  /** 交卷中：遮罩 + 锁 UI */
+  submitting: boolean
+  /** 交卷失败的提示 */
+  notice: string | null
+  /** 交给会话层去打包与上传；考试页不自己发请求 */
+  onSubmit: (state: ExamState, reason: 'manual' | 'timeup') => void
+}
+
+export default function Workbench({ paper, student, offsetMs, submitting, notice, onSubmit }: WorkbenchProps) {
+  const exam = useExam(paper)
   const { state, current } = exam
   // 解构出稳定的回调引用：exam 对象每次渲染都是新的，直接拿它当依赖会让 effect 反复重建
-  const { tick, markSaved, choose, fill, editFile, addFile, renameFile, deleteFile, setActiveFile } = exam
+  const { markSaved, choose, fill, editFile, addFile, renameFile, deleteFile, setActiveFile } = exam
 
   const [ratio, setRatio] = useState(0.45)
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
@@ -59,11 +73,21 @@ export default function Workbench() {
   const codeFound = question ? codeSubOf(question) : null
   const presets = codeFound?.answer.presets ?? []
 
-  // 计时（mock：本地倒计时；正式版以服务端时间为准）
+  // 计时：每秒重算一次，绝不用"每秒减一"（会累积漂移）
+  const [beat, setBeat] = useState(0)
   useEffect(() => {
-    const id = window.setInterval(() => tick(), 1000)
+    const id = window.setInterval(() => setBeat((n) => n + 1), 1000)
     return () => window.clearInterval(id)
-  }, [tick])
+  }, [])
+  const remaining = useMemo(() => remainingSec(paper.endAt, offsetMs), [paper.endAt, offsetMs, beat])
+
+  // 时间到：自动交卷。只触发一次，之后等会话层把页面切走。
+  const timeUpFired = useRef(false)
+  useEffect(() => {
+    if (remaining > 0 || timeUpFired.current || submitting) return
+    timeUpFired.current = true
+    onSubmit(state, 'timeup')
+  }, [remaining, submitting, onSubmit, state])
 
   // 切题：停掉上一个运行，清空面板内容与波浪线
   useEffect(() => {
@@ -315,11 +339,21 @@ export default function Workbench() {
 
   return (
     <div className="wb">
+      {notice !== null && <div className="wb-notice">{notice}</div>}
+      {submitting && (
+        <div className="wb-modal-mask">
+          <div className="wb-modal">
+            <div className="wb-modal-title">正在交卷</div>
+            <p className="wb-modal-note">正在把答案上传到考试服务器，请不要关闭窗口。</p>
+          </div>
+        </div>
+      )}
+
       <TopBar
         title={state.paper.title}
-        studentId={mockStudent.studentId}
-        studentName={mockStudent.name}
-        remainingSec={state.remainingSec}
+        studentId={student.studentId}
+        studentName={student.name}
+        remainingSec={remaining}
         showSaved={showSaved}
         onSave={saveNow}
         onShortcuts={() => setKeysOpen(true)}
@@ -439,13 +473,21 @@ export default function Workbench() {
               <li>未作答 {unanswered} 题</li>
               <li>标记待复查 {markedCount} 题</li>
             </ul>
-            <p className="wb-modal-note">交卷与上传尚未接入，这里只做流程占位。</p>
+            <p className="wb-modal-note">交卷后不可再修改，答案将上传到考试服务器。</p>
             <div className="wb-modal-actions">
               <button type="button" className="wb-ghost" onClick={() => setFinishOpen(false)}>
                 返回检查
               </button>
-              <button type="button" className="wb-primary" disabled title="待接入服务端">
-                确认交卷
+              <button
+                type="button"
+                className="wb-primary"
+                disabled={submitting}
+                onClick={() => {
+                  setFinishOpen(false)
+                  onSubmit(state, 'manual')
+                }}
+              >
+                {submitting ? '正在交卷…' : '确认交卷'}
               </button>
             </div>
           </div>

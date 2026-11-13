@@ -5,6 +5,7 @@ import './editor/monaco'
 import App from './App'
 import './styles/global.css'
 import './styles/workbench.css'
+import './styles/pages.css'
 
 const host = document.getElementById('root')
 if (!host) {
