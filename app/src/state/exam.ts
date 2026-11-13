@@ -76,7 +76,7 @@ export function createInitialState(paper: Paper): ExamState {
     codeTouched: {},
     marks: {},
     savedAt: null,
-    remainingSec: paper.durationMin * 60,
+    remainingSec: Math.max(0, Math.floor((Date.parse(paper.endAt) - Date.now()) / 1000)),
   }
 }
 

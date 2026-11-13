@@ -5,7 +5,11 @@
  *  1. **最后一个实体字符之后的空格与换行不影响判定**（整段 rstrip）
  *  2. 差异**不用文字描述**，改成分段的色块：期望侧缺的标绿、实际侧多的标红
  *     （空格看不见，所以渲染时换成不断行空格，靠背景色变成色块）
+ *
+ * 归一化本身在 packages/shared：客户端与判题器必须用同一份，
+ * 否则会出现"客户端显示通过、判题却不过"。
  */
+import { normalizeStdout } from '@hust-exam/shared'
 
 export type DiffKind = 'same' | 'extra' | 'missing'
 
@@ -55,24 +59,10 @@ function clipSegments(segments: DiffSegment[]): DiffSegment[] {
   return out
 }
 
-/**
- * 归一化（参考头歌的宽容度）：
- *  - 每行**行末**的空格/Tab 全部忽略
- *  - 末尾的空行忽略
- * 行首空格、行与行之间的内容差异**仍然算**。
- */
-function normalize(text: string): string {
-  const lines = text
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+$/, ''))
-  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
-  return lines.join('\n')
-}
-
 export function compareStdout(expectedRaw: string, actualRaw: string): DiffResult {
-  const expected = normalize(expectedRaw)
-  const actual = normalize(actualRaw)
+  // 归一化只有一份：packages/shared 的 normalizeStdout，判题器用的也是它
+  const expected = normalizeStdout(expectedRaw)
+  const actual = normalizeStdout(actualRaw)
 
   if (expected === actual) {
     return {

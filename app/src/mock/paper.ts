@@ -1,10 +1,17 @@
 /**
  * 模拟试卷：服务端还没影，先用它把界面跑通。
  *
- * 结构严格按 notes/design/数据契约.md 的 paper.json —— 以后换成真接口时，
- * 只要后端吐同样结构，界面不用改。
+ * 结构严格按 notes/design/契约/试卷格式.md —— 换成真接口时，
+ * 只要服务端吐同样结构，界面不用改。
+ *
+ * 开考/结束时刻按"当前时间"算，这样示例卷永远在可考状态。
  */
 import type { Paper, Student } from '@hust-exam/shared'
+
+const now = Date.now()
+/** 30 分钟前开考；90 分钟后结束 */
+const START_AT = new Date(now - 30 * 60_000).toISOString()
+const END_AT = new Date(now + 90 * 60_000).toISOString()
 
 export const mockStudent: Student = {
   studentId: 'U202612345',
@@ -13,9 +20,11 @@ export const mockStudent: Student = {
 
 export const mockPaper: Paper = {
   schema: 1,
+  contract: 'paper',
   examId: 'demo-2026-spring-c-mid',
   title: '2026 春 C 语言期中上机考试',
-  durationMin: 120,
+  startAt: START_AT,
+  endAt: END_AT,
   policy: {
     compile: true,
     run: true,

@@ -1,12 +1,11 @@
 /**
- * @hust-exam/shared —— 前端与引擎之间**唯一的契约层**。
+ * @hust-exam/shared —— 四个程序之间**唯一的契约层**。
  *
  * 规矩：
- *  - 只放类型、常量、纯函数；不 import 任何运行时依赖（前端/引擎/桌面三边都要能加载）。
- *  - 方法名/字段名改动 = 破坏兼容，必须同时 bump 对应版本号。
+ *  - 只放类型、常量、纯函数；不 import 任何运行时依赖（前端/引擎/编辑器/服务端都要能加载）。
+ *  - 字段名/语义改动 = 破坏兼容，必须同时 bump 对应版本号并改 notes/design/契约/。
  *
- * 数据契约的权威描述在 notes/design/数据契约.md；本文件是它的可执行版本。
- * 两者必须一致：改这里就要改文档，反之亦然。
+ * 权威描述在 notes/design/契约/，本文件是它的可执行版本。两者必须一致。
  */
 
 // ══════════════════════════════════════════════════════════
@@ -73,7 +72,7 @@ export interface RunStartParams {
   questionId: string
   /** 语言包 id：c / cpp / python */
   language: string
-  /** 入口文件（工作区相对路径）；缺省由引擎按扩展名匹配 */
+  /** 入口文件（文件名）；缺省由引擎按扩展名匹配 */
   entryFile?: string
   /** 该题当前的全部文件 */
   files: SourceFile[]
@@ -160,20 +159,38 @@ export function describeExit(exitCode: number | null, stopReason: StopReason): E
 }
 
 // ══════════════════════════════════════════════════════════
-// 二、数据契约（客户端 ↔ 考试服务端）
+// 二、契约通用
 // ══════════════════════════════════════════════════════════
 
-/** 试卷/提交的数据契约版本。 */
+/** 所有契约文件的结构版本。 */
 export const CONTRACT_SCHEMA = 1
+
+/** 类型标签：读错文件时立刻报错，而不是渲染出一堆 undefined。 */
+export type ContractKind = 'paper' | 'answer' | 'submission' | 'results' | 'batch' | 'draft'
+
+/**
+ * 文件名规则：`path` 只能是**单段文件名**，禁止目录分隔符。
+ * 一道题的所有文件在同一个文件夹里，`#include "x.h"` 才找得到。
+ */
+export function isSingleSegmentPath(path: string): boolean {
+  if (path === '' || path === '.' || path === '..') return false
+  if (path.includes('/') || path.includes('\\')) return false
+  if (/[<>:"|?*\u0000-\u001f]/.test(path)) return false
+  return true
+}
+
+// ══════════════════════════════════════════════════════════
+// 三、试卷 paper.json —— 发给学生的那一份
+// ══════════════════════════════════════════════════════════
 
 /**
  * 考试策略：控制「学生能不能做某件事」。
- * 合并顺序：内置默认 < 考试级 < 题目级 < 本地练习覆盖。
+ * 合并顺序：内置默认 < 试卷级 < 题目级 < 本地调试覆盖（仅 debug 版）。
  */
 export interface ExamPolicy {
-  /** 允许编译 */
+  /** 允许编译；关掉则「运行测试」整组禁用 */
   compile: boolean
-  /** 允许运行测试 */
+  /** 允许运行 */
   run: boolean
   /** 允许跑可见样例 */
   test: boolean
@@ -183,26 +200,26 @@ export interface ExamPolicy {
   completion: boolean
   /** 允许粘贴 */
   paste: boolean
-  /** 允许调试（一期不做） */
+  /** 允许调试（断点/单步/变量）；能力计划内，开关先留 */
   debug: boolean
-  /** 允许随时打开的全局代码抽屉（半开卷） */
+  /** 允许随时打开的全局代码抽屉（半开卷）——一期未实现 */
   drawer: boolean
-  /** 编译诊断可见度：all = 原文 + markers + 「编译问题」列表；none = 只告编译成败 */
+  /** 编译诊断可见度：all = 原文 + markers + 列表；none = 只告成败 */
   diagnostics: 'all' | 'none'
-  /** 预设比对详细度：detail = 差异定位 + 可展开原文；verdict = 只告通过与否 */
+  /** 比对详细度：detail = 色块定位差异；verdict = 只告通过与否 */
   diff: 'detail' | 'verdict'
   /** 允许使用的语言 id */
   languages: string[]
 }
 
-/** 内置默认策略（合并顺序的最底层，见 客户端功能结构 §6）。 */
+/** 内置默认策略（合并顺序的最底层）。 */
 export const DEFAULT_POLICY: ExamPolicy = {
   compile: true,
   run: true,
   test: true,
-  hint: true,
+  hint: false,
   completion: false,
-  paste: true,
+  paste: false,
   debug: false,
   drawer: false,
   diagnostics: 'all',
@@ -210,13 +227,13 @@ export const DEFAULT_POLICY: ExamPolicy = {
   languages: ['c', 'cpp'],
 }
 
-/** 附件引用：试卷里附带的源码/图片/数据文件。 */
+/** 附件引用：试卷里附带的图片 / 数据文件。（一期未实现，字段先留） */
 export interface AssetRef {
   id: string
   name: string
   sha256: string
   size: number
-  /** 相对路径（在线模式为下载路径，离线模式为包内路径） */
+  /** 相对路径 */
   path: string
 }
 
@@ -226,22 +243,23 @@ export type ContentBlock =
   | { kind: 'code'; language: string; source: string; readonly?: boolean }
   | { kind: 'image'; assetId: string; alt?: string }
 
-/** 作答方式：选项。 */
+/** 作答方式：选项（题面侧，**不含正确答案**）。 */
 export interface ChoiceAnswer {
   kind: 'choice'
   multiple: boolean
   options: string[]
 }
 
-/** 作答方式：填空（可多空）。 */
+/** 作答方式：填空（题面侧，**外排**，答案不在试卷里）。 */
 export interface BlankAnswer {
   kind: 'blank'
   blanks: number
   maxLength?: number
 }
 
-/** 编程题里题目自带的初始文件。 */
+/** 编程题里的一个文件。 */
 export interface SourceFile {
+  /** **单段文件名**，见 isSingleSegmentPath */
   path: string
   content: string
   /**
@@ -253,30 +271,32 @@ export interface SourceFile {
   role?: 'editable' | 'readonly'
 }
 
-/** 预设测试点（学生端只用于「运行测试（预设）」的差异提示，不判分）。 */
+/** 可见样例：学生能跑、能看期望输出，**不判分**。 */
 export interface PresetCase {
   name: string
   stdin: string
   expectedStdout: string
 }
 
-/** 作答方式：代码。 */
+/** 作答方式：代码（题面侧，**不含隐藏用例**）。 */
 export interface CodeAnswer {
   kind: 'code'
   language: string
-  /** 入口文件（多文件时用） */
+  /** 入口文件名（多文件时用） */
   entryFile?: string
   compileArgs?: string[]
   /**
-   * 「运行测试（预设）」的时限（毫秒）。老师按题目难度设，1–60 秒。
-   * 缺省用引擎默认（10 秒）。**只用于预设比对**；自定义运行不限时。
+   * **可见样例的运行时限**（毫秒），1–60 秒，缺省 10 秒。
+   * 这是给学生自测的宽限，**不是判题时限**（判题时限在答案文件里，缺省 1 秒）。
    */
   timeLimitMs?: number
   /** 题目自带的初始文件集合（改错题就是"带 bug 的 files"） */
   files: SourceFile[]
+  /** 可见样例 */
   presets?: PresetCase[]
 }
 
+/** 题面侧的作答定义（不含任何答案）。 */
 export type AnswerSpec = ChoiceAnswer | BlankAnswer | CodeAnswer
 
 /** 小问：最小作答与计分单位。 */
@@ -287,92 +307,179 @@ export interface SubQuestion {
   answer: AnswerSpec
 }
 
-/** 题目：题面块 + 若干小问。 */
+/** 题目：题面块 + 若干小问。**一道题最多一个 code 小问。** */
 export interface Question {
   id: string
   title?: string
   score?: number
-  /** 这道题是否开放编辑器（服务端逐题指定） */
+  /** 这道题是否显示编辑区；有 code 小问时必须 on */
   editor: 'on' | 'off'
   content: ContentBlock[]
   subs: SubQuestion[]
+  /** 题目级策略覆盖（未实现，字段先留） */
+  policy?: Partial<ExamPolicy>
 }
 
-/** 区段进入条件（语义待定，见功能结构 §5）。 */
-export interface GateRule {
-  after: string
-  when: 'confirm' | 'all-answered' | 'time'
-}
+/**
+ * 区段访问控制：
+ *  - `open`：整卷自由跳转，随时改
+ *  - `gate`：进入需确认（2 秒可取消缓冲），进入后**前面的区段锁定只读**，不可逆
+ */
+export type SectionAccess = 'open' | 'gate'
 
 /** 区段：题目分组 + 访问控制。 */
 export interface Section {
   id: string
   title: string
-  /** open = 自由访问；gate = 满足 gateRule 后才解锁 */
-  access: 'open' | 'gate'
-  gateRule?: GateRule
+  access: SectionAccess
   questions: Question[]
 }
 
-/** 试卷：服务端下发的完整考试数据。 */
+/** 试卷：发给学生的完整考试数据。 */
 export interface Paper {
   schema: typeof CONTRACT_SCHEMA
+  contract: 'paper'
   examId: string
   title: string
-  /** 定时开考（可选） */
-  startAt?: string
-  durationMin: number
-  policy?: ExamPolicy
+  /** 开考时刻（ISO 8601 带时区）。以服务端时钟为准 */
+  startAt: string
+  /** 结束时刻（ISO 8601 带时区）。由教务/教师规定，不是算出来的 */
+  endAt: string
+  /** 考试级策略；缺省用内置默认 */
+  policy?: Partial<ExamPolicy>
+  /** 附件清单（一期未实现，恒为空） */
   assets?: AssetRef[]
   sections: Section[]
 }
 
-// ── 提交 ────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════
+// 四、答案 answer.json —— 只给判题器
+// ══════════════════════════════════════════════════════════
 
-/** 客户端信息，随提交上报。 */
+/** 评分规则：全对才给分 / 按比例给分。 */
+export type ScoringMode = 'strict' | 'partial'
+
+/** 填空比对前的归一化。 */
+export type BlankNormalize = 'trim' | 'ignoreCase' | 'fullWidth'
+
+export interface ChoiceKey {
+  kind: 'choice'
+  /** 正确选项的下标（0 起，与 paper 里 options 顺序对应） */
+  correct: number[]
+  scoring?: ScoringMode
+}
+
+export interface BlankKeySlot {
+  /** 该空可接受的任意一个答案；空数组 = 这空不判分 */
+  accept: string[]
+}
+
+export interface BlankKey {
+  kind: 'blank'
+  /** 长度必须等于 paper 里的 blanks */
+  blanks: BlankKeySlot[]
+  normalize?: BlankNormalize[]
+  scoring?: ScoringMode
+}
+
+export interface HiddenCase {
+  /** 显示名，小问内唯一：h1 / h2… */
+  name: string
+  stdin: string
+  expectedStdout: string
+  /** 该用例分值；缺省按用例数均分 */
+  score?: number
+}
+
+export interface CodeKey {
+  kind: 'code'
+  /** **判题时限**（毫秒），1–60000，缺省 1000。与 paper 里的可见样例时限是两回事 */
+  timeLimitMs?: number
+  memoryLimitMb?: number
+  scoring?: ScoringMode
+  hiddenCases: HiddenCase[]
+}
+
+/** 某个小问"怎么判"。 */
+export type AnswerKey = ChoiceKey | BlankKey | CodeKey
+
+/** 答案文件：只给判题器。学生程序在任何时刻都不应能读到它。 */
+export interface AnswerFile {
+  schema: typeof CONTRACT_SCHEMA
+  contract: 'answer'
+  examId: string
+  /** 对应试卷的 sha256，防止拿错答案判错卷 */
+  paperSha256: string
+  meta?: { createdAt?: string; editorVersion?: string; by?: string }
+  /** 键 = 小问 id */
+  subs: Record<string, AnswerKey>
+}
+
+// ══════════════════════════════════════════════════════════
+// 五、提交 submission.json 与批次包
+// ══════════════════════════════════════════════════════════
+
 export interface ClientInfo {
   version: string
   platform: string
   engine?: string
 }
 
-/** 提交里代码文件的引用（内容在压缩包里，这里只放哈希）。 */
+/** 提交里代码文件的引用（内容在 zip 里，这里只放哈希与角色）。 */
 export interface SubmittedFile {
   path: string
   sha256: string
   size: number
+  role?: 'editable' | 'readonly'
 }
 
 /** 三种作答的提交值。 */
 export type AnswerValue =
-  | { kind: 'choice'; value: string[] }
+  | { kind: 'choice'; value: number[] }
   | { kind: 'blank'; value: string[] }
   | { kind: 'code'; language: string; entryFile?: string; files: SubmittedFile[] }
 
-/** 审计事件：运行测试、被策略拦截的操作等。 */
+export type AuditEventType =
+  | 'run'
+  | 'policy-blocked'
+  /** 策略降级（如关掉编译诊断）。性质是降级，不是拦截 */
+  | 'policy-suppress'
+  | 'save'
+  | 'focus-lost'
+  /** 区段锁定 */
+  | 'gate-locked'
+
+/** 审计事件：运行测试、被拦下的操作、切屏、区段锁定等。 */
 export interface AuditEvent {
   /** ISO 8601 */
   t: string
-  type: 'run' | 'policy-blocked' | 'save' | 'focus-lost'
+  type: AuditEventType
+  /** 相关题目；gate-locked 时是区段 id */
   questionId?: string
   /** run 的模式 */
   mode?: 'preset' | 'custom'
-  /** policy-blocked 时被拦的动作 */
+  /** policy-blocked / policy-suppress 时针对的动作 */
   action?: string
 }
 
-/** 交卷包（submission.json）。 */
+/** 交卷包（`submission.json`，在提交 zip 里面）。 */
 export interface SubmissionPackage {
   schema: typeof CONTRACT_SCHEMA
+  contract: 'submission'
   examId: string
+  /** 学生作答时所用试卷的哈希 */
+  paperSha256: string
   studentId: string
-  /** 幂等键：重传时服务端据此去重 */
+  name: string
+  /** 幂等键：客户端生成 UUID，重传时服务端据此去重 */
   submissionId: string
+  /** 进入考试页的时刻 */
   startedAt: string
+  /** 客户端交卷时刻；**只作参考**，权威时间由服务端盖 */
   submittedAt: string
   reason: 'manual' | 'timeup'
   client: ClientInfo
-  /** 交卷时刻生效的策略快照 */
+  /** 交卷时刻生效的完整策略，事后复盘用 */
   policySnapshot?: ExamPolicy
   /** 键 = 小问 id */
   answers: Record<string, AnswerValue>
@@ -381,14 +488,295 @@ export interface SubmissionPackage {
 
 /** 交卷回执。 */
 export interface SubmitReceipt {
+  receiptId: string
   submissionId: string
-  submittedAt: string
-  /** 服务端接收时刻（权威时间） */
-  serverAt?: string
+  /** 服务端接收时刻，**权威时间** */
+  receivedAt: string
+  /** 服务端时钟已过 endAt + 抖动余量 */
+  late: boolean
 }
 
-/** 登录后的学生信息。 */
+/** 批次包的 meta。 */
+export interface BatchMeta {
+  schema: typeof CONTRACT_SCHEMA
+  contract: 'batch'
+  batchId: string
+  examId: string
+  examTitle?: string
+  paperSha256: string
+  receivedFrom: string
+  receivedTo: string
+  studentCount: number
+  serverVersion: string
+  createdAt: string
+}
+
+/** 名单项。批次包里含**没交卷**的人，判题器据此标缺考。 */
+export interface RosterEntry {
+  studentId: string
+  name: string
+}
+
+/** 批次包内的校验和清单：包内相对路径 → sha256。 */
+export type BatchChecksums = Record<string, string>
+
+// ══════════════════════════════════════════════════════════
+// 六、结果 results.json —— 判题产物
+// ══════════════════════════════════════════════════════════
+
+/** 一个学生的判题状态。 */
+export type StudentStatus = 'graded' | 'missing' | 'error'
+
+/** 一个小问的判定结果。 */
+export type Verdict = 'correct' | 'partial' | 'wrong' | 'unanswered' | 'compile-error' | 'error'
+
+/** 一条用例的判定结果。 */
+export type CaseVerdict = 'pass' | 'fail' | 'timeout' | 'crash' | 'mem' | 'error'
+
+export interface ChoiceDetail {
+  chosen: number[]
+  correct: number[]
+}
+
+export interface BlankSlotResult {
+  /** 学生原样提交的（未归一化） */
+  value: string
+  accept: string[]
+  ok: boolean
+}
+
+export interface BlankDetail {
+  blanks: BlankSlotResult[]
+}
+
+export interface CaseResult {
+  name: string
+  verdict: CaseVerdict
+  score: number
+  max: number
+  durationMs: number
+  /** 输出预览（前后各 200 字符）；要看全文让判题器重跑这一条 */
+  expectedPreview?: string
+  actualPreview?: string
+  stopReason?: StopReason
+  exitCode?: number | null
+  /** 崩溃时的人话说明，复用 describeExit */
+  label?: string
+}
+
+export interface CodeDetail {
+  language: string
+  compile: {
+    ok: boolean
+    durationMs: number
+    diagnosticCount: number
+    /** 最多 20 条 */
+    diagnostics?: BuildDiagnostic[]
+  }
+  cases: CaseResult[]
+}
+
+export type SubDetail = ChoiceDetail | BlankDetail | CodeDetail
+
+export interface SubResult {
+  subId: string
+  questionId: string
+  kind: 'choice' | 'blank' | 'code'
+  max: number
+  /** 机器算的分，**永不改动** */
+  autoScore: number
+  /** 最终分：有改分时取最后一次 override，否则等于 autoScore */
+  score: number
+  verdict: Verdict
+  detail?: SubDetail
+}
+
+/** 手工改分留痕。`reason` 必填。 */
+export interface ScoreOverride {
+  subId: string
+  from: number
+  to: number
+  by: string
+  at: string
+  reason: string
+}
+
+export interface StudentResult {
+  studentId: string
+  name: string
+  status: StudentStatus
+  /** 总分（已含手工改分） */
+  total: number
+  gradedAt?: string
+  subs: SubResult[]
+  overrides?: ScoreOverride[]
+  /** status === 'error' 时的原因 */
+  error?: string
+}
+
+/** 判题结果：一次判题的完整快照。 */
+export interface ResultsFile {
+  schema: typeof CONTRACT_SCHEMA
+  contract: 'results'
+  examId: string
+  examTitle?: string
+  batchId: string
+  paperSha256: string
+  /** 用的哪份答案；据此可知有没有重判过 */
+  answerSha256: string
+  gradedAt: string
+  graderVersion: string
+  machine?: string
+  maxTotal: number
+  studentCount: number
+  gradedCount: number
+  missingCount: number
+  errorCount: number
+  students: StudentResult[]
+}
+
+// ══════════════════════════════════════════════════════════
+// 七、通信协议（客户端 ↔ 收卷服务）
+// ══════════════════════════════════════════════════════════
+
+/** 成功响应。**每个响应都带 serverTime**，这是校时机制的基础。 */
+export interface ApiOk<T> {
+  ok: true
+  serverTime: string
+  data: T
+}
+
+/** 失败响应。 */
+export interface ApiError {
+  ok: false
+  serverTime: string
+  error: {
+    code: string
+    message: string
+    /** `already-submitted` 时带上已有回执 */
+    receipt?: SubmitReceipt
+  }
+}
+
+export type ApiResponse<T> = ApiOk<T> | ApiError
+
+/** `GET /api/meta` 的 data：登录前只给元信息，**不含题目**。 */
+export interface ExamMeta {
+  serverName: string
+  protocol: number
+  exam: {
+    examId: string
+    title: string
+    startAt: string
+    endAt: string
+    questionCount: number
+    sectionCount: number
+    /** 给首页显示"本场允许编译运行"这类提示，完整策略在 paper 里 */
+    policySummary: Pick<ExamPolicy, 'compile' | 'run' | 'test' | 'hint' | 'paste' | 'debug'>
+    /** 时间到自动交卷的错峰窗口（秒） */
+    autosubmitJitterSec: number
+  }
+}
+
 export interface Student {
   studentId: string
   name: string
+}
+
+/** `POST /api/login` 的 data。 */
+export interface LoginResult {
+  token: string
+  student: Student
+  /** true 时客户端直接进交卷成功页，不再开卷 */
+  alreadySubmitted: boolean
+  receipt?: SubmitReceipt
+}
+
+/** 服务端下发的心跳指令。 */
+export type HeartbeatCommand =
+  | { type: 'start' }
+  | { type: 'force-submit'; reason: 'timeup' }
+  | { type: 'notice'; text: string }
+
+/** `POST /api/heartbeat` 的 data。 */
+export interface HeartbeatResult {
+  phase: 'before-start' | 'in-exam' | 'ended'
+  endAt: string
+  /** 服务端是否已收到该生提交（用于"交了但没收到 ACK"的补救） */
+  received: boolean
+  commands: HeartbeatCommand[]
+  autosubmitJitterSec: number
+}
+
+/** 错误码（HTTP 状态码另见 契约/通信协议.md §10）。 */
+export type ApiErrorCode =
+  | 'bad-request'
+  | 'unauth'
+  | 'too-early'
+  | 'exam-ended'
+  | 'forbidden'
+  | 'no-such-exam'
+  | 'already-submitted'
+  | 'too-large'
+  | 'too-many'
+  | 'internal'
+
+// ══════════════════════════════════════════════════════════
+// 八、归一化与比对 —— 客户端与判题器**必须用同一份**
+// ══════════════════════════════════════════════════════════
+
+/**
+ * 输出归一化（参考头歌的宽容度）：
+ *  - CRLF → LF
+ *  - **每行行末**的空格/Tab 全部忽略
+ *  - 末尾的空行忽略
+ *
+ * 行首空格、行与行之间的内容差异**仍然算**。
+ */
+export function normalizeStdout(text: string): string {
+  const lines = text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n')
+}
+
+/** 判题用的比对：两边都归一化后比较。客户端预览也走这一份。 */
+export function stdoutMatches(expected: string, actual: string): boolean {
+  return normalizeStdout(expected) === normalizeStdout(actual)
+}
+
+/** 填空单值归一化。 */
+export function normalizeBlank(value: string, rules: readonly BlankNormalize[] = ['trim']): string {
+  let out = value
+  if (rules.includes('fullWidth')) {
+    out = out
+      .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/\u3000/g, ' ')
+  }
+  if (rules.includes('trim')) out = out.trim()
+  if (rules.includes('ignoreCase')) out = out.toLowerCase()
+  return out
+}
+
+/** 填空单空判定：归一化后与 accept 里任一相等即对。 */
+export function blankMatches(
+  value: string,
+  accept: readonly string[],
+  rules?: readonly BlankNormalize[],
+): boolean {
+  if (accept.length === 0) return true // 这空不判分
+  const v = normalizeBlank(value, rules)
+  return accept.some((a) => normalizeBlank(a, rules) === v)
+}
+
+/** 把试卷级 / 题目级 / 本地覆盖逐字段合并成完整策略。 */
+export function mergePolicy(...layers: (Partial<ExamPolicy> | undefined)[]): ExamPolicy {
+  const out: ExamPolicy = { ...DEFAULT_POLICY }
+  for (const layer of layers) {
+    if (!layer) continue
+    Object.assign(out, layer)
+  }
+  return out
 }
