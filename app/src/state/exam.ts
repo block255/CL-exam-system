@@ -6,6 +6,7 @@
  */
 import { useCallback, useMemo, useReducer } from 'react'
 import type { CodeAnswer, Paper, Question, SubQuestion } from '@hust-exam/shared'
+import { isAnswered, type AnswerView } from '@hust-exam/exam-ui'
 
 export interface ExamState {
   paper: Paper
@@ -191,20 +192,23 @@ export function flattenSubs(paper: Paper): Array<{ question: Question; sub: SubQ
   return out
 }
 
-/** 某小问是否已作答。 */
-export function isSubAnswered(state: ExamState, sub: SubQuestion): boolean {
-  switch (sub.answer.kind) {
-    case 'choice':
-      return (state.choiceAnswers[sub.id]?.length ?? 0) > 0
-    case 'blank': {
-      const values = state.blankAnswers[sub.id] ?? []
-      return values.filter((v) => v.trim().length > 0).length >= sub.answer.blanks
-    }
-    case 'code':
-      return state.codeTouched[sub.id] === true
-    default:
-      return false
+/**
+ * 投影成 exam-ui 认识的窄答案视图。
+ *
+ * 渲染组件（可能装在编辑器里）不该知道 ExamState 长什么样，
+ * 只给它"每个小问现在填了什么"。
+ */
+export function answerViewOf(state: ExamState): AnswerView {
+  return {
+    choices: state.choiceAnswers,
+    blanks: state.blankAnswers,
+    codeTouched: state.codeTouched,
   }
+}
+
+/** 某小问是否已作答。判断逻辑只有一份，在 exam-ui 里。 */
+export function isSubAnswered(state: ExamState, sub: SubQuestion): boolean {
+  return isAnswered(sub, answerViewOf(state))
 }
 
 /** 某题是否全部小问都已作答。 */

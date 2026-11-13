@@ -1,12 +1,12 @@
 /** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 底部面板 / 状态栏 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mockPaper, mockStudent } from '../mock/paper'
-import { codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../state/exam'
+import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam } from '../state/exam'
 import { useRun, type RunRequest } from '../engine/useRun'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
 import LeftPanel, { type LeftView } from './LeftPanel'
-import QuestionView from './QuestionView'
+import { QuestionView } from '@hust-exam/exam-ui'
 import ShortcutsModal from './ShortcutsModal'
 import StatusBar from './StatusBar'
 import TopBar from './TopBar'
@@ -53,6 +53,8 @@ export default function Workbench() {
   const panelHeight = Math.max(PANEL_MIN, Math.round(columnHeight * panelRatio))
 
   const question = current?.question ?? null
+  // 题面渲染只看这个窄视图；组件本身在 packages/exam-ui（编辑器预览用同一份）
+  const answerView = useMemo(() => answerViewOf(state), [state])
   const hasEditor = question !== null && questionUsesEditor(question)
   const codeFound = question ? codeSubOf(question) : null
   const presets = codeFound?.answer.presets ?? []
@@ -349,7 +351,7 @@ export default function Workbench() {
             <QuestionView
               question={question}
               number={questionNumber}
-              state={state}
+              answers={answerView}
               onChoose={onChoose}
               onFill={onFill}
             />

@@ -1,10 +1,45 @@
 /*
- * 题面样式。
+ * 题面与作答样式。
  *
  * 这个包会被客户端和试卷编辑器各打包一份，所以：
  *  - 主题色用 `var(--xxx, 回退值)`，宿主能改，单独用时也不难看
  *  - 类名沿用 `wb-`（workbench 时代的名字），改动它们只会带来无谓的视觉回归风险
  */
+
+/* ── 题面容器 ───────────────────────────────────────── */
+
+.wb-question {
+  overflow: auto;
+  min-width: 0;
+  padding: 0;
+}
+
+.wb-question-inner {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 20px 28px 60px;
+}
+
+.wb-question-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border, #3c3c3c);
+}
+
+.wb-question-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wb-question-score {
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+}
+
+/* ── 题面块 ─────────────────────────────────────────── */
 
 .wb-text {
   margin: 0 0 12px;
@@ -52,4 +87,121 @@
   border-radius: 3px;
   color: var(--fg-dim, #9d9d9d);
   font-size: 12px;
+}
+
+/* ── 小问 ───────────────────────────────────────────── */
+
+.wb-subs {
+  margin-top: 8px;
+}
+
+.wb-sub {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  background: var(--bg-2, #252526);
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+}
+
+.wb-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wb-sub-label {
+  color: var(--fg-dim, #9d9d9d);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-sub-prompt {
+  flex: 1;
+}
+
+.wb-sub-state {
+  font-size: 11px;
+  color: var(--fg-dim, #9d9d9d);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.wb-sub-state.is-on {
+  opacity: 1;
+  color: #6a9955;
+}
+
+/* 代码题在小问里的说明行（作答在右侧编辑器） */
+.wb-sub-note {
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+  padding: 4px 0 0 24px;
+}
+
+/* ── 选项 ───────────────────────────────────────────── */
+
+.wb-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.wb-option:hover {
+  background: var(--bg-3, #2d2d30);
+}
+
+.wb-option.is-checked {
+  border-color: var(--accent, #0e639c);
+  background: #04395e;
+}
+
+.wb-option-key {
+  width: 18px;
+  color: var(--fg-dim, #9d9d9d);
+}
+
+/* 预览模式（编辑器里）：看得见、点不动 */
+.wb-option.is-readonly {
+  cursor: default;
+}
+
+.wb-option.is-readonly:hover {
+  background: transparent;
+}
+
+/* ── 填空 ───────────────────────────────────────────── */
+
+.wb-blanks {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-blank {
+  background: #1b1b1b;
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+  color: var(--fg, #d4d4d4);
+  padding: 6px 10px;
+  min-width: 160px;
+  font-size: 13px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.wb-blank:focus {
+  outline: 1px solid var(--accent, #0e639c);
+}
+
+.wb-blank:disabled {
+  opacity: 0.75;
 }

@@ -1,20 +1,31 @@
-/** 题面：内容块 + 小问作答 */
+/**
+ * 题面 + 小问作答 —— 客户端与试卷编辑器共用。
+ *
+ * 这里**不认识 ExamState**：只认一个窄的答案视图 + 回调。
+ *  - 客户端传自己的作答状态与回调，学生可以点；
+ *  - 编辑器传空答案 + `readOnly`，看到的就是"学生刚打开这道题"的样子。
+ *
+ * 之所以要这样切：编辑器要"实时预览学生视角"，如果组件绑死在客户端的考试状态上，
+ * 编辑器就只能复制一份渲染逻辑，两份迟早对不上。
+ */
 import type { Question, SubQuestion } from '@hust-exam/shared'
-// 题面块由 packages/exam-ui 提供：试卷编辑器的实时预览用的是同一份，
-// 否则会出现"编辑器里排版好好的、学生那边错位"
-import { ContentBlockView } from '@hust-exam/exam-ui'
-import { isSubAnswered, type ExamState } from '../state/exam'
+import { ContentBlockView } from './ContentBlock.tsx'
+import { isAnswered, type AnswerView } from './answers.ts'
+import './question.css'
+
 
 export interface QuestionViewProps {
   question: Question
-  /** 第几题（全局序号） */
+  /** 全局题号，用于"第 N 题" */
   number: number
-  state: ExamState
-  onChoose: (subId: string, value: number[]) => void
-  onFill: (subId: string, index: number, value: string) => void
+  answers?: AnswerView
+  /** 预览模式：控件全部禁用，且不显示"已答" */
+  readOnly?: boolean
+  onChoose?: (subId: string, value: number[]) => void
+  onFill?: (subId: string, index: number, value: string) => void
 }
 
-export default function QuestionView({ question, number, state, onChoose, onFill }: QuestionViewProps) {
+export function QuestionView({ question, number, answers, readOnly, onChoose, onFill }: QuestionViewProps) {
   return (
     <section className={`wb-question${question.editor === 'on' ? ' has-editor' : ''}`}>
       <div className="wb-question-inner">
@@ -35,7 +46,8 @@ export default function QuestionView({ question, number, state, onChoose, onFill
               key={sub.id}
               sub={sub}
               index={i}
-              state={state}
+              answers={answers}
+              readOnly={readOnly}
               onChoose={onChoose}
               onFill={onFill}
             />
@@ -49,21 +61,23 @@ export default function QuestionView({ question, number, state, onChoose, onFill
 function SubView({
   sub,
   index,
-  state,
+  answers,
+  readOnly,
   onChoose,
   onFill,
 }: {
   sub: SubQuestion
   index: number
-  state: ExamState
-  onChoose: (subId: string, value: number[]) => void
-  onFill: (subId: string, index: number, value: string) => void
+  answers?: AnswerView
+  readOnly?: boolean
+  onChoose?: (subId: string, value: number[]) => void
+  onFill?: (subId: string, index: number, value: string) => void
 }) {
-  const answered = isSubAnswered(state, sub)
-  const label = sub.prompt ?? (state.paper.sections.length > 0 ? '' : '')
+  const answered = !readOnly && isAnswered(sub, answers)
+  const label = sub.prompt ?? ''
 
   if (sub.answer.kind === 'choice') {
-    const selected = state.choiceAnswers[sub.id] ?? []
+    const selected = answers?.choices?.[sub.id] ?? []
     const multiple = sub.answer.multiple
     return (
       <div className="wb-sub">
@@ -76,19 +90,21 @@ function SubView({
           {sub.answer.options.map((option, oi) => {
             const checked = selected.includes(oi)
             return (
-              <label key={oi} className={`wb-option${checked ? ' is-checked' : ''}`}>
+              <label key={oi} className={`wb-option${checked ? ' is-checked' : ''}${readOnly ? ' is-readonly' : ''}`}>
                 <input
                   type={multiple ? 'checkbox' : 'radio'}
                   name={sub.id}
                   checked={checked}
+                  disabled={readOnly}
                   onChange={() => {
+                    if (readOnly) return
                     if (multiple) {
-                      onChoose(
+                      onChoose?.(
                         sub.id,
                         checked ? selected.filter((n) => n !== oi) : [...selected, oi].sort((a, b) => a - b),
                       )
                     } else {
-                      onChoose(sub.id, [oi])
+                      onChoose?.(sub.id, [oi])
                     }
                   }}
                 />
@@ -104,7 +120,7 @@ function SubView({
 
   if (sub.answer.kind === 'blank') {
     const blank = sub.answer
-    const values = state.blankAnswers[sub.id] ?? []
+    const values = answers?.blanks?.[sub.id] ?? []
     return (
       <div className="wb-sub">
         <div className="wb-sub-head">
@@ -119,7 +135,8 @@ function SubView({
               className="wb-blank"
               value={values[bi] ?? ''}
               maxLength={blank.maxLength}
-              onChange={(e) => onFill(sub.id, bi, e.target.value)}
+              disabled={readOnly}
+              onChange={(e) => onFill?.(sub.id, bi, e.target.value)}
               placeholder={blank.blanks > 1 ? `第 ${bi + 1} 空` : '在此填写'}
             />
           ))}
@@ -136,7 +153,7 @@ function SubView({
         <span className="wb-sub-prompt">编程题：请在右侧编辑器中作答</span>
         <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
       </div>
-      <div className="wb-empty wb-empty-sm">
+      <div className="wb-sub-note">
         语言 {sub.answer.language} · 初始文件 {sub.answer.files.length} 个
       </div>
     </div>
