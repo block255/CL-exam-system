@@ -9,6 +9,7 @@
  * 壳自己要知道"安装目录在哪"，只有 `process.resourcesPath` 说得准。
  */
 import { app } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 /** 开发期仓库根：本文件被打包到 `desktop\dist\main.cjs`，往上两级就是仓库 */
@@ -35,6 +36,10 @@ export function resolvePaths(): AppPaths {
   const localAppData = process.env.LOCALAPPDATA ?? app.getPath('appData')
   // 允许覆盖：受限环境（DSH 沙箱）不能写工作区外，测试时要能把两个目录挪进来
   const userData = process.env.HUST_EXAM_CLIENT_HOME ?? join(localAppData, 'hust-exam-client')
+
+  // 必须**先建出来**再交给 Chromium：目录不存在时它连 profile 都建不出来，
+  // 表现就是"双击没反应、任务管理器里也没有进程"（实测 2026-11-15）
+  mkdirSync(userData, { recursive: true })
 
   if (dev) {
     return {

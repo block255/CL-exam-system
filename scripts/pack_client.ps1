@@ -133,7 +133,23 @@ if ($CopyTools) {
   New-Item -ItemType Junction -Path $mingwDst -Target $mingwSrc | Out-Null
 }
 
-# ── 6. 自检 ────────────────────────────────────────────
+# ── 6. 诊断启动器 ──────────────────────────────────────
+# 纯 ASCII 内容（避免 .cmd 的编码坑）；双击它会等客户端退出并打印退出码，
+# 同时把 Chromium 自己的日志写到 chrome-debug.log —— 定位"双击没反应"就靠它。
+Step '生成 diagnose.cmd'
+$diagnose = @'
+@echo off
+cd /d "%~dp0"
+echo Starting client with logging enabled...
+start /wait "" "%~dp0HUST-Exam-Client.exe" --enable-logging=file --log-file="%~dp0chrome-debug.log"
+echo.
+echo Exit code: %ERRORLEVEL%
+echo Logs: %LOCALAPPDATA%\hust-exam-client\logs
+pause
+'@
+Set-Content -LiteralPath (Join-Path $OutDir 'diagnose.cmd') -Value $diagnose -Encoding ascii
+
+# ── 7. 自检 ────────────────────────────────────────────
 Step '自检'
 $checks = @(
   'HUST-Exam-Client.exe',

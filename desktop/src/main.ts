@@ -11,16 +11,46 @@
  *  3. 窗口先显示、引擎后启动。反过来做，引擎起不来时用户看到的就是白屏。
  */
 import { app, BrowserWindow, ipcMain } from 'electron'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
 import { initLogs, logEngine, logInfo } from './log'
 import { resolvePaths } from './paths'
 
+/**
+ * 启动第一行就落盘。
+ *
+ * 为什么需要：壳如果连窗口都没开就退了（双击没反应、任务管理器里也没进程），
+ * 常规日志一行都不会有 —— 而 WER 也不会记，事后什么都查不到。
+ * 优先写 `userData\logs\boot.log`；那个目录还不可写时退到 `%TEMP%`。
+ */
+function writeBootLog(line: string): void {
+  const candidates = [
+    join(process.env.HUST_EXAM_CLIENT_HOME ?? join(process.env.LOCALAPPDATA ?? '', 'hust-exam-client'), 'logs'),
+    join(process.env.TEMP ?? process.env.TMP ?? '', 'hust-exam-client-boot'),
+  ]
+  for (const dir of candidates) {
+    if (dir === '') continue
+    try {
+      mkdirSync(dir, { recursive: true })
+      appendFileSync(join(dir, 'boot.log'), `[${new Date().toISOString()}] ${line}\n`)
+      return
+    } catch {
+      /* 换下一个位置 */
+    }
+  }
+}
+
+writeBootLog('① main.cjs 已加载')
+
 const paths = resolvePaths()
 const ENGINE_PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
 
+writeBootLog(`② 路径解析完成 dev=${String(paths.dev)} userData=${paths.userData}`)
+
 // 越早越好：Chromium 的 profile 位置一旦定下就改不了
 app.setPath('userData', paths.userData)
+writeBootLog('③ userData 已设置')
 
 let win: BrowserWindow | null = null
 let supervisor: EngineSupervisor | null = null
@@ -40,6 +70,7 @@ if (!gotLock) {
 }
 
 async function bootstrap(): Promise<void> {
+  writeBootLog('④ app ready')
   // 打开 Chromium 的无障碍树。两个用处：
   //  1. 机器可读：排查时能用 UIA 看到界面上的文字（否则盲操作只有截图）
   //  2. 无障碍：真有阅读器需求时不用再改
