@@ -42,9 +42,17 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
   const [startAt, setStartAt] = useState('')
   const [minutes, setMinutes] = useState('20')
 
-  // 时间输入框不能空着：有 run.json（打开已有场次）就对齐它，没有就给「现在 + 10 分钟」
+  // 时间输入框不能空着。
+  //
+  // **有 run.json 时，每次 run 只套一次**（`appliedRun` 记住套过哪个 run）：
+  // 早先这里是无条件覆盖，而依赖里又带着 `startAt`，于是老师每改一个字就被写回
+  // `run.startAt`——看起来像"输入框被禁用"，其实是"改完立刻被自己顶回去"（2026-11-15 踩过）。
+  const appliedRun = useRef<string | null>(null)
   useEffect(() => {
     if (snap.run !== null) {
+      const key = `${snap.run.examId}|${snap.run.startAt}|${snap.run.endAt}`
+      if (appliedRun.current === key) return
+      appliedRun.current = key
       setStartAt(toLocalInput(snap.run.startAt))
       const diff = Math.round((Date.parse(snap.run.endAt) - Date.parse(snap.run.startAt)) / 60_000)
       if (Number.isFinite(diff) && diff > 0) setMinutes(String(diff))
@@ -176,7 +184,8 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <input
           type="datetime-local"
           value={startAt}
-          disabled={frozen || busy}
+          disabled={busy || status === 'ended' || status === 'running'}
+          title={status === 'running' ? '已经开考，开考时刻不能再改（只能改结束时刻）' : undefined}
           onChange={(e) => setStartAt(e.target.value)}
         />
         <span className="small">时长</span>
@@ -186,10 +195,32 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
           max="600"
           className="narrow"
           value={minutes}
-          disabled={frozen || busy}
+          disabled={busy || status === 'ended'}
           onChange={(e) => setMinutes(e.target.value)}
         />
         <span className="small">分钟</span>
+        {(status === 'ready' || status === 'running') && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || snap.server.adminOk === false || endOf(startAt, minutes) === ''}
+            onClick={() =>
+              void act(async () => {
+                const end = endOf(startAt, minutes)
+                const result = await api.admin('/admin/reschedule', {
+                  startAt: new Date(startAt).toISOString(),
+                  endAt: end,
+                })
+                await refresh()
+                return result.ok
+                  ? { ok: true as const, data: { done: true } }
+                  : { ok: false as const, error: result.error ?? '失败' }
+              })
+            }
+          >
+            应用时间
+          </button>
+        )}
         <span className="spacer" />
         <span className="small muted">
           结束 {endOf(startAt, minutes) === '' ? '—' : clockOf(endOf(startAt, minutes))}

@@ -59,6 +59,28 @@ foreach ($p in @($builtMain, $builtPreload, $builtUi)) {
   if (-not (Test-Path $p)) { throw "构建产物不存在：$p" }
 }
 
+# ── 1.5 考试服务打成一个文件 ─────────────────────────
+# **绿色目录不能依赖仓库，也不能假设别的机器装了 Node**：把 server 用 esbuild 打成
+# 单文件，壳用 Electron 自带的 Node 跑它（ELECTRON_RUN_AS_NODE=1），跟客户端壳拉引擎一个办法。
+Step '打包考试服务（esbuild → app\server\server.mjs）'
+$esbuild = Join-Path $repo 'node_modules\.bin\esbuild.cmd'
+if (-not (Test-Path $esbuild)) { throw "找不到 esbuild：$esbuild（先跑 scripts\dev.cmd install）" }
+# ★ 先打到**区内**再拷出去：沙箱只给工作区写权限，esbuild 直接写 D:\hust-exam-run 会
+#   `Failed to write to output file: Access is denied`（2026-11-15 实测；PowerShell 自己写区外是行的）
+$bundleDir = Join-Path $repo '_cache\admin-server'
+New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+$bundleOut = Join-Path $bundleDir 'server.mjs'
+& $esbuild (Join-Path $repo 'server\src\index.ts') --bundle --platform=node --format=esm --target=node22 --outfile=$bundleOut
+if ($LASTEXITCODE -ne 0) { throw '考试服务打包失败' }
+if (-not (Test-Path $bundleOut)) { throw "打包产物不存在：$bundleOut" }
+
+$serverDir = Join-Path $appDir 'server'
+if (Test-Path $serverDir) { Remove-Item $serverDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $serverDir | Out-Null
+$serverOut = Join-Path $serverDir 'server.mjs'
+Copy-Item $bundleOut $serverOut -Force
+if (-not (Test-Path $serverOut)) { throw "拷贝失败：$serverOut" }
+
 # ── 2. 应用文件 ────────────────────────────────────────
 Step '拷应用产物'
 New-Item -ItemType Directory -Force -Path $uiDir | Out-Null

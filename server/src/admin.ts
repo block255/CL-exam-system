@@ -66,6 +66,7 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (method === 'POST' && path === '/admin/prepare') return prepare(ctx, res)
   if (method === 'POST' && path === '/admin/unpublish') return unpublish(ctx, res)
   if (method === 'POST' && path === '/admin/start') return start(ctx, res)
+  if (method === 'POST' && path === '/admin/reschedule') return reschedule(ctx, req, res)
   if (method === 'POST' && path === '/admin/force-submit') return forceSubmit(ctx, res)
   if (method === 'POST' && path === '/admin/notice') return notice(ctx, req, res)
   if (method === 'POST' && path === '/admin/kick') return kick(ctx, req, res)
@@ -168,6 +169,52 @@ async function start(ctx: Context, res: ServerResponse): Promise<void> {
   ctx.run = markedStarted(ctx.run, new Date())
   await saveRun(ctx.config, ctx.run)
   await appendAudit(ctx.config, '强制开始考试', `开考时刻改为 ${ctx.run.startAt}`)
+  sendOk(res, ctx.run)
+}
+
+/**
+ * 「改时间」：`ready` 时开考/结束都能改，`running` 时**只能改结束**。
+ *
+ * 为什么 running 不许改开考：客户端靠 `startAt` 判"开考了没"。已经开考的人虽然
+ * 已经翻进答题页，但把 `startAt` 推到未来会让状态机与客户端判断打架
+ * （状态还是 `running`，而待考/翻页判据说"还没开始"）。要提前开考用「强制开始考试」，
+ * 要延长时间就改 `endAt`——心跳会把新的 `endAt` 带下去，学生的剩余时间跟着变。
+ */
+async function reschedule(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (ctx.run.status === 'idle') return wrongStatus(ctx, res, '改时间（先发布）')
+  if (ctx.run.status === 'ended') return wrongStatus(ctx, res, '改时间')
+
+  let body: { startAt?: unknown; endAt?: unknown }
+  try {
+    body = await readJsonBody<{ startAt?: unknown; endAt?: unknown }>(req, JSON_LIMIT)
+  } catch (err) {
+    return sendErr(res, 400, { code: 'bad-request', message: (err as Error).message })
+  }
+
+  const currentStart = Date.parse(ctx.run.startAt)
+  const nextStart = body.startAt === undefined ? currentStart : Date.parse(String(body.startAt))
+  const nextEnd = body.endAt === undefined ? Date.parse(ctx.run.endAt) : Date.parse(String(body.endAt))
+  if (Number.isNaN(nextStart) || Number.isNaN(nextEnd)) {
+    return sendErr(res, 400, { code: 'bad-request', message: '时间格式不对' })
+  }
+  if (ctx.run.status === 'running' && nextStart !== currentStart) {
+    return sendErr(res, 409, {
+      code: 'wrong-status',
+      message: '已经开考，开考时刻不能改；只能改结束时刻',
+    })
+  }
+  if (nextEnd <= nextStart) {
+    return sendErr(res, 400, { code: 'bad-request', message: '结束时刻必须晚于开考时刻' })
+  }
+
+  const before = `${ctx.run.startAt} → ${ctx.run.endAt}`
+  ctx.run = {
+    ...ctx.run,
+    startAt: new Date(nextStart).toISOString(),
+    endAt: new Date(nextEnd).toISOString(),
+  }
+  await saveRun(ctx.config, ctx.run)
+  await appendAudit(ctx.config, '改时间', `${before} 改为 ${ctx.run.startAt} → ${ctx.run.endAt}`)
   sendOk(res, ctx.run)
 }
 

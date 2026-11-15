@@ -11,7 +11,7 @@
  *  3. **崩溃时服务不许跟着死**：子进程脱离，这里不做自动重启，只在日志里留一行。
  */
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   applyWindowState,
@@ -26,7 +26,7 @@ import {
 } from '@hust-exam/desktop-kit'
 import { importRosterFile, type RosterImport } from '@hust-exam/roster-import'
 import type { AdminState, AdminStudentRow } from '@hust-exam/shared'
-import { ExamServer } from './backend'
+import { ExamServer, type ServerLaunch } from './backend'
 import {
   assertPristine,
   createSessionDir,
@@ -352,13 +352,21 @@ function registerIpc(): void {
     const picked = await dialog.showOpenDialog({
       title: '打开已有场次：选那一场的数据目录',
       properties: ['openDirectory', 'createDirectory'],
-      defaultPath: state.sourceDir ?? (lastDirs.dir === '' ? undefined : lastDirs.dir),
+      // **从"场次们所在的父目录"打开**：上次要是打开过某一场，默认路径不能是那一场**里面**
+      // （那样列表里只有 submissions / tmp，得先退一级才看得到别的场次）
+      defaultPath: (() => {
+        if (state.sourceDir !== null) return dirname(state.sourceDir)
+        if (lastDirs.dir !== '') return lastDirs.dir
+        const base = dataRootBase()
+        return existsSync(base) ? base : undefined
+      })(),
     })
     const dir = picked.filePaths[0]
     if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
 
     state.sourceDir = dir
-    lastDirs.dir = dir
+    // 记住**父目录**：下次还在这一层挑（记场次目录本身就会进到里面去）
+    lastDirs.dir = dirname(dir)
     state.paper = null
     state.roster = null
     const run = await readRun(dir)
@@ -431,6 +439,7 @@ async function adminCall(
   const isGet = !path.endsWith('/prepare') &&
     !path.endsWith('/unpublish') &&
     !path.endsWith('/start') &&
+    !path.endsWith('/reschedule') &&
     !path.endsWith('/force-submit') &&
     !path.endsWith('/notice') &&
     !path.endsWith('/kick') &&
@@ -486,7 +495,7 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
     shellLog(`[shell] 新场次目录 ${dataRoot}`)
   }
 
-  await assertPristine(dataRoot)
+  await assertPristine(dataRoot, state.paper.examId)
   if (Number.isNaN(Date.parse(startAt)) || Number.isNaN(Date.parse(endAt))) {
     throw new Error('开考时刻或结束时刻填得不对')
   }
@@ -509,9 +518,8 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   shellLog(`[shell] 场次文件已写：${dataRoot}`)
 
   // ③ 起服务：已经有同一个场次的服务就接上，别人的（另一个数据根/口令不对）就报错不接管
-  const repo = await repoRoot()
   const token = await ensureAdminToken(dataRoot)
-  const ensured = await server.ensure({ repo, dataRoot, token })
+  const ensured = await server.ensure({ dataRoot, token, launch: await serverLaunch() })
   if (!ensured.ok) throw new Error(ensured.reason)
   if (ensured.adopted) shellLog('[shell] 接上了已经在跑的服务（没有重启它）')
 
@@ -535,17 +543,71 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
  * 优先级：`config.json` 的 `dataRootBase` → 壳自己的 `data\`。
  * 老师不需要知道它——「关于」弹窗里能看到实际路径。
  */
+let cachedDataRootBase: string | null = null
+
 function dataRootBase(): string {
+  if (cachedDataRootBase !== null) return cachedDataRootBase
+  const fallback = join(HOME, 'data')
+  let configured = ''
   try {
     const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'config.json'), 'utf8')) as { dataRootBase?: unknown }
-    if (typeof raw.dataRootBase === 'string' && raw.dataRootBase !== '') return raw.dataRootBase
+    if (typeof raw.dataRootBase === 'string') configured = raw.dataRootBase.trim()
   } catch {
-    // 落到下面
+    // 没打包或者没写这个字段
   }
-  return join(HOME, 'data')
+  // **配置里写的那个盘可能在这台机器上不存在**（打包机有 D 盘，别人的机器未必）。
+  // 建不出来就退到用户目录，而不是让老师看到一个 ENOENT。
+  if (configured !== '') {
+    try {
+      mkdirSync(configured, { recursive: true })
+      cachedDataRootBase = configured
+      return configured
+    } catch (err) {
+      shellLog(`[shell] 配置的数据根 ${configured} 用不了（${(err as Error).message}），改用 ${fallback}`)
+    }
+  }
+  mkdirSync(fallback, { recursive: true })
+  cachedDataRootBase = fallback
+  return fallback
+}
+/**
+/**
+ * 怎么拉起考试服务。
+ *
+ * - **绿色目录**：用包里自带的那份 `<app>\server\server.mjs`（打包时 esbuild 打成一个文件），
+ *   用 Electron 自带的 Node 跑（`ELECTRON_RUN_AS_NODE=1`）——别人的机器上既没有这个仓库，
+ *   也不一定装了 Node。这就是客户端壳拉起引擎的同一套办法。
+ * - **开发期**：包里没那份 → 用仓库里的 `server/src/index.ts` + PATH 上的 node。
+ */
+async function serverLaunch(): Promise<ServerLaunch> {
+  const bundled = join(app.getAppPath(), 'server', 'server.mjs')
+  if (existsSync(bundled)) {
+    shellLog(`[server] 用包里自带的服务端 ${bundled}`)
+    return {
+      command: process.execPath,
+      args: [bundled],
+      cwd: dirname(bundled),
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    }
+  }
+  const repo = await repoRoot()
+  const entry = join(repo, 'server', 'src', 'index.ts')
+  if (!existsSync(entry)) {
+    throw new Error(
+      `这个管理端包里没有考试服务，开发仓库里也没找到：\n  ${entry}\n` +
+        '打包时先跑 scripts\\pack_admin.ps1（它会把服务端打进 app\\server）。',
+    )
+  }
+  shellLog(`[server] 用仓库里的服务端 ${entry}`)
+  return { command: 'node', args: [entry], cwd: repo, env: {} }
 }
 
-/** 仓库根：从 `config.json` 读（打包脚本写）*/
+/**
+ * 仓库根：从 `config.json` 读（打包脚本写的），开发期回落到上一级。
+ *
+ * **绿色目录里这是死路**：别人的机器上没有这个仓库。所以打包时会把服务端也带进包里，
+ * `serverEntry()` 优先用包内那份（见下），这里只作开发期回落。
+ */
 async function repoRoot(): Promise<string> {
   try {
     const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'config.json'), 'utf8')) as { repo?: unknown }

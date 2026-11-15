@@ -256,16 +256,21 @@ export async function probeLedger(dataRoot: string): Promise<LedgerProbe> {
 }
 
 /**
- * 「准备开始考试」前唯一不可逆的那条自检：**账本非空就不许在这里开新场次**。
+ * 「准备开始考试」前的那条自检。
  *
- * 判据是账本（`submissions\` 里的回执、`batches\` 里的包），**不是"有 run.json 就挡"**——
- * 撤销发布之后 run.json 还在，但那不说明考过试（`管理端.md` §3.2）。
+ * **同一个场次重新发布不算"占着目录"**：撤销发布之后目录里还留着上一批回执
+ * （DEV0001 确实交过卷），这时再发布一次是**同一场考试**的继续，不该被拦。
+ * 判据于是变成：目录里 `run.json` 的 `examId` 与本次相同 → 放行；
+ * 不同（或没有 run.json 但有账本）→ 才拦——那才是"拿旧场次的目录开新场次"。
  */
-export async function assertPristine(dataRoot: string): Promise<void> {
+export async function assertPristine(dataRoot: string, examId: string): Promise<void> {
+  const run = await readRun(dataRoot)
+  if (run !== null && run.examId === examId) return
   const ledger = await probeLedger(dataRoot)
   if (ledger.empty) return
   throw new Error(
-    `这个数据目录里已有上一场的账本（${ledger.receipts} 个回执、${ledger.batches} 个批次包）。` +
+    `这个数据目录里已有另一场（${run === null ? '没有 run.json' : run.examId}）的账本：` +
+      `${ledger.receipts} 个回执、${ledger.batches} 个批次包。` +
       '换一个空目录，或先「清空并重建」。',
   )
 }

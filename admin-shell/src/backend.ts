@@ -41,6 +41,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms))
 }
 
+/** 怎么拉起考试服务：绿色目录用包内自带的，开发期用仓库里的（见 `main.ts` 的 `serverLaunch()`）*/
+export interface ServerLaunch {
+  command: string
+  args: string[]
+  cwd: string
+  env: Record<string, string>
+}
+
 export class ExamServer {
   readonly base = 'http://127.0.0.1:8080'
   readonly adminBase = 'http://127.0.0.1:8081'
@@ -114,9 +122,9 @@ export class ExamServer {
    * 硬接上去会变成"页面打开了但一个数据都读不到"，比报错难查得多。
    */
   async ensure(input: {
-    repo: string
     dataRoot: string
     token: string
+    launch: ServerLaunch
     /** 探活上限，考前有时间可以慢慢等 */
     waitMs?: number
   }): Promise<EnsureOutcome> {
@@ -147,15 +155,15 @@ export class ExamServer {
       return { ok: true, adopted: true }
     }
 
-    const entry = `${input.repo}\\server\\src\\index.ts`
-    this.log(`[server] 拉起考试服务：node ${entry}`)
+    this.log(`[server] 拉起考试服务：${input.launch.command} ${input.launch.args.join(' ')}`)
 
-    const child = spawn('node', [entry], {
-      cwd: input.repo,
+    const child = spawn(input.launch.command, input.launch.args, {
+      cwd: input.launch.cwd,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        ...input.launch.env,
         HUST_EXAM_SERVER_CONFIG: `${input.dataRoot}\\server.json`,
         HUST_EXAM_ADMIN_TOKEN: input.token,
       },
