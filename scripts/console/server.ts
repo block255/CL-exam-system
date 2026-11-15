@@ -13,8 +13,8 @@
  * 页面：`page/index.html`；清单：`processes.json`；命令行入口：`cli.ts`（dev.ps1 也走它）。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -26,6 +26,27 @@ const PAGE = join(HERE, 'page', 'index.html')
 const LOG_TAIL = 500
 const HEALTH_TIMEOUT_MS = 1200
 const HEALTH_INTERVAL_MS = 1000
+
+/**
+ * 自己的日志写文件，不依赖外面怎么起我。
+ *
+ * 为什么：这个后端常被 `start.cmd` 以**隐藏窗口**拉起，而隐藏窗口里的进程如果只是
+ * `console.log`，输出会跑进启动它的那个控制台（在 DSH 里就是 launcher 窗口），
+ * 把别人的日志搅乱；在那儿按 Ctrl+C 还会把整组一起终止。
+ *
+ * `HUST_CONSOLE_QUIET=1` 时**只写文件、不打屏**（给 start.cmd 用）；
+ * 命令行前台跑（`dev.cmd console`）时照常打屏，方便看。
+ */
+const LOG_DIR = join(REPO, '_cache', 'console')
+mkdirSync(LOG_DIR, { recursive: true })
+const logFile = createWriteStream(join(LOG_DIR, 'server.log'), { flags: 'a' })
+const quiet = process.env.HUST_CONSOLE_QUIET === '1'
+
+function log(message: string): void {
+  const line = `[${new Date().toISOString()}] ${message}`
+  logFile.write(line + '\n')
+  if (!quiet) console.log(message)
+}
 
 // ── 清单 ────────────────────────────────────────────────
 
@@ -448,10 +469,42 @@ wss.on('connection', (socket) => {
 })
 
 http.listen(manifest.consolePort, '127.0.0.1', () => {
-  console.log(`[console] http://127.0.0.1:${manifest.consolePort}`)
-  console.log(`[console] 仓库 ${REPO}`)
-  console.log(`[console] 绿色目录 ${RUN_ROOT}`)
+  log(`[console] http://127.0.0.1:${manifest.consolePort}`)
+  log(`[console] 仓库 ${REPO}`)
+  log(`[console] 绿色目录 ${RUN_ROOT}`)
+  log(`[console] 本进程日志 ${join(LOG_DIR, 'server.log')}`)
+  if (process.argv.includes('--open')) openWindow()
 })
+
+/**
+ * 桌面形态：开一个无边框应用窗口指向自己。
+ *
+ * 按**绝对路径**找 Edge（`--app=` 才能得到无边框窗口）；找不到就退回默认浏览器开个标签页。
+ * 窗口打不开不影响后端——URL 照样能用，所以这里失败只记日志。
+ *
+ * 坑：不要用 `cmd /c start` 去开，也不要给 spawn 传 `windowsHide`——
+ * STARTF_USESHOWWINDOW=SW_HIDE 会顺着传下去，Edge 窗口会被一起隐藏（实测）。
+ */
+function openWindow(): void {
+  const url = `http://127.0.0.1:${manifest.consolePort}`
+  const edgeCandidates = [
+    join(process.env['ProgramFiles(x86)'] ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    join(process.env.ProgramFiles ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  ]
+  const edge = edgeCandidates.find((path) => path !== '' && existsSync(path))
+
+  if (edge !== undefined) {
+    log(`[console] 用 Edge 应用窗口打开 ${url}`)
+    spawn(edge, [`--app=${url}`], { detached: true, stdio: 'ignore' }).unref()
+    return
+  }
+
+  log(`[console] 没找到 Edge，用默认浏览器打开 ${url}`)
+  spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `start "" "${url}"`], {
+    detached: true,
+    stdio: 'ignore',
+  }).unref()
+}
 
 /** 控制台退出时把拉起的进程一起收掉，别留孤儿 */
 function shutdown(): void {

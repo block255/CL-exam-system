@@ -1,12 +1,17 @@
 @echo off
-rem 开发控制台 —— 桌面形态（无边框应用窗口）。浏览器形态就是直接打开同一个地址。
-rem 后端没在跑就先拉起来（隐藏窗口，不占这个 cmd），已经在跑就直接开。
+rem 开发控制台（桌面形态）。双击本文件即可：
+rem   1. 在当前窗口跑控制台后端（日志直接打在这个窗口里，Ctrl+C 就停）
+rem   2. 后端起来后自己开一个无边框应用窗口
+rem
+rem 就一个进程、一个窗口，没有隐藏窗口、没有后台常驻——关掉这个窗口就全停了。
+rem 浏览器形态等价于直接打开 http://127.0.0.1:5740（此时可以不加 --open）。
 rem 注意：本文件不能带 UTF-8 BOM（cmd 会把 BOM 当命令）。
 
 cd /d "%~dp0..\.."
+title HUST 考试系统 · 开发控制台
+node scripts\console\server.ts --open
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest 'http://127.0.0.1:5740/api/state' -TimeoutSec 1 -UseBasicParsing | Out-Null; exit 0 } catch { Start-Process -FilePath 'node.exe' -ArgumentList 'scripts\console\server.ts' -WorkingDirectory (Get-Location) -WindowStyle Hidden; exit 1 }"
-if errorlevel 1 timeout /t 2 >nul
-
-rem Edge 的 --app 会开一个没有地址栏和标签页的窗口，看起来就是个独立应用
-start "" msedge --app=http://127.0.0.1:5740
+rem 出错时别一闪而过
+echo.
+echo 控制台已退出（code %ERRORLEVEL%）
+pause
