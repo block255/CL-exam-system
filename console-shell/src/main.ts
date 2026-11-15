@@ -115,6 +115,9 @@ if (!gotLock) {
   })
   void app.whenReady().then(() => {
     bootLog('② app ready')
+    // 打开 Chromium 的无障碍树：排查时能用 UIA 读到界面文字、静默点按钮（否则只能截图盲点）。
+    // 客户端的壳也是这么做的（desktop/src/main.ts）。
+    app.setAccessibilitySupportEnabled(true)
     installMenu()
     void bootstrap()
   })

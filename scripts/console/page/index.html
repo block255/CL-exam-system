@@ -35,7 +35,7 @@
       }
       header h1 { font-size: 16px; margin: 0; font-weight: 600; }
       header .path { color: var(--dim); font-size: 12px; font-family: Consolas, monospace; }
-      header .spacer { flex: 1; }
+      .spacer { flex: 1; }
       button {
         background: #333333;
         color: var(--fg);
@@ -49,39 +49,97 @@
       button:disabled { opacity: 0.4; cursor: default; }
       button.primary { border-color: var(--blue); color: var(--blue); }
       button.danger { border-color: var(--red); color: var(--red); }
-      main { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; padding: 18px; }
-      .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 14px 16px; }
-      .card.off { opacity: 0.55; }
-      .card-head { display: flex; align-items: center; gap: 8px; }
+
+      /* ── 分组 ───────────────────────────────────── */
+      #groups {
+        display: grid;
+        grid-template-columns: 1.7fr 1fr 1fr 1fr;
+        gap: 14px;
+        padding: 18px;
+        align-items: start;
+      }
+      @media (max-width: 1500px) { #groups { grid-template-columns: 1.7fr 1fr; } }
+      .group { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; }
+      .group.off { opacity: 0.55; }
+      .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+      .group-title { font-weight: 600; }
+      .group-hint { color: var(--dim); font-size: 12px; margin-bottom: 10px; }
+      .unit { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+      .unit:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+      .unit-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .unit-name { font-weight: 600; font-size: 13px; }
+      .unit-hint { color: var(--dim); font-size: 12px; margin: 2px 0 6px; }
+      .placeholder { color: var(--dim); font-size: 12px; }
+
       .dot { width: 9px; height: 9px; border-radius: 50%; background: #6b6b6b; flex: none; }
       .dot.starting { background: var(--yellow); }
       .dot.running { background: var(--green); }
       .dot.bad { background: var(--red); }
-      .name { font-weight: 600; }
       .state-text { color: var(--dim); font-size: 12px; }
-      .hint { color: var(--dim); font-size: 12px; margin: 6px 0 10px; }
-      .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); font-family: Consolas, monospace; margin-bottom: 10px; }
-      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--dim); font-family: Consolas, monospace; margin-bottom: 6px; }
+      .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .row button { padding: 4px 9px; font-size: 12px; }
+
       .logs {
-        margin-top: 10px;
+        margin-top: 8px;
         background: #161616;
         border: 1px solid var(--border);
         border-radius: 3px;
-        max-height: 220px;
+        max-height: 200px;
         overflow: auto;
-        padding: 8px 10px;
+        padding: 6px 8px;
         font: 12px/1.45 Consolas, monospace;
         white-space: pre-wrap;
         word-break: break-all;
         display: none;
       }
       .logs.open { display: block; }
-      .logs .err { color: var(--red); }
-      #actionBox { margin: 0 18px 18px; }
-      #actionBox .logs { display: block; max-height: 260px; }
+
+      /* ── 测试数据 ───────────────────────────────── */
+      #fixtures, #outputBox { margin: 0 18px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; }
+      #fixtures .head, #outputBox .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+      .fx-line { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+      .fx-line b { color: var(--fg); font-weight: 600; }
+      .mono { font-family: Consolas, monospace; }
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+      .chip {
+        font: 12px/1 Consolas, monospace;
+        padding: 6px 9px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: #2d2d2d;
+        cursor: pointer;
+      }
+      .chip:hover { border-color: var(--blue); }
+      .chip.flash { border-color: var(--green); color: var(--green); }
       .badge { font-size: 12px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); color: var(--dim); }
       .badge.ok { color: var(--green); border-color: var(--green); }
       .badge.bad { color: var(--red); border-color: var(--red); }
+      #fixtures .logs { display: block; max-height: 120px; }
+      #outputBox .logs { display: block; max-height: 220px; }
+
+      /* ── 确认框（自己画，不用 window.confirm）──────────
+         为什么不用 confirm()：在 Electron 壳里，窗口不在前台时 JS 对话框会被吞掉，
+         看起来就是"点了没反应"。自己画一个，壳与浏览器里行为一致。 */
+      .modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        display: grid;
+        place-items: center;
+        z-index: 20;
+      }
+      .modal-box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 16px 18px;
+        width: min(560px, 90vw);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+      }
+      .modal-title { font-weight: 600; margin-bottom: 8px; }
+      .modal-body { white-space: pre-wrap; color: var(--dim); font-size: 13px; line-height: 1.6; margin-bottom: 14px; }
+      .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
     </style>
   </head>
   <body>
@@ -90,24 +148,43 @@
       <span class="path" id="runRoot"></span>
       <span class="spacer"></span>
       <button class="primary" id="btnStack">起最小可测栈</button>
-      <button id="btnPack">重新打包客户端</button>
       <button class="danger" id="btnStopAll">全部停止</button>
     </header>
 
-    <main id="cards"></main>
-    <section id="actionBox">
-      <div class="row" style="margin-bottom: 8px">
-        <strong>动作输出</strong>
-        <span class="badge" id="actionBadge">空闲</span>
-        <button id="btnClearAction">清空</button>
+    <main id="groups"></main>
+
+    <section id="fixtures">
+      <div class="head">
+        <strong>测试数据</strong>
+        <span class="badge" id="fxExam">—</span>
+        <span class="spacer"></span>
+        <button id="btnFxRefresh">刷新</button>
       </div>
-      <div class="logs" id="actionLogs"></div>
+      <div id="fxBody" class="placeholder">读取中…</div>
+    </section>
+
+    <section id="outputBox">
+      <div class="head">
+        <strong>输出</strong>
+        <span class="badge" id="actionBadge">空闲</span>
+        <span class="spacer"></span>
+        <button id="btnClearOutput">清空</button>
+      </div>
+      <div class="logs" id="outputLogs"></div>
     </section>
 
     <script>
-      const cardsEl = document.getElementById('cards')
-      const state = { procs: [], actions: [], open: new Set() }
+      const groupsEl = document.getElementById('groups')
+      const fxBody = document.getElementById('fxBody')
+      const fxExam = document.getElementById('fxExam')
+      const outEl = document.getElementById('outputLogs')
+      const badgeEl = document.getElementById('actionBadge')
+      const state = { procs: [], groups: [], actions: [], runRoot: '', fixtures: null, open: new Set() }
       const logBuffers = new Map() // id -> string
+      /** 「已运行 xx 秒」的文本节点：每 5 秒只改这几个字，不重建 DOM */
+      const uptimeNodes = new Map() // id -> { node, startedAt }
+      /** 测试数据里的"还有 xx 分"文本节点：同上，只改字不重建 */
+      const countdown = { node: null, startAt: '' }
 
       function el(tag, attrs, ...children) {
         const node = document.createElement(tag)
@@ -128,12 +205,52 @@
         return node
       }
 
+      function say(line) {
+        const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+        outEl.textContent = (outEl.textContent + '\n[' + stamp + '] ' + line).split('\n').slice(-400).join('\n')
+        outEl.scrollTop = outEl.scrollHeight
+      }
+
+      async function post(url, options) {
+        const res = await fetch(url, Object.assign({ method: 'POST' }, options || {}))
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok && body.error) say('失败：' + body.error)
+        return body
+      }
+
+      /** 页内确认框：返回 Promise<boolean>。不用 window.confirm（壳里窗口不在前台时会被吞） */
+      function ask(title, detail, okLabel) {
+        return new Promise((resolve) => {
+          const overlay = el('div', { class: 'modal' })
+          const finish = (value) => {
+            document.removeEventListener('keydown', onKey, true)
+            overlay.remove()
+            resolve(value)
+          }
+          const onKey = (event) => {
+            if (event.key === 'Escape') finish(false)
+            if (event.key === 'Enter') finish(true)
+          }
+          overlay.append(
+            el('div', { class: 'modal-box' },
+              el('div', { class: 'modal-title' }, title),
+              el('div', { class: 'modal-body' }, detail),
+              el('div', { class: 'modal-actions' },
+                el('button', { onClick: () => finish(false) }, '取消'),
+                el('button', { class: 'danger', onClick: () => finish(true) }, okLabel || '确定'),
+              ),
+            ),
+          )
+          document.addEventListener('keydown', onKey, true)
+          document.body.append(overlay)
+        })
+      }
+
       function fmtUptime(startedAt) {
         if (!startedAt) return '—'
         const s = Math.floor((Date.now() - startedAt) / 1000)
         if (s < 60) return s + ' 秒'
-        const m = Math.floor(s / 60)
-        return m + ' 分 ' + (s % 60) + ' 秒'
+        return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒'
       }
 
       function stateLabel(proc) {
@@ -153,131 +270,284 @@
         return proc.healthy ? 'dot running' : 'dot starting'
       }
 
-      async function post(url) {
-        const res = await fetch(url, { method: 'POST' })
-        const body = await res.json().catch(() => ({}))
-        if (!res.ok) alert(body.error || '操作失败')
-        return body
-      }
-
-      function renderCard(proc) {
-        const card = el('div', { class: 'card' + (proc.implemented ? '' : ' off') })
-        card.append(
-          el('div', { class: 'card-head' },
-            el('span', { class: dotClass(proc) }),
-            el('span', { class: 'name' }, proc.name),
-            el('span', { class: 'state-text' }, stateLabel(proc)),
-          ),
-          el('div', { class: 'hint' }, proc.hint || ''),
-          el('div', { class: 'meta' },
-            proc.port ? el('span', {}, '端口 ' + proc.port) : null,
-            proc.pid ? el('span', {}, 'pid ' + proc.pid) : null,
-            proc.state !== 'stopped' ? el('span', {}, '已运行 ' + fmtUptime(proc.startedAt)) : null,
-          ),
-        )
-
-        const row = el('div', { class: 'row' })
+      function renderUnit(proc) {
+        const unit = el('div', { class: 'unit' })
         const running = proc.state !== 'stopped'
-        if (proc.implemented) {
-          row.append(
-            el('button', { onClick: () => post('/api/processes/' + proc.id + '/start'), disabled: running || undefined }, '启动'),
-            el('button', { onClick: () => post('/api/processes/' + proc.id + '/stop'), disabled: !running || undefined }, '停止'),
-            el('button', { onClick: () => post('/api/processes/' + proc.id + '/restart'), disabled: !running || undefined }, '重启'),
-          )
-          if (proc.prepare) {
-            row.append(el('button', { onClick: () => post('/api/actions/' + proc.prepare) }, '先打包再启动'))
-          }
-          row.append(
-            el('button', {
-              onClick: (event) => {
-                const panel = event.target.nextElementSibling
-                const open = panel.classList.toggle('open')
-                if (open) {
-                  state.open.add(proc.id)
-                  void refreshLogs(proc.id)
-                } else {
-                  state.open.delete(proc.id)
-                }
-              },
-            }, '日志'),
-          )
-          const logs = el('div', { class: 'logs' + (state.open.has(proc.id) ? ' open' : '') }, logBuffers.get(proc.id) || '（还没有输出）')
-          row.append(logs)
+        const uptime = el('span', { class: 'state-text' }, running ? '已运行 ' + fmtUptime(proc.startedAt) : '')
+        if (running && proc.startedAt) uptimeNodes.set(proc.id, { node: uptime, startedAt: proc.startedAt })
+        const head = el('div', { class: 'unit-head' },
+          el('span', { class: dotClass(proc) }),
+          el('span', { class: 'unit-name' }, proc.name),
+          el('span', { class: 'state-text' }, stateLabel(proc)),
+          proc.port ? el('span', { class: 'state-text' }, ':' + proc.port) : null,
+          proc.pid ? el('span', { class: 'state-text' }, 'pid ' + proc.pid) : null,
+          uptime,
+        )
+        unit.append(head)
+        if (proc.hint) unit.append(el('div', { class: 'unit-hint' }, proc.hint))
+
+        if (!proc.implemented) return unit
+
+        const row = el('div', { class: 'row' },
+          el('button', { onClick: () => post('/api/processes/' + proc.id + '/start'), disabled: running }, '启动'),
+          el('button', { onClick: () => post('/api/processes/' + proc.id + '/stop'), disabled: !running }, '停止'),
+          el('button', { onClick: () => post('/api/processes/' + proc.id + '/restart'), disabled: !running }, '重启'),
+        )
+        if (proc.openUrl) {
+          row.append(el('button', { onClick: () => post('/api/open-web') }, '打开'))
         }
-        card.append(row)
-        return card
+        row.append(el('button', {
+          onClick: (event) => {
+            const panel = event.target.nextElementSibling
+            const open = panel.classList.toggle('open')
+            if (open) {
+              state.open.add(proc.id)
+              void refreshLogs(proc.id)
+            } else {
+              state.open.delete(proc.id)
+            }
+          },
+        }, '日志'))
+        row.append(el('div', { class: 'logs' + (state.open.has(proc.id) ? ' open' : '') }, logBuffers.get(proc.id) || ''))
+        unit.append(row)
+        return unit
       }
 
+      function render() {
+        uptimeNodes.clear()
+        const groupDefs = state.groups.length > 0 ? state.groups : [{ id: '', title: '进程' }]
+        groupsEl.replaceChildren(
+          ...groupDefs.map((group) => {
+            const items = state.procs.filter((proc) => (proc.group || '') === group.id)
+            if (items.length === 0) return null
+            const box = el('div', { class: 'group' })
+            const head = el('div', { class: 'group-head' },
+              el('span', { class: 'group-title' }, group.title),
+              el('span', { class: 'spacer' }),
+            )
+            if (group.action) {
+              head.append(el('button', { onClick: () => void runAction(group.action) }, group.actionLabel || '运行'))
+            }
+            box.append(head)
+            if (group.hint) box.append(el('div', { class: 'group-hint' }, group.hint))
+            const body = el('div', { class: 'group-body' })
+            for (const item of items) body.append(renderUnit(item))
+            box.append(body)
+            return box
+          }).filter(Boolean),
+        )
+        document.getElementById('runRoot').textContent = '绿色目录 ' + (state.runRoot || '')
+      }
+
+      // ── 日志 ─────────────────────────────────────
       async function refreshLogs(id) {
         const res = await fetch('/api/processes/' + id + '/logs?tail=300')
         const body = await res.json()
-        logBuffers.set(id, (body.lines || []).join('\n'))
+        logBuffers.set(id, (body.lines || []).join('\n') || '（还没有输出）')
         paintLogs()
       }
 
       function paintLogs() {
         for (const proc of state.procs) {
           if (!state.open.has(proc.id)) continue
-          const card = [...cardsEl.querySelectorAll('.card')].find((c) => c.querySelector('.name')?.textContent === proc.name)
-          const panel = card?.querySelector('.logs')
+          const units = [...groupsEl.querySelectorAll('.unit')]
+          const unit = units.find((u) => u.querySelector('.unit-name')?.textContent === proc.name)
+          const panel = unit?.querySelector('.logs')
           if (panel) panel.textContent = logBuffers.get(proc.id) || '（还没有输出）'
         }
       }
 
-      function render() {
-        cardsEl.replaceChildren(...state.procs.map(renderCard))
-        document.getElementById('runRoot').textContent = '绿色目录 ' + (state.runRoot || '')
+      // ── 测试数据 ─────────────────────────────────
+      const fmtTime = (iso) => {
+        const ms = Date.parse(iso)
+        return Number.isFinite(ms) ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : iso || '—'
+      }
+      const fmtLeft = (iso) => {
+        const ms = Date.parse(iso)
+        if (!Number.isFinite(ms)) return '—'
+        let s = Math.round((ms - Date.now()) / 1000)
+        const past = s < 0
+        s = Math.abs(s)
+        const text = Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒'
+        return past ? text + '前' : '还有 ' + text
       }
 
-      const actionLogs = document.getElementById('actionLogs')
-      const actionBadge = document.getElementById('actionBadge')
+      async function loadFixtures() {
+        const res = await fetch('/api/fixtures')
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok || !body.ok) {
+          fxBody.textContent = '读取失败：' + (body.error || res.status)
+          return
+        }
+        state.fixtures = body.data
+        paintFixtures()
+      }
+
+      function paintFixtures() {
+        const fx = state.fixtures
+        if (!fx) return
+        fxExam.textContent = fx.examId
+        fxBody.classList.remove('placeholder')
+        fxBody.replaceChildren()
+
+        fxBody.append(el('div', { class: 'fx-line' },
+          el('span', {}, '卷：', el('b', {}, fx.paper ? fx.paper.title : '（缺试卷文件）')),
+          el('span', {}, '开考：', el('b', {}, fx.paper ? fmtTime(fx.paper.startAt) : '—')),
+        ))
+        // 倒计时单独一个节点：每 10 秒只改它的字，不重建整个区块
+        // （重建会把按钮换掉，"正在点"的那一下会丢 —— 实测踩过）
+        const leftNode = el('span', {}, fx.paper ? fmtLeft(fx.paper.startAt) : '')
+        countdown.node = leftNode
+        countdown.startAt = fx.paper ? fx.paper.startAt : ''
+        fxBody.lastChild.append(leftNode)
+        fxBody.lastChild.append(el('span', {}, '结束：', el('b', {}, fx.paper ? fmtTime(fx.paper.endAt) : '—')))
+        fxBody.append(el('div', { class: 'fx-line' },
+          el('span', { class: 'mono' }, fx.dataRoot),
+          el('span', {}, '交卷：', el('b', {}, String(fx.submissions.students) + ' 人 / ' + fx.submissions.files + ' 个文件')),
+          el('span', {}, '提交包：', el('b', {}, String(fx.batches.length) + ' 个')),
+        ))
+
+        const chips = el('div', { class: 'chips' })
+        for (const student of fx.students) {
+          const chip = el('button', { class: 'chip', title: '点击复制「学号 密码」' }, student.studentId + ' ' + student.name + ' ' + student.password)
+          chip.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(student.studentId + ' ' + student.password)
+              chip.classList.add('flash')
+              setTimeout(() => chip.classList.remove('flash'), 700)
+            } catch {
+              say('复制失败（浏览器不给剪贴板权限）')
+            }
+          })
+          chips.append(chip)
+        }
+        if (fx.students.length === 0) chips.append(el('span', { class: 'placeholder' }, '名单为空'))
+        fxBody.append(chips)
+
+        const row = el('div', { class: 'row' },
+          el('button', {
+            onClick: async () => {
+              say('正在把开考时间改到 30 秒后…')
+              const r = await post('/api/fixtures/start-soon')
+              if (r.ok) say('已重启考试服务，开考 ' + fmtTime(r.startAt) + '，结束 ' + fmtTime(r.endAt))
+              await loadFixtures()
+            },
+          }, '30 秒后开考'),
+          el('button', {
+            onClick: async () => {
+              const fxNow = state.fixtures
+              if (!fxNow) return
+              const ok = await ask(
+                '清空交卷记录？',
+                '将删除 ' + fxNow.submissions.students + ' 个学号的 ' + fxNow.submissions.files + ' 个文件，并清掉 tokens.json。\n之后会自动重启考试服务。',
+                '清空',
+              )
+              if (!ok) return
+              const r = await post('/api/fixtures/clear-submissions')
+              if (r.ok) say('已清空交卷记录（' + r.students + ' 个学号 / ' + r.files + ' 个文件），考试服务已重启')
+              await loadFixtures()
+            },
+          }, '清空交卷记录'),
+          el('button', {
+            onClick: async () => {
+              const fxNow = state.fixtures
+              if (!fxNow) return
+              if (fxNow.batches.length === 0) return say('没有提交包可删')
+              const ok = await ask(
+                '删除提交包？',
+                '将删除 ' + fxNow.batches.length + ' 个 zip（不影响原始提交 submissions\\）。',
+                '删除',
+              )
+              if (!ok) return
+              const r = await post('/api/fixtures/delete-batches')
+              if (r.ok) say('已删 ' + r.files + ' 个提交包')
+              await loadFixtures()
+            },
+          }, '删除提交包'),
+          el('button', { onClick: () => void runAction('batch') }, '打批次包'),
+          el('button', {
+            onClick: async () => {
+              say('重启考试服务…')
+              await post('/api/processes/server/restart')
+              say('考试服务已重启')
+              await loadFixtures()
+            },
+          }, '重启考试服务'),
+        )
+        fxBody.append(row)
+      }
+
+      // ── 动作 ─────────────────────────────────────
+      async function runAction(id) {
+        const action = state.actions.find((item) => item.id === id)
+        say('开始：' + (action ? action.name : id))
+        await post('/api/actions/' + id)
+      }
 
       function paintAction(actions) {
         state.actions = actions
-        const pack = actions.find((a) => a.id === 'pack-client')
-        if (!pack) return
-        actionBadge.textContent = pack.running ? '运行中…' : pack.exitCode == null ? '空闲' : '结束 code ' + pack.exitCode
-        actionBadge.className = 'badge' + (pack.running ? '' : pack.exitCode === 0 ? ' ok' : pack.exitCode == null ? '' : ' bad')
+        const running = actions.find((a) => a.running)
+        if (running) {
+          badgeEl.textContent = running.name + ' 运行中…'
+          badgeEl.className = 'badge'
+          return
+        }
+        const last = actions.filter((a) => a.exitCode != null).pop()
+        if (!last) {
+          badgeEl.textContent = '空闲'
+          badgeEl.className = 'badge'
+          return
+        }
+        badgeEl.textContent = last.name + '：' + (last.exitCode === 0 ? '完成' : 'code ' + last.exitCode)
+        badgeEl.className = 'badge ' + (last.exitCode === 0 ? 'ok' : 'bad')
       }
 
+      // ── WS ───────────────────────────────────────
       function connect() {
         const ws = new WebSocket('ws://' + location.host + '/ws')
         ws.onmessage = (event) => {
           const msg = JSON.parse(event.data)
           if (msg.type === 'state') {
             state.procs = msg.data.processes
+            state.groups = msg.data.groups || []
             state.runRoot = msg.data.runRoot
             render()
             paintAction(msg.data.actions)
           } else if (msg.type === 'log') {
             const prev = logBuffers.get(msg.id) || ''
-            const next = (prev + '\n' + msg.line).split('\n').slice(-300).join('\n')
-            logBuffers.set(msg.id, next)
+            logBuffers.set(msg.id, (prev ? prev + '\n' : '') + msg.line)
             paintLogs()
           } else if (msg.type === 'action-log') {
-            actionLogs.textContent = (actionLogs.textContent + '\n' + msg.line).split('\n').slice(-400).join('\n')
-            actionLogs.scrollTop = actionLogs.scrollHeight
+            say('[' + msg.id + '] ' + msg.line)
           }
         }
         ws.onclose = () => setTimeout(connect, 1000)
       }
 
       document.getElementById('btnStack').onclick = async () => {
-        await post('/api/stack/minimal')
+        say('起最小可测栈…')
+        const r = await post('/api/stack/minimal')
+        if (r.results) say('结果：' + Object.entries(r.results).map(([k, v]) => k + '=' + v).join('，'))
       }
       document.getElementById('btnStopAll').onclick = async () => {
         await post('/api/stack/stop-all')
+        say('已全部停止')
       }
-      document.getElementById('btnPack').onclick = async () => {
-        actionLogs.textContent = ''
-        await post('/api/actions/pack-client')
-      }
-      document.getElementById('btnClearAction').onclick = () => {
-        actionLogs.textContent = ''
-      }
+      document.getElementById('btnClearOutput').onclick = () => { outEl.textContent = '' }
+      document.getElementById('btnFxRefresh').onclick = () => void loadFixtures()
 
-      setInterval(() => render(), 5000) // 让"已运行 xx 秒"自己走
+      // 定时刷新只改文字，**不重建 DOM**：重建会把按钮换掉，正在点的那一下会丢（实测踩过）
+      setInterval(() => {
+        for (const entry of uptimeNodes.values()) {
+          entry.node.textContent = '已运行 ' + fmtUptime(entry.startedAt)
+        }
+      }, 1000)
+      setInterval(() => {
+        if (countdown.node !== null && countdown.startAt !== '') countdown.node.textContent = fmtLeft(countdown.startAt)
+      }, 5000)
+
       connect()
+      void loadFixtures()
     </script>
   </body>
 </html>

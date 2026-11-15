@@ -13,9 +13,18 @@
  * 页面：`page/index.html`；清单：`processes.json`；命令行入口：`cli.ts`（dev.ps1 也走它）。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
 
@@ -53,6 +62,8 @@ function log(message: string): void {
 interface ProcDef {
   id: string
   name: string
+  /** 属于哪个组（组定义在 Manifest.groups，页面按它分区） */
+  group?: string
   hint?: string
   implemented?: boolean
   kind?: 'script' | 'exe'
@@ -60,8 +71,19 @@ interface ProcDef {
   entry?: string
   port?: number
   health?: string
+  /** 有它才显示「打开」按钮（例如浏览器形态的 localhost:5730） */
+  openUrl?: string
   env?: Record<string, string>
   prepare?: string
+}
+
+interface GroupDef {
+  id: string
+  title: string
+  hint?: string
+  /** 组级动作（如「打包绿色目录」），按钮挂在组标题右边 */
+  action?: string
+  actionLabel?: string
 }
 
 interface ActionDef {
@@ -70,10 +92,12 @@ interface ActionDef {
   hint?: string
   command: string
   args: string[]
+  env?: Record<string, string>
 }
 
 interface Manifest {
   consolePort: number
+  groups: GroupDef[]
   processes: ProcDef[]
   stack: string[]
   actions: ActionDef[]
@@ -82,10 +106,11 @@ interface Manifest {
 /** 把 `${REPO}` / `${RUN}` 展开；对整份清单递归处理 */
 function expand<T>(value: T): T {
   if (typeof value === 'string') {
-    return value
-      .replaceAll('${REPO}', REPO)
-      .replaceAll('${RUN}', RUN_ROOT)
-      .replaceAll('/', process.platform === 'win32' ? '\\' : '/') as unknown as T
+    const out = value.replaceAll('${REPO}', REPO).replaceAll('${RUN}', RUN_ROOT)
+    // URL 里的 '/' 是协议分隔符，不能换成反斜杠 —— 换了以后 fetch 还能凑合，
+    // 但交给 `start` 打开就会失败（health / openUrl 都会踩）
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(out)) return out as unknown as T
+    return (process.platform === 'win32' ? out.replaceAll('/', '\\') : out) as unknown as T
   }
   if (Array.isArray(value)) return value.map((item) => expand(item)) as unknown as T
   if (value !== null && typeof value === 'object') {
@@ -165,15 +190,18 @@ function snapshot(): unknown {
     consolePort: manifest.consolePort,
     runRoot: RUN_ROOT,
     stack: manifest.stack,
+    groups: manifest.groups,
     processes: manifest.processes.map((def) => {
       const p = procs.get(def.id)!
       return {
         id: def.id,
         name: def.name,
+        group: def.group ?? '',
         hint: def.hint ?? '',
         implemented: def.implemented !== false,
         port: def.port ?? null,
         health: def.health ?? null,
+        openUrl: def.openUrl ?? null,
         prepare: def.prepare ?? null,
         state: p.state,
         pid: p.pid,
@@ -320,6 +348,159 @@ function sleep(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms))
 }
 
+// ── 测试数据（夹具）─────────────────────────────────────
+//
+// 面板只做「看场次 + 三件低风险操作」：改开考时间、清交卷记录、删提交包。
+// 边界见 `开发控制台.md` §5：**不动试卷内容、不动名单内容**——那些留在编辑器与 CLI。
+
+interface Fixtures {
+  configPath: string
+  dataRoot: string
+  examId: string
+  paperPath: string
+}
+
+/** 场次从「考试服务」那张卡的 env 反推，不硬编码路径 */
+function fixturePaths(): Fixtures {
+  const def = manifest.processes.find((item) => item.id === 'server')
+  const configPath = def?.env?.HUST_EXAM_SERVER_CONFIG
+  if (configPath === undefined) throw new Error('清单里「考试服务」没配 HUST_EXAM_SERVER_CONFIG')
+  if (!existsSync(configPath)) throw new Error(`找不到场次配置：${configPath}`)
+  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as { dataRoot?: unknown; examId?: unknown }
+  const examId = String(raw.examId ?? '')
+  if (examId === '') throw new Error(`场次配置缺少 examId：${configPath}`)
+  const dataRootRaw = String(raw.dataRoot ?? './data')
+  const dataRoot = isAbsolute(dataRootRaw) ? dataRootRaw : resolve(REPO, dataRootRaw)
+  return { configPath, dataRoot, examId, paperPath: join(dataRoot, `${examId}-paper.json`) }
+}
+
+/** 安全阀：只肯动 `_cache\` 下的场次目录 */
+function assertFixtureDir(dataRoot: string): void {
+  const cacheRoot = join(REPO, '_cache').toLowerCase()
+  if (resolve(dataRoot).toLowerCase().startsWith(cacheRoot)) return
+  throw new Error(`拒绝操作：${resolve(dataRoot)} 不在 _cache\\ 下`)
+}
+
+function isoLocal(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const offsetMin = -date.getTimezoneOffset()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${sign}${pad(Math.floor(Math.abs(offsetMin) / 60))}:${pad(Math.abs(offsetMin) % 60)}`
+  )
+}
+
+interface PaperFile {
+  title?: unknown
+  startAt?: unknown
+  endAt?: unknown
+  [key: string]: unknown
+}
+
+function readPaper(path: string): PaperFile {
+  return JSON.parse(readFileSync(path, 'utf8')) as PaperFile
+}
+
+function countFiles(dir: string): number {
+  if (!existsSync(dir)) return 0
+  let total = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    total += entry.isDirectory() ? countFiles(full) : 1
+  }
+  return total
+}
+
+function countDirs(dir: string): number {
+  if (!existsSync(dir)) return 0
+  return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).length
+}
+
+function fixturesView(): unknown {
+  const fx = fixturePaths()
+  const paper = existsSync(fx.paperPath) ? readPaper(fx.paperPath) : null
+  const rosterPath = join(fx.dataRoot, 'students.json')
+  const roster = existsSync(rosterPath)
+    ? (JSON.parse(readFileSync(rosterPath, 'utf8')) as { students?: unknown })
+    : { students: [] }
+  const subsDir = join(fx.dataRoot, 'submissions')
+  const batchesDir = join(fx.dataRoot, 'batches')
+  const batches = existsSync(batchesDir)
+    ? readdirSync(batchesDir, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => {
+          const full = join(batchesDir, entry.name)
+          return { name: entry.name, size: statSync(full).size, mtime: statSync(full).mtimeMs }
+        })
+        .sort((a, b) => b.mtime - a.mtime)
+    : []
+
+  return {
+    configPath: fx.configPath,
+    dataRoot: fx.dataRoot,
+    examId: fx.examId,
+    paper:
+      paper === null
+        ? null
+        : {
+            file: `${fx.examId}-paper.json`,
+            title: String(paper.title ?? ''),
+            startAt: String(paper.startAt ?? ''),
+            endAt: String(paper.endAt ?? ''),
+          },
+    students: Array.isArray(roster.students) ? roster.students : [],
+    submissions: { students: countDirs(subsDir), files: countFiles(subsDir) },
+    batches,
+  }
+}
+
+/** 停 → 起，等新的健康。改完文件必须重启：服务端是启动时把配置与试卷读进内存的 */
+async function restartProc(id: string): Promise<void> {
+  await stopProc(id)
+  await sleep(300)
+  await startProc(id)
+}
+
+/** 「30 秒后开考」：改试卷的时间轴（内容一个字不碰），然后重启服务端 */
+async function startInThirtySeconds(): Promise<{ startAt: string; endAt: string }> {
+  const fx = fixturePaths()
+  assertFixtureDir(fx.dataRoot)
+  if (!existsSync(fx.paperPath)) throw new Error(`找不到试卷：${fx.paperPath}`)
+  const paper = readPaper(fx.paperPath)
+  const start = new Date(Date.now() + 30_000)
+  const end = new Date(start.getTime() + 20 * 60_000)
+  paper.startAt = isoLocal(start)
+  paper.endAt = isoLocal(end)
+  writeFileSync(fx.paperPath, JSON.stringify(paper, null, 2), 'utf8')
+  await restartProc('server')
+  return { startAt: String(paper.startAt), endAt: String(paper.endAt) }
+}
+
+/** 清交卷记录：删 submissions\ 与 tokens.json（token 是跟回执配套的，留着会互相矛盾）*/
+async function clearSubmissions(): Promise<{ students: number; files: number }> {
+  const fx = fixturePaths()
+  assertFixtureDir(fx.dataRoot)
+  const subsDir = join(fx.dataRoot, 'submissions')
+  const students = countDirs(subsDir)
+  const files = countFiles(subsDir)
+  rmSync(subsDir, { recursive: true, force: true })
+  rmSync(join(fx.dataRoot, 'tokens.json'), { force: true })
+  await restartProc('server')
+  return { students, files }
+}
+
+/** 删提交包：只删 batches\*.zip，不动 submissions（那些是原始提交） */
+function deleteBatches(): { files: number; names: string[] } {
+  const fx = fixturePaths()
+  assertFixtureDir(fx.dataRoot)
+  const dir = join(fx.dataRoot, 'batches')
+  const names = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.zip')) : []
+  for (const name of names) rmSync(join(dir, name), { force: true })
+  return { files: names.length, names }
+}
+
 setInterval(() => {
   void (async () => {
     let changed = false
@@ -349,7 +530,12 @@ function runAction(id: string): void {
   state.logs = []
   broadcastState()
 
-  const child = spawn(def.command, def.args, { cwd: REPO, windowsHide: true })
+  const child = spawn(def.command, def.args, {
+    cwd: REPO,
+    windowsHide: true,
+    // 动作也要能拿到自己的配置（例如打批次包要读 server.json）
+    env: { ...process.env, ...(def.env ?? {}) },
+  })
   const push = (line: string): void => {
     const text = line.replace(/\r?\n$/, '')
     if (text === '') return
@@ -456,6 +642,52 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     sendJson(res, 200, { ok: true })
     void shutdown()
     return
+  }
+
+  // ── 测试数据（夹具）────────────────────────────────────
+
+  if (method === 'GET' && path === '/api/fixtures') {
+    try {
+      return sendJson(res, 200, { ok: true, data: fixturesView() })
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: (err as Error).message })
+    }
+  }
+
+  if (method === 'POST' && path === '/api/fixtures/start-soon') {
+    try {
+      return sendJson(res, 200, { ok: true, ...(await startInThirtySeconds()) })
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: (err as Error).message })
+    }
+  }
+
+  if (method === 'POST' && path === '/api/fixtures/clear-submissions') {
+    try {
+      return sendJson(res, 200, { ok: true, ...(await clearSubmissions()) })
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: (err as Error).message })
+    }
+  }
+
+  if (method === 'POST' && path === '/api/fixtures/delete-batches') {
+    try {
+      return sendJson(res, 200, { ok: true, ...deleteBatches() })
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: (err as Error).message })
+    }
+  }
+
+  // 「浏览器」卡的「打开」：交给 shell 打开 URL。
+  // 直接 spawn 浏览器会继承父进程的显示状态（最小化/隐藏），见 开发控制台.md §6.1 ③
+  if (method === 'POST' && path === '/api/open-web') {
+    const def = manifest.processes.find((item) => item.id === 'web')
+    if (def?.openUrl === undefined) return sendJson(res, 400, { ok: false, error: '清单里没有 openUrl' })
+    spawn(process.env.ComSpec ?? 'cmd.exe', ['/c', 'start', '', def.openUrl], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref()
+    return sendJson(res, 200, { ok: true, url: def.openUrl })
   }
 
   const actionMatch = /^\/api\/actions\/([\w-]+)$/.exec(path)
