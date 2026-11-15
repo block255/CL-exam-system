@@ -13,7 +13,7 @@
  * 页面：`page/index.html`；清单：`processes.json`；命令行入口：`cli.ts`（dev.ps1 也走它）。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -142,6 +142,17 @@ const actions = new Map<string, ActionState>()
 for (const def of manifest.actions) actions.set(def.id, { running: false, exitCode: null, logs: [] })
 
 const sockets = new Set<WebSocket>()
+
+/**
+ * 桌面形态下"面板关了 = 全停"。
+ *
+ * 面板是一个 Edge 窗口，它跟后端的唯一联系就是这条 WebSocket：
+ * 页一关，WS 就断。所以"没有任何客户端连着"持续一段时间，就说明面板没了。
+ * 留 15 秒宽限是为了容忍刷新页面（刷新会断一下再连上）。
+ */
+let hasHadClient = false
+let idleSince: number | null = null
+const IDLE_EXIT_MS = 15_000
 
 function snapshot(): unknown {
   return {
@@ -464,8 +475,13 @@ const http = createServer((req, res) => {
 const wss = new WebSocketServer({ server: http, path: '/ws' })
 wss.on('connection', (socket) => {
   sockets.add(socket)
+  hasHadClient = true
+  idleSince = null
   socket.send(JSON.stringify({ type: 'state', data: snapshot() }))
-  socket.on('close', () => sockets.delete(socket))
+  socket.on('close', () => {
+    sockets.delete(socket)
+    if (sockets.size === 0) idleSince = Date.now()
+  })
 })
 
 http.listen(manifest.consolePort, '127.0.0.1', () => {
@@ -473,37 +489,34 @@ http.listen(manifest.consolePort, '127.0.0.1', () => {
   log(`[console] 仓库 ${REPO}`)
   log(`[console] 绿色目录 ${RUN_ROOT}`)
   log(`[console] 本进程日志 ${join(LOG_DIR, 'server.log')}`)
-  if (process.argv.includes('--open')) openWindow()
+  if (process.argv.includes('--open')) {
+    openWindow()
+    // 面板关了就把自己收掉（先等有人连上过，否则启动瞬间就会误判成空闲）
+    setInterval(() => {
+      if (!hasHadClient || idleSince === null) return
+      if (Date.now() - idleSince < IDLE_EXIT_MS) return
+      log(`[console] 面板已关闭超过 ${IDLE_EXIT_MS / 1000} 秒，退出`)
+      shutdown()
+    }, 2000)
+  }
 })
 
 /**
- * 桌面形态：开一个无边框应用窗口指向自己。
+ * 桌面形态：用**默认浏览器**打开自己。
  *
- * 按**绝对路径**找 Edge（`--app=` 才能得到无边框窗口）；找不到就退回默认浏览器开个标签页。
- * 窗口打不开不影响后端——URL 照样能用，所以这里失败只记日志。
+ * 试过的、都不行：直接 spawn `msedge --app=`（继承父进程的隐藏/最小化状态）、
+ * `cmd /s /c start`（`/s` 吃掉首尾引号）、`cmd /c start` 参数数组（从 node 子进程里
+ * 静默失败，Edge 窗口根本不出现）。
+ * 能稳定工作的是 `cmd /c start "" <url>`：交给 shell 打开 URL，默认浏览器接住。
  *
- * 坑：不要用 `cmd /c start` 去开，也不要给 spawn 传 `windowsHide`——
- * STARTF_USESHOWWINDOW=SW_HIDE 会顺着传下去，Edge 窗口会被一起隐藏（实测）。
+ * 代价：是标签页不是无边框窗口。真正的桌面壳等 `electron-builder` 那批一次做对。
+ * 窗口打不开也不影响后端——URL 贴在日志里，手工打开即可。
  */
 function openWindow(): void {
   const url = `http://127.0.0.1:${manifest.consolePort}`
-  const edgeCandidates = [
-    join(process.env['ProgramFiles(x86)'] ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    join(process.env.ProgramFiles ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-  ]
-  const edge = edgeCandidates.find((path) => path !== '' && existsSync(path))
-
-  if (edge !== undefined) {
-    log(`[console] 用 Edge 应用窗口打开 ${url}`)
-    spawn(edge, [`--app=${url}`], { detached: true, stdio: 'ignore' }).unref()
-    return
-  }
-
-  log(`[console] 没找到 Edge，用默认浏览器打开 ${url}`)
-  spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `start "" "${url}"`], {
-    detached: true,
-    stdio: 'ignore',
-  }).unref()
+  log(`[console] 用默认浏览器打开 ${url}`)
+  // 注意：三个参数分开传，不要在字符串里手工拼引号（cmd 的引号规则会吃掉它们）
+  spawn(process.env.ComSpec ?? 'cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref()
 }
 
 /** 控制台退出时把拉起的进程一起收掉，别留孤儿 */
