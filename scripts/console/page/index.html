@@ -112,8 +112,13 @@
       function el(tag, attrs, ...children) {
         const node = document.createElement(tag)
         for (const [key, value] of Object.entries(attrs || {})) {
+          // undefined / null / false = 不设这个属性。
+          // 少了这一句，`disabled: undefined` 会变成 disabled="undefined"——按钮全灰。
+          if (value === undefined || value === null || value === false) continue
           if (key === 'class') node.className = value
-          else if (key.startsWith('on')) node.addEventListener(key.slice(2), value)
+          // addEventListener 的事件名大小写敏感：onClick 要转成 'click'，不能是 'Click'
+          else if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value)
+          else if (value === true) node.setAttribute(key, '')
           else node.setAttribute(key, value)
         }
         for (const child of children) {
