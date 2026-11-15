@@ -214,7 +214,12 @@ export function useSession(): Session {
   }, [pullPaper, state.paper, state.student])
 
   const enterExam = useCallback(() => {
-    setState((s) => (s.phase === 'waiting' ? { ...s, phase: 'inExam', startedAt: new Date().toISOString() } : s))
+    // **没有试卷不许翻页**。翻了以后 App 渲染不出工作台（paper 为 null），会掉回首页，
+    // 而待考页一卸载，它那个"每 3 秒补拉卷"的轮询也跟着停 → 永久卡在"正在连接"。
+    // 复现条件：登录时还没到开考时刻（403 too-early），到点时拉卷轮询还没跑到。
+    setState((s) =>
+      s.phase === 'waiting' && s.paper !== null ? { ...s, phase: 'inExam', startedAt: new Date().toISOString() } : s,
+    )
   }, [])
 
   const submit = useCallback(

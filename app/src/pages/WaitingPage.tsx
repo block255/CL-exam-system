@@ -13,9 +13,11 @@ export default function WaitingPage({ session }: { session: Session }) {
     return () => window.clearInterval(id)
   }, [])
 
-  // 已经到了开考时刻就进考试；但卷子还没到（被 403 too-early 挡过）就先补拉
+  // 已经到了开考时刻就进考试；卷子还没到（被 403 too-early 挡过）就等下面的轮询补拉，
+  // 没有卷子不许翻页 —— 否则会掉回首页并卸载本页，连轮询都没了（见 useSession.enterExam）
   useEffect(() => {
     if (meta === null) return
+    if (state.paper === null) return
     if (isStarted(meta.exam.startAt, state.offsetMs)) enterExam()
   })
 

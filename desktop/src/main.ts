@@ -10,7 +10,7 @@
  *  2. 端口被自己的引擎占着时要**复用**，不要硬起第二个。
  *  3. 窗口先显示、引擎后启动。反过来做，引擎起不来时用户看到的就是白屏。
  */
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu } from 'electron'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
@@ -83,6 +83,11 @@ async function bootstrap(): Promise<void> {
   // 必须在 app ready 之后调（提前调会抛 "can only be called after app is ready"）。
   app.setAccessibilitySupportEnabled(true)
 
+  // 干掉 Electron 默认菜单（File / Edit / View / Window）。
+  // 那不是美观问题：View 里带着 Reload 和 Toggle Developer Tools —— 考试机上学生能开
+  // 开发者工具改 DOM、能重载把状态机打回首页。没有菜单就没有这些入口。
+  Menu.setApplicationMenu(null)
+
   const logs = initLogs(paths.logDir)
   logInfo('app', `版本 ${app.getVersion()}（dev=${String(paths.dev)}）`)
   logInfo('app', `沙箱 ${sandbox.enabled ? '开' : '关（已降级）'}：${sandbox.reason}`)
@@ -124,6 +129,8 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // 考试机上不许开 DevTools（菜单已经没了，但 Ctrl+Shift+I / F12 走的是这条路）
+      devTools: false,
       // 桥里需要的两个静态值，走启动参数最省事（同步、无需 IPC 往返）
       additionalArguments: [
         `--hust-log-dir=${paths.logDir}`,
