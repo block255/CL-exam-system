@@ -29,6 +29,7 @@
       "@hust-exam/shared": ["packages/shared/src/index.ts"],
       "@hust-exam/shared/*": ["packages/shared/src/*"],
       "@hust-exam/exam-ui": ["packages/exam-ui/src/index.ts"],
+      "@hust-exam/roster-import": ["packages/roster-import/src/index.ts"],
       "@hust-exam/runner-core": ["packages/runner-core/src/index.ts"],
       "@hust-exam/runner-core/*": ["packages/runner-core/src/*"]
     }
