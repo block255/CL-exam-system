@@ -7,6 +7,7 @@
  * 一条纪律：**老师的原始文件只读**。这里只会往数据根里写副本，从不改动源文件。
  */
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { RunConfig, RunStatus } from '@hust-exam/shared'
@@ -315,4 +316,37 @@ export function defaultRun(examId: string, paperFile: string, rosterFile: string
 export async function writeTextFile(path: string, text: string): Promise<void> {
   await ensureDir(dirname(path))
   await writeFile(path, text, 'utf8')
+}
+
+// ── 新场次自动建目录 ────────────────────────────────────
+//
+// **老师不该理解"数据目录"这个概念**：新场次时程序自己挑一个，
+// 只有"接上/切换一场已经存在的考试"才需要人去选。
+
+/** 场次目录名：`<examId>-<yyyyMMdd-HHmm>`，一眼能看出是哪场 */
+export function sessionDirName(examId: string, at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp =
+    `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}` +
+    `-${pad(at.getHours())}${pad(at.getMinutes())}`
+  return `${examId}-${stamp}`
+}
+
+/**
+ * 在根目录下建一个本场的新目录，返回它的绝对路径。
+ *
+ * 重名（同一分钟按两次）就加 `-2`、`-3`——**绝不覆盖已有目录**：
+ * 那个目录里可能有上一场的账本。
+ */
+export async function createSessionDir(baseDir: string, examId: string, at: Date): Promise<string> {
+  const base = sessionDirName(examId, at)
+  for (let i = 1; i < 100; i += 1) {
+    const name = i === 1 ? base : `${base}-${i}`
+    const dir = join(baseDir, name)
+    if (!existsSync(dir)) {
+      await ensureDir(dir)
+      return dir
+    }
+  }
+  throw new Error(`建不出新目录：${join(baseDir, base)} 已经有一堆同名的了`)
 }

@@ -72,4 +72,15 @@ export function applyWindowState(win: BrowserWindow, state: WindowState): void {
   if (win.isMinimized()) win.restore()
   win.show()
   if (state.maximized) win.maximize()
+
+  // 补一次**延迟还原**（2026-11-15 实测需要）：
+  // 从一个没有交互桌面的上下文启动（脚本、计划任务、另一个进程的 STARTUPINFO）时，
+  // 窗口在 `show()` 之后会被系统按**继承来的 show 状态**再次最小化，
+  // 上面那一次 restore 就白做了。120 ms 后再检查一次，把它摆回来。
+  setTimeout(() => {
+    if (win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }, 120)
 }

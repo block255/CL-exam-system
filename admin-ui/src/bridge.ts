@@ -52,6 +52,8 @@ export interface RunView {
 export interface Snapshot {
   version: string
   dataRoot: string | null
+  /** 新场次会建在这个根下面（老师不用管，关于里能看到）*/
+  dataRootBase: string
   paper: PaperView | null
   roster: RosterView | null
   run: RunView | null

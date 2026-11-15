@@ -56,16 +56,13 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       <section className="row">
         <span className="label">场次</span>
         <span className="value mono">{snap.paper?.examId ?? snap.run?.examId ?? '—'}</span>
-      </section>
-
-      <section className="row">
-        <span className="label" title="这场考试的文件都放这里（一场考试一个目录）">
-          数据目录
-        </span>
+        {snap.dataRoot === null && <span className="hintInline">新场次：按「准备开始考试」后自动建目录</span>}
+        <span className="spacer" />
         <button
           type="button"
-          className="btn"
+          className="ghost"
           disabled={busy}
+          title="只有要接着用一场已经存在的考试（比如昨天考完那一场）时才需要"
           onClick={() =>
             void act(async () => {
               const result = await api.pickDataRoot()
@@ -74,14 +71,30 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
             })
           }
         >
-          选择目录…
+          接上一个已有场次…
         </button>
-        {snap.dataRoot === null ? (
-          <span className="hintInline">还没选——建议新建一个空目录，如 D:\exam-data\2026-spring-c</span>
-        ) : (
-          <span className="value mono small grow">{snap.dataRoot}</span>
-        )}
       </section>
+
+      {snap.dataRoot !== null && (
+        <section className="row">
+          <span className="label">数据目录</span>
+          <span className="value mono small grow">{snap.dataRoot}</span>
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                const result = await api.pickDataRoot()
+                if (result.ok) setSnap(result.data)
+                return result
+              })
+            }
+          >
+            换一个…
+          </button>
+        </section>
+      )}
 
       <section className="row">
         <span className="label">试卷</span>
@@ -316,15 +329,15 @@ function readyToPrepare(snap: Snapshot, startAt: string, minutes: string): boole
 }
 
 function Checks({ snap }: { snap: Snapshot }): React.ReactElement {
-  const items = useMemo(
-    () => [
-      { ok: snap.dataRoot !== null, text: '数据目录' },
+  const items = useMemo(() => {
+    const list = [
       { ok: snap.paper !== null, text: '试卷' },
       { ok: snap.roster !== null && snap.roster.errors.length === 0, text: '名单' },
-      { ok: snap.ledger !== null && snap.ledger.empty, text: '账本为空' },
-    ],
-    [snap],
-  )
+    ]
+    // 「账本为空」只有沿用已有目录时才有意义：新场次的目录是刚建的，一定是空的
+    if (snap.dataRoot !== null) list.push({ ok: snap.ledger !== null && snap.ledger.empty, text: '账本为空' })
+    return list
+  }, [snap])
 
   return (
     <span className="checks">

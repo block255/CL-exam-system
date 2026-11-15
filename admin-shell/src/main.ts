@@ -34,6 +34,7 @@ import type { AdminState, AdminStudentRow } from '@hust-exam/shared'
 import { ExamServer } from './backend'
 import {
   assertPristine,
+  createSessionDir,
   clearTokens,
   copyPaperInto,
   defaultRun,
@@ -117,6 +118,7 @@ async function snapshot(): Promise<unknown> {
   return {
     version: app.getVersion(),
     dataRoot: state.dataRoot,
+    dataRootBase: dataRootBase(),
     paper: state.paper,
     roster: state.roster,
     run,
@@ -445,36 +447,45 @@ async function adminCall(
  * 「准备开始考试」：五步，任一步失败就退回 idle、不留半成品（`管理端.md` §6.1）。
  */
 async function prepare(startAt: string, endAt: string): Promise<void> {
-  if (state.dataRoot === null) throw new Error('先选数据目录')
   if (state.paper === null) throw new Error('先选试卷')
   if (state.roster === null) throw new Error('先选名单')
   if (state.roster.errors.length > 0) throw new Error('名单还有错误')
 
-  await assertPristine(state.dataRoot)
+  // **新场次由程序自己建目录**：老师不该理解"数据目录"这个概念。
+  // 只有"接上一场已经存在的考试"才走 pickDataRoot（那时 state.dataRoot 已经有值）。
+  let dataRoot = state.dataRoot
+  if (dataRoot === null) {
+    dataRoot = await createSessionDir(dataRootBase(), state.paper.examId, new Date())
+    state.dataRoot = dataRoot
+    saveSession()
+    shellLog(`[shell] 新场次目录 ${dataRoot}`)
+  }
+
+  await assertPristine(dataRoot)
   if (Number.isNaN(Date.parse(startAt)) || Number.isNaN(Date.parse(endAt))) {
     throw new Error('开考时刻或结束时刻填得不对')
   }
   if (Date.parse(endAt) <= Date.parse(startAt)) throw new Error('结束时刻必须晚于开考时刻')
 
   // ① 作废上一场的 token（§6.1 第 0 步）
-  await clearTokens(state.dataRoot)
+  await clearTokens(dataRoot)
 
   // ② 写初始 run.json（status: idle）+ 进程级配置 + 试卷副本 + 名单
   const paperFile = `${state.paper.examId}-paper.json`
-  await copyPaperInto(state.dataRoot, state.paper)
-  await writeServerConfig(state.dataRoot)
-  await writeRoster(state.dataRoot, state.roster.students)
+  await copyPaperInto(dataRoot, state.paper)
+  await writeServerConfig(dataRoot)
+  await writeRoster(dataRoot, state.roster.students)
   const run = defaultRun(state.paper.examId, paperFile, 'students.json')
-  await writeRun(state.dataRoot, {
+  await writeRun(dataRoot, {
     ...run,
     startAt: new Date(Date.parse(startAt)).toISOString(),
     endAt: new Date(Date.parse(endAt)).toISOString(),
   })
-  shellLog(`[shell] 场次文件已写：${state.dataRoot}`)
+  shellLog(`[shell] 场次文件已写：${dataRoot}`)
 
   // ③ 起服务（已经有就接上）
   const repo = await repoRoot()
-  const failure = await server.ensure({ repo, dataRoot: state.dataRoot, token: adminToken })
+  const failure = await server.ensure({ repo, dataRoot, token: adminToken })
   if (failure !== null) throw new Error(failure)
 
   // ④ 确认它活着且真的是 idle
@@ -489,6 +500,22 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
     throw new Error(`发布失败：${published.error ?? '未知原因'}`)
   }
   shellLog('[shell] 已发布（status: ready）')
+}
+
+/**
+ * 新场次放哪个根目录下。
+ *
+ * 优先级：`config.json` 的 `dataRootBase` → 壳自己的 `data\`。
+ * 老师不需要知道它——「关于」弹窗里能看到实际路径。
+ */
+function dataRootBase(): string {
+  try {
+    const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'config.json'), 'utf8')) as { dataRootBase?: unknown }
+    if (typeof raw.dataRootBase === 'string' && raw.dataRootBase !== '') return raw.dataRootBase
+  } catch {
+    // 落到下面
+  }
+  return join(HOME, 'data')
 }
 
 /** 仓库根：从 `config.json` 读（打包脚本写）*/
