@@ -88,13 +88,40 @@ export function createHttpSource(baseUrl: string): PaperSource {
       return { data: res.data.paper, sample: res.sample }
     },
 
-    async submit(token, pkg: SubmissionPackage) {
-      const res = await request<SubmitReceipt>('/api/submit', {
-        method: 'POST',
-        token,
-        body: pkg,
-      })
-      return { data: res.data, sample: res.sample }
+    async submit(token, payload) {
+      // 提交包是二进制 zip，不走 request() 的 JSON 通道。
+      // 复制成独立 ArrayBuffer：fflate 给的 Uint8Array 可能挂在 ArrayBufferLike 上，
+      // TS 的 BlobPart 只认 ArrayBuffer。
+      const zipBuffer = payload.zip.buffer.slice(
+        payload.zip.byteOffset,
+        payload.zip.byteOffset + payload.zip.byteLength,
+      ) as ArrayBuffer
+      const t0 = Date.now()
+      let res: Response
+      try {
+        res = await fetch(`${base}/api/submit`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/zip',
+            'x-submission-id': payload.submissionId,
+          },
+          body: new Blob([zipBuffer], { type: 'application/zip' }),
+        })
+      } catch (err) {
+        throw new ApiFailure('network', `连不上服务端（${(err as Error).message}）`)
+      }
+      const rttMs = Date.now() - t0
+      const text = await res.text()
+      let envelope: ApiResponse<SubmitReceipt>
+      try {
+        envelope = JSON.parse(text) as ApiResponse<SubmitReceipt>
+      } catch {
+        throw new ApiFailure('bad-envelope', `服务端返回的不是 JSON（HTTP ${res.status}）`)
+      }
+      const sample = { t0, rttMs, serverMs: Date.parse(envelope.serverTime) || Date.now() }
+      if (!envelope.ok) throw new ApiFailure(envelope.error.code, envelope.error.message, envelope.error.receipt)
+      return { data: envelope.data, sample }
     },
   }
 }

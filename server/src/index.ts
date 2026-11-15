@@ -15,6 +15,7 @@ import { loadConfig, submissionDirOf, type ServerConfig } from './config.ts'
 import { handlePreflight, readJsonBody, sendErr, sendOk } from './http.ts'
 import { loadPaper, type LoadedPaper } from './paper.ts'
 import { loadRoster, type RosterEntry } from './roster.ts'
+import { handleSubmit, recoverReceipts } from './submit.ts'
 
 interface Context {
   config: ServerConfig
@@ -34,6 +35,9 @@ async function main(): Promise<void> {
   const policy = mergePolicy(paper.paper.policy)
 
   const ctx: Context = { config, paper, roster, tokens, policy }
+  // 上次在 rename 之后、写回执之前崩掉的，这里补上
+  const fixed = await recoverReceipts(config)
+  if (fixed > 0) console.log(`[server] 补了 ${fixed} 张回执`)
   printBanner(ctx)
 
   const http = createServer((req, res) => {
@@ -59,9 +63,7 @@ async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): P
   if (method === 'GET' && path === '/api/meta') return meta(ctx, res)
   if (method === 'POST' && path === '/api/login') return login(ctx, req, res)
   if (method === 'GET' && path === '/api/paper') return paperOf(ctx, req, res)
-  if (method === 'POST' && path === '/api/submit') {
-    return sendErr(res, 501, { code: 'not-implemented', message: '收卷还没实现（D-2）' })
-  }
+  if (method === 'POST' && path === '/api/submit') return handleSubmit(ctx, req, res)
 
   return sendErr(res, 404, { code: 'no-such-exam', message: `没有这个接口：${method} ${path}` })
 }

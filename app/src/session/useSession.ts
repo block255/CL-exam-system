@@ -22,6 +22,7 @@ import { ApiFailure } from './httpSource'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
 import { createSource, type PaperSource } from './source'
 import { buildSubmission } from '../submission/build'
+import { packSubmission } from '../submission/package'
 import type { ExamState } from '../state/exam'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted'
@@ -217,7 +218,7 @@ export function useSession(): Session {
       setState((s) => ({ ...s, phase: 'submitting', busy: true, error: null }))
       try {
         // 交卷包从**内存**构建（内存是真相）；存档失败不影响这里
-        const pkg: SubmissionPackage = await buildSubmission({
+        const built = await buildSubmission({
           paper,
           paperSha256: meta.exam.paperSha256,
           studentId: student.studentId,
@@ -227,10 +228,11 @@ export function useSession(): Session {
           reason,
           policy: policyOf(paper),
         })
-        const res = await source().submit(tokenRef.current ?? '', pkg)
+        const packed = packSubmission(built.pkg, built.contents)
+        const res = await source().submit(tokenRef.current ?? '', packed)
         // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
-        void saveReceipt(pkg.examId, res.data).catch(() => undefined)
-        void clearExam(pkg.examId).catch(() => undefined)
+        void saveReceipt(built.pkg.examId, res.data).catch(() => undefined)
+        void clearExam(built.pkg.examId).catch(() => undefined)
         setState((s) => ({ ...s, busy: false, receipt: res.data, phase: 'submitted' }))
       } catch (err) {
         const message = err instanceof ApiFailure ? `交卷失败：${err.message}` : `交卷失败：${(err as Error).message}`

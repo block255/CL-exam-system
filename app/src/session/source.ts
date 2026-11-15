@@ -5,7 +5,7 @@
  * 接口是照 `契约/通信协议.md` 定的，等 `server/` 做出来后只要补一个 `httpSource`，
  * 状态机与页面都不用动。
  */
-import type { ExamMeta, LoginResult, Paper, Student, SubmissionPackage, SubmitReceipt } from '@hust-exam/shared'
+import type { ExamMeta, LoginResult, Paper, Student, SubmitReceipt } from '@hust-exam/shared'
 import { mockPaper, mockStudent } from '../mock/paper'
 import type { TimeSample } from './clock'
 import { createHttpSource } from './httpSource'
@@ -16,6 +16,13 @@ export interface Fetched<T> {
   sample: TimeSample
 }
 
+export interface SubmitPayload {
+  /** 打好的提交包（zip）——服务端原样落盘，不解包 */
+  zip: Uint8Array
+  /** 幂等键，同时放请求头 */
+  submissionId: string
+}
+
 export interface PaperSource {
   /** 给人看的名字，首页显示 */
   readonly label: string
@@ -23,7 +30,7 @@ export interface PaperSource {
   fetchMeta(): Promise<Fetched<ExamMeta>>
   login(studentId: string, password: string): Promise<Fetched<{ result: LoginResult; student: Student }>>
   fetchPaper(token: string): Promise<Fetched<Paper>>
-  submit(token: string, pkg: SubmissionPackage): Promise<Fetched<SubmitReceipt>>
+  submit(token: string, payload: SubmitPayload): Promise<Fetched<SubmitReceipt>>
 }
 
 function delay(ms: number): Promise<void> {
@@ -148,12 +155,12 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
       return sampled({ ...mockPaper, startAt: meta.exam.startAt, endAt: meta.exam.endAt }, 8)
     },
 
-    async submit(_token, pkg) {
+    async submit(_token, payload) {
       await delay(900)
       const now = new Date().toISOString()
       const receipt: SubmitReceipt = {
-        receiptId: `r-${pkg.studentId}-0001`,
-        submissionId: pkg.submissionId,
+        receiptId: `r-${payload.submissionId.slice(0, 8)}`,
+        submissionId: payload.submissionId,
         receivedAt: now,
         late: false,
       }

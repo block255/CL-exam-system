@@ -12,6 +12,7 @@
   "dependencies": {
     "@hust-exam/exam-ui": "workspace:*",
     "@hust-exam/shared": "workspace:*",
+    "fflate": "0.8.3",
     "monaco-editor": "0.55.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

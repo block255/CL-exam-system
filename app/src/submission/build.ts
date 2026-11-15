@@ -14,6 +14,7 @@ import type {
   SubQuestion,
 } from '@hust-exam/shared'
 import type { ExamState } from '../state/exam'
+import type { SubmissionContents } from './package'
 
 /** 客户端版本，随提交上报 */
 export const CLIENT_VERSION = '0.1.0'
@@ -89,11 +90,18 @@ async function codeValueOf(
   }
 }
 
-export async function buildSubmission(input: BuildSubmissionInput): Promise<SubmissionPackage> {
+export interface BuiltSubmission {
+  pkg: SubmissionPackage
+  /** 各小问的文件内容，打包 zip 时直接用 */
+  contents: SubmissionContents
+}
+
+export async function buildSubmission(input: BuildSubmissionInput): Promise<BuiltSubmission> {
   const { paper, paperSha256, studentId, name, state, startedAt, reason, policy } = input
   const now = input.now ?? new Date()
 
   const answers: Record<string, AnswerValue> = {}
+  const contents: SubmissionContents = {}
 
   for (const section of paper.sections) {
     for (const question of section.questions) {
@@ -109,15 +117,18 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Subm
             answers[sub.id] = { kind: 'blank', value }
             break
           }
-          case 'code':
-            answers[sub.id] = await codeValueOf(sub, state.codeFiles[sub.id] ?? {})
+          case 'code': {
+            const files = state.codeFiles[sub.id] ?? {}
+            answers[sub.id] = await codeValueOf(sub, files)
+            contents[sub.id] = { ...files }
             break
+          }
         }
       }
     }
   }
 
-  return {
+  const pkg: SubmissionPackage = {
     schema: 1,
     contract: 'submission',
     examId: paper.examId,
@@ -136,4 +147,6 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Subm
     policySnapshot: policy,
     answers,
   }
+
+  return { pkg, contents }
 }
