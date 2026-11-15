@@ -10,13 +10,14 @@
  *  2. 端口被自己的引擎占着时要**复用**，不要硬起第二个。
  *  3. 窗口先显示、引擎后启动。反过来做，引擎起不来时用户看到的就是白屏。
  */
-import { app, BrowserWindow, ipcMain, Menu } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import {
   applyWindowState,
   DEFAULT_WINDOW_STATE,
   focusWindow,
+  removeAppMenu,
   resolveHomeDir,
   secureWebPreferences,
   takeSingleInstance,
@@ -74,7 +75,7 @@ async function bootstrap(): Promise<void> {
   // 干掉 Electron 默认菜单（File / Edit / View / Window）。
   // 那不是美观问题：View 里带着 Reload 和 Toggle Developer Tools —— 考试机上学生能开
   // 开发者工具改 DOM、能重载把状态机打回首页。没有菜单就没有这些入口。
-  Menu.setApplicationMenu(null)
+  removeAppMenu()
 
   logInfo('app', `版本 ${app.getVersion()}（dev=${String(paths.dev)}）`)
   logInfo('app', `沙箱 ${sandbox.enabled ? '开' : '关（已降级）'}：${sandbox.reason}`)

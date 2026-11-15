@@ -11,7 +11,7 @@
  *  2. **关窗口是显式动作**：有程序在跑就先确认，确认后请后端自己收尾（它 taskkill 受管进程），
  *     超时才强杀。不许留后端、更不许留受管进程。
  */
-import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -19,6 +19,7 @@ import {
   createLogger,
   focusWindow,
   loadWindowState,
+  removeAppMenu,
   resolveHomeDir,
   saveWindowState,
   secureWebPreferences,
@@ -84,7 +85,7 @@ if (
     // 打开 Chromium 的无障碍树：排查时能用 UIA 读到界面文字、静默点按钮（否则只能截图盲点）。
     // 客户端的壳也是这么做的（desktop/src/main.ts）。
     app.setAccessibilitySupportEnabled(true)
-    installMenu()
+    removeAppMenu()
     void bootstrap()
   })
 }
@@ -227,21 +228,3 @@ async function onBackendDied(code: number | null): Promise<void> {
   if (win !== null) void win.loadURL(backend.base)
 }
 
-function installMenu(): void {
-  const template: MenuItemConstructorOptions[] = [
-    { label: '文件', submenu: [{ role: 'quit', label: '退出控制台' }] },
-    {
-      label: '视图',
-      submenu: [
-        { role: 'reload', label: '重新加载' },
-        { role: 'forceReload', label: '强制重新加载' },
-        { role: 'toggleDevTools', label: '开发者工具' },
-        { type: 'separator' },
-        { role: 'resetZoom', label: '实际大小' },
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
-      ],
-    },
-  ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-}

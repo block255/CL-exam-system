@@ -10,7 +10,7 @@
  *  2. **服务可能早就有一个在跑**（崩溃后重开面板，§8.2）：探到就**接上**，不重启、不改时间。
  *  3. **崩溃时服务不许跟着死**：子进程脱离，这里不做自动重启，只在日志里留一行。
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
@@ -21,6 +21,7 @@ import {
   resolveHomeDir,
   saveWindowState,
   secureWebPreferences,
+  removeAppMenu,
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
 import { importRosterFile, type RosterImport } from '@hust-exam/roster-import'
@@ -177,7 +178,7 @@ async function bootstrap(): Promise<void> {
   bootLog('② app ready')
   // 打开无障碍树：排查时能读到界面文字、静默点按钮（另外两个壳也这么做）
   app.setAccessibilitySupportEnabled(true)
-  installMenu()
+  removeAppMenu()
   loadSession()
   registerIpc()
   createWindow()
@@ -596,14 +597,4 @@ async function openOne(extensions: string[], kind: 'paper' | 'roster'): Promise<
   return file
 }
 
-/**
- * **不要菜单栏**。
- *
- * 客户端早就这么干了（`Menu.setApplicationMenu(null)`）：View 里带着 Reload 与
- * Toggle Developer Tools，管理端虽然不给学生用，但"点了会重载面板"本身就是考场上的噪音；
- * 排查靠日志，不靠这个入口。
- */
-function installMenu(): void {
-  Menu.setApplicationMenu(null)
-}
 
