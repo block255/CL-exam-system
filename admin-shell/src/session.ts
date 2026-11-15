@@ -6,7 +6,7 @@
  *
  * 一条纪律：**老师的原始文件只读**。这里只会往数据根里写副本，从不改动源文件。
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -179,6 +179,33 @@ export async function clearTokens(dataRoot: string): Promise<boolean> {
   }
 }
 
+// ── 管理口令：跟数据根走（管理端.md §8.2）─────────────────
+//
+// 起服务的入口不止一个（本面板、开发控制台、手动 node），口令要是只活在
+// 某一方内存里，另一方的服务就调不动 /admin/*。放在数据根里谁都能读，换场次就换口令。
+
+const ADMIN_TOKEN_FILE = 'admin-token.txt'
+
+/** 读口令；文件不在 / 是空的 → `null` */
+export async function readAdminToken(dataRoot: string): Promise<string | null> {
+  try {
+    const text = (await readFile(join(dataRoot, ADMIN_TOKEN_FILE), 'utf8')).replace(/^\uFEFF/, '').trim()
+    return text === '' ? null : text
+  } catch {
+    return null
+  }
+}
+
+/** 读口令，没有就**生成一份写盘**——谁先起服务谁定，之后所有入口都读它 */
+export async function ensureAdminToken(dataRoot: string): Promise<string> {
+  const existing = await readAdminToken(dataRoot)
+  if (existing !== null) return existing
+  await ensureDir(dataRoot)
+  const token = randomBytes(16).toString('hex')
+  await writeFileAtomic(join(dataRoot, ADMIN_TOKEN_FILE), `${token}\n`)
+  return token
+}
+
 // ── 账本检查（自检里唯一不可逆的那一条）──────────────────
 
 export interface LedgerProbe {
@@ -243,6 +270,7 @@ const OWN_ENTRIES = [
   'server.json',
   'students.json',
   'tokens.json',
+  'admin-token.txt',
   'audit.jsonl',
   'notice.json',
   'force-submit.json',

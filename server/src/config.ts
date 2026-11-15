@@ -6,7 +6,8 @@
  * 这里只剩"这台机器怎么跑"这六项，没有一项是老师现场该在界面上改的
  * （见 `服务端/管理端界面.md` §4.6）。
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { stripBom } from './file.ts'
 import { isAbsolute, join, resolve } from 'node:path'
 
@@ -26,9 +27,11 @@ export interface ServerConfig {
   /**
    * 管理接口的口令。
    *
-   * 由管理端壳生成、经环境变量传进来（壳是服务端的父进程）。
-   * **没有它时 `/admin/*` 一律 403**——老师手动 `node server/src/index.ts` 起服务时
-   * 本来也没有面板，走应急文件开关（`部署.md` §12）。
+   * **跟数据根走**（`<dataRoot>/admin-token.txt`）：起服务的入口不止一个
+   * （管理端壳、开发控制台、手动 `node server/src/index.ts`），口令只活在谁的
+   * 内存里，另一个入口起的服务就调不动 `/admin/*`。见 `管理端.md` §8.2。
+   *
+   * 空串 = 这个目录写不了（只读盘）且没人给环境变量，此时 `/admin/*` 一律 403。
    */
   adminToken: string
 }
@@ -64,17 +67,49 @@ export function loadConfig(): ServerConfig {
   // 老师用记事本编辑会带 BOM，读的时候必须容忍（见 file.ts）
   const raw = JSON.parse(stripBom(readFileSync(path, 'utf8'))) as Partial<ServerConfig>
   const dataRootRaw = String(raw.dataRoot ?? './data')
+  const dataRoot = isAbsolute(dataRootRaw) ? dataRootRaw : resolve(process.cwd(), dataRootRaw)
 
   return {
     port: Number(raw.port ?? DEFAULTS.port),
     host: String(raw.host ?? DEFAULTS.host),
-    dataRoot: isAbsolute(dataRootRaw) ? dataRootRaw : resolve(process.cwd(), dataRootRaw),
+    dataRoot,
     maxUploadMb: Number(raw.maxUploadMb ?? DEFAULTS.maxUploadMb),
     autosubmitJitterSec: Number(raw.autosubmitJitterSec ?? DEFAULTS.autosubmitJitterSec),
     openBeforeMin: Number(raw.openBeforeMin ?? DEFAULTS.openBeforeMin),
     adminPort: Number(process.env.HUST_EXAM_ADMIN_PORT ?? raw.adminPort ?? DEFAULTS.adminPort),
-    adminToken: String(process.env.HUST_EXAM_ADMIN_TOKEN ?? ''),
+    adminToken: resolveAdminToken(dataRoot),
   }
+}
+
+/**
+ * 定管理口令，三处按顺序：
+ *
+ * 1. 环境变量 `HUST_EXAM_ADMIN_TOKEN`（管理端壳 spawn 时传，测试也走这条）
+ * 2. `<dataRoot>/admin-token.txt`（开发控制台、手动起服务时读它）
+ * 3. 都没有 → 生成一份**写盘**，这样下一个起服务的入口能接上
+ *
+ * 写盘失败（只读盘）不算启动失败：本次照样能用，只是重启后换一个口令。
+ */
+function resolveAdminToken(dataRoot: string): string {
+  const fromEnv = String(process.env.HUST_EXAM_ADMIN_TOKEN ?? '').trim()
+  if (fromEnv !== '') return fromEnv
+
+  const path = join(dataRoot, 'admin-token.txt')
+  try {
+    const text = stripBom(readFileSync(path, 'utf8')).trim()
+    if (text !== '') return text
+  } catch {
+    // 没有文件：下面生成
+  }
+
+  const token = randomBytes(16).toString('hex')
+  try {
+    writeFileSync(path, `${token}\n`, 'utf8')
+    console.log(`[server] 管理口令已生成：${path}`)
+  } catch {
+    console.log(`[server] 管理口令写不进 ${path}：本次随机生成，重启会换一个`)
+  }
+  return token
 }
 
 /** 场次定义与状态：`<dataRoot>/run.json` */

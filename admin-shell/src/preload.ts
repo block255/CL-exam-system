@@ -54,8 +54,16 @@ export interface Snapshot {
     endedAt: string | null
   } | null
   ledger: { receipts: number; batches: number; empty: boolean } | null
-  /** 服务在不在、是不是我们拉起的 */
-  server: { up: boolean; owned: boolean }
+  /** 8080 / 8081 上的服务是什么状态（三态判定见 `管理端.md` §8.2）*/
+  server: ServerView
+}
+
+/** 有服务但管理接口不通 = 口令不对；`remoteDataRoot` 与 `dataRoot` 不同 = 不是这个场次 */
+export interface ServerView {
+  up: boolean
+  owned: boolean
+  adminOk: boolean
+  remoteDataRoot: string | null
 }
 
 export interface PollResult {
@@ -63,7 +71,7 @@ export interface PollResult {
   state: unknown
   /** 监考页那一张表 */
   students: unknown[]
-  server: { up: boolean; owned: boolean }
+  server: ServerView
 }
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string }

@@ -362,6 +362,8 @@
         const ms = Date.parse(iso)
         return Number.isFinite(ms) ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : iso || '—'
       }
+      const STATUS_TEXT = { idle: '未发布', ready: '已发布（等开考）', running: '考试中', ended: '已结束' }
+      const statusText = (status) => STATUS_TEXT[status] || status
       const fmtLeft = (iso) => {
         const ms = Date.parse(iso)
         if (!Number.isFinite(ms)) return '—'
@@ -390,17 +392,21 @@
         fxBody.classList.remove('placeholder')
         fxBody.replaceChildren()
 
+        const run = fx.run
         fxBody.append(el('div', { class: 'fx-line' },
           el('span', {}, '卷：', el('b', {}, fx.paper ? fx.paper.title : '（缺试卷文件）')),
-          el('span', {}, '开考：', el('b', {}, fx.paper ? fmtTime(fx.paper.startAt) : '—')),
+          el('span', {}, '状态：', el('b', {}, run ? statusText(run.status) : '（缺 run.json）')),
+        ))
+        fxBody.append(el('div', { class: 'fx-line' },
+          el('span', {}, '开考：', el('b', {}, run ? fmtTime(run.startAt) : '—')),
         ))
         // 倒计时单独一个节点：每 10 秒只改它的字，不重建整个区块
         // （重建会把按钮换掉，"正在点"的那一下会丢 —— 实测踩过）
-        const leftNode = el('span', {}, fx.paper ? fmtLeft(fx.paper.startAt) : '')
+        const leftNode = el('span', {}, run ? fmtLeft(run.startAt) : '')
         countdown.node = leftNode
-        countdown.startAt = fx.paper ? fx.paper.startAt : ''
+        countdown.startAt = run ? run.startAt : ''
         fxBody.lastChild.append(leftNode)
-        fxBody.lastChild.append(el('span', {}, '结束：', el('b', {}, fx.paper ? fmtTime(fx.paper.endAt) : '—')))
+        fxBody.lastChild.append(el('span', {}, '结束：', el('b', {}, run ? fmtTime(run.endAt) : '—')))
         fxBody.append(el('div', { class: 'fx-line' },
           el('span', { class: 'mono' }, fx.dataRoot),
           el('span', {}, '交卷：', el('b', {}, String(fx.submissions.students) + ' 人 / ' + fx.submissions.files + ' 个文件')),
@@ -429,7 +435,7 @@
             onClick: async () => {
               say('正在把开考时间改到 30 秒后…')
               const r = await post('/api/fixtures/start-soon')
-              if (r.ok) say('已重启考试服务，开考 ' + fmtTime(r.startAt) + '，结束 ' + fmtTime(r.endAt))
+              if (r.ok) say('已重启考试服务：状态 ' + statusText(r.status) + '，开考 ' + fmtTime(r.startAt) + '，结束 ' + fmtTime(r.endAt))
               await loadFixtures()
             },
           }, '30 秒后开考'),

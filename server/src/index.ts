@@ -82,7 +82,7 @@ export async function main(): Promise<void> {  const config = loadConfig()
   adminServer.listen(config.adminPort, '127.0.0.1', () => {
     console.log(`[server] 管理入口 http://127.0.0.1:${config.adminPort}（只本机）`)
     if (config.adminToken === '') {
-      console.log('[server] 没给 HUST_EXAM_ADMIN_TOKEN：/admin/* 一律 403（应由管理端拉起）')
+      console.log('[server] 没有管理口令（数据根写不了，也没给 HUST_EXAM_ADMIN_TOKEN）：/admin/* 一律 403')
     }
   })
 

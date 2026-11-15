@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
 
@@ -69,6 +69,8 @@ interface ProcDef {
   kind?: 'script' | 'exe'
   script?: string
   entry?: string
+  /** 配合 `kind: 'exe'`：命令行参数（Electron 壳要传 app 目录） */
+  args?: string[]
   port?: number
   health?: string
   /** 有它才显示「打开」按钮（例如浏览器形态的 localhost:5730） */
@@ -242,7 +244,7 @@ function spawnProc(proc: Proc): void {
   if (isExe && def.entry === undefined) throw new Error(`${def.id} 缺少 entry`)
 
   const child = isExe
-    ? spawn(def.entry!, [], { cwd: dirname(def.entry!), env: envOf(def), windowsHide: false })
+    ? spawn(def.entry!, def.args ?? [], { cwd: dirname(def.entry!), env: envOf(def), windowsHide: false })
     : spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `pnpm.cmd run ${def.script ?? ''}`], {
         cwd: REPO,
         env: envOf(def),
@@ -254,7 +256,7 @@ function spawnProc(proc: Proc): void {
   proc.exitCode = null
   proc.healthy = false
   proc.startedAt = Date.now()
-  proc.push(`$ ${isExe ? def.entry : `pnpm run ${def.script}`}`)
+  proc.push(`$ ${isExe ? [def.entry, ...(def.args ?? [])].join(' ') : `pnpm run ${def.script}`}`)
 
   const pipe = (chunk: Buffer, tag: string): void => {
     for (const line of chunk.toString('utf8').split('\n')) proc.push(tag === 'err' ? `[err] ${line}` : line)
@@ -357,21 +359,74 @@ interface Fixtures {
   configPath: string
   dataRoot: string
   examId: string
+  runPath: string
   paperPath: string
+  rosterPath: string
 }
 
-/** 场次从「考试服务」那张卡的 env 反推，不硬编码路径 */
+/**
+ * 场次从「考试服务（预设数据）」那张卡的 env 反推，不硬编码路径。
+ *
+ * `server.json` 只给 `dataRoot`；**场次本身（examId / 文件名 / 状态 / 时间轴）一律读 `run.json`**
+ * ——那是权威（ADR-030）。旧版从 `server.json` 读 `examId`，新服务端已经不认它了。
+ */
 function fixturePaths(): Fixtures {
   const def = manifest.processes.find((item) => item.id === 'server')
   const configPath = def?.env?.HUST_EXAM_SERVER_CONFIG
-  if (configPath === undefined) throw new Error('清单里「考试服务」没配 HUST_EXAM_SERVER_CONFIG')
-  if (!existsSync(configPath)) throw new Error(`找不到场次配置：${configPath}`)
-  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as { dataRoot?: unknown; examId?: unknown }
-  const examId = String(raw.examId ?? '')
-  if (examId === '') throw new Error(`场次配置缺少 examId：${configPath}`)
+  if (configPath === undefined) throw new Error('清单里「考试服务（预设数据）」没配 HUST_EXAM_SERVER_CONFIG')
+  if (!existsSync(configPath)) throw new Error(`找不到服务端配置：${configPath}`)
+  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as { dataRoot?: unknown }
   const dataRootRaw = String(raw.dataRoot ?? './data')
   const dataRoot = isAbsolute(dataRootRaw) ? dataRootRaw : resolve(REPO, dataRootRaw)
-  return { configPath, dataRoot, examId, paperPath: join(dataRoot, `${examId}-paper.json`) }
+
+  const runPath = join(dataRoot, 'run.json')
+  const run = readRunFile(runPath)
+  if (run === null) {
+    throw new Error(`场次还没建：${runPath} 不存在（先跑一次 scripts\\make_test_exam.ps1）`)
+  }
+  return {
+    configPath,
+    dataRoot,
+    examId: run.examId,
+    runPath,
+    paperPath: join(dataRoot, run.paperFile),
+    rosterPath: join(dataRoot, run.rosterFile),
+  }
+}
+
+interface RunFile {
+  examId: string
+  status: string
+  startAt: string
+  endAt: string
+  paperFile: string
+  rosterFile: string
+  publishedAt: string | null
+  startedAt: string | null
+  endedAt: string | null
+  [key: string]: unknown
+}
+
+/** 读 `run.json`；读不到 / 缺关键字段就当没有（面板会提示去造一份）*/
+function readRunFile(path: string): RunFile | null {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<RunFile>
+    if (typeof raw.examId !== 'string' || raw.examId === '') return null
+    if (typeof raw.status !== 'string' || raw.status === '') return null
+    return {
+      examId: raw.examId,
+      status: raw.status,
+      startAt: String(raw.startAt ?? ''),
+      endAt: String(raw.endAt ?? ''),
+      paperFile: String(raw.paperFile ?? `${raw.examId}-paper.json`),
+      rosterFile: String(raw.rosterFile ?? 'students.json'),
+      publishedAt: raw.publishedAt ?? null,
+      startedAt: raw.startedAt ?? null,
+      endedAt: raw.endedAt ?? null,
+    }
+  } catch {
+    return null
+  }
 }
 
 /** 安全阀：只肯动 `_cache\` 下的场次目录 */
@@ -420,10 +475,10 @@ function countDirs(dir: string): number {
 
 function fixturesView(): unknown {
   const fx = fixturePaths()
+  const run = readRunFile(fx.runPath)
   const paper = existsSync(fx.paperPath) ? readPaper(fx.paperPath) : null
-  const rosterPath = join(fx.dataRoot, 'students.json')
-  const roster = existsSync(rosterPath)
-    ? (JSON.parse(readFileSync(rosterPath, 'utf8')) as { students?: unknown })
+  const roster = existsSync(fx.rosterPath)
+    ? (JSON.parse(readFileSync(fx.rosterPath, 'utf8')) as { students?: unknown })
     : { students: [] }
   const subsDir = join(fx.dataRoot, 'submissions')
   const batchesDir = join(fx.dataRoot, 'batches')
@@ -441,15 +496,20 @@ function fixturesView(): unknown {
     configPath: fx.configPath,
     dataRoot: fx.dataRoot,
     examId: fx.examId,
+    // 状态与时间轴只认 run.json（ADR-030）；试卷文件只贡献"卷名"
+    run:
+      run === null
+        ? null
+        : {
+            status: run.status,
+            startAt: run.startAt,
+            endAt: run.endAt,
+            publishedAt: run.publishedAt,
+          },
     paper:
       paper === null
         ? null
-        : {
-            file: `${fx.examId}-paper.json`,
-            title: String(paper.title ?? ''),
-            startAt: String(paper.startAt ?? ''),
-            endAt: String(paper.endAt ?? ''),
-          },
+        : { file: basename(fx.paperPath), title: String(paper.title ?? '') },
     students: Array.isArray(roster.students) ? roster.students : [],
     submissions: { students: countDirs(subsDir), files: countFiles(subsDir) },
     batches,
@@ -463,19 +523,32 @@ async function restartProc(id: string): Promise<void> {
   await startProc(id)
 }
 
-/** 「30 秒后开考」：改试卷的时间轴（内容一个字不碰），然后重启服务端 */
-async function startInThirtySeconds(): Promise<{ startAt: string; endAt: string }> {
+/**
+ * 「30 秒后开考」：改**场次**（`run.json`）的时间轴并置为 `ready`，然后重启服务端。
+ *
+ * 为什么连状态一起改：`idle` 的场次学生连登录页都进不去，只改开考时刻什么也看不到。
+ * 这一步等价于管理端的「准备开始考试 + 把开考定在 30 秒后」。
+ * 试卷文件一个字不碰。
+ */
+async function startInThirtySeconds(): Promise<{ startAt: string; endAt: string; status: string }> {
   const fx = fixturePaths()
   assertFixtureDir(fx.dataRoot)
-  if (!existsSync(fx.paperPath)) throw new Error(`找不到试卷：${fx.paperPath}`)
-  const paper = readPaper(fx.paperPath)
+  const run = readRunFile(fx.runPath)
+  if (run === null) throw new Error(`找不到场次文件：${fx.runPath}`)
   const start = new Date(Date.now() + 30_000)
   const end = new Date(start.getTime() + 20 * 60_000)
-  paper.startAt = isoLocal(start)
-  paper.endAt = isoLocal(end)
-  writeFileSync(fx.paperPath, JSON.stringify(paper, null, 2), 'utf8')
+  const next: RunFile = {
+    ...run,
+    status: 'ready',
+    startAt: isoLocal(start),
+    endAt: isoLocal(end),
+    publishedAt: run.status === 'idle' ? isoLocal(new Date()) : (run.publishedAt ?? isoLocal(new Date())),
+    startedAt: null,
+    endedAt: null,
+  }
+  writeFileSync(fx.runPath, JSON.stringify(next, null, 2), 'utf8')
   await restartProc('server')
-  return { startAt: String(paper.startAt), endAt: String(paper.endAt) }
+  return { startAt: next.startAt, endAt: next.endAt, status: next.status }
 }
 
 /** 清交卷记录：删 submissions\ 与 tokens.json（token 是跟回执配套的，留着会互相矛盾）*/

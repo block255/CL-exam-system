@@ -9,20 +9,29 @@
       "action": "pack-client",
       "actionLabel": "打包绿色目录"
     },
-    { "id": "server", "title": "服务端", "hint": "发元信息 / 发卷 / 收卷 / 打批次包" },
+    { "id": "server", "title": "服务端", "hint": "服务程序本体 + 管理端窗口" },
     { "id": "grader", "title": "判题器", "hint": "读批次包，跑隐藏用例出成绩" },
     { "id": "editor", "title": "试卷编辑器", "hint": "出卷：题面、答案、隐藏用例" }
   ],
   "processes": [
     {
       "id": "server",
-      "name": "考试服务",
+      "name": "考试服务（预设数据）",
       "group": "server",
-      "hint": "发元信息 / 登录 / 发卷 / 收卷（:8080）",
+      "hint": "无窗口；数据根 _cache\\server-test。与下面那张卡二选一",
       "script": "dev:server",
       "port": 8080,
       "health": "http://127.0.0.1:8080/api/meta",
       "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/_cache/server-test/server.json" }
+    },
+    {
+      "id": "admin",
+      "name": "管理端（桌面端）",
+      "group": "server",
+      "hint": "开窗口，服务由它自己拉起（新场次建在 dataRootBase 下）。与上面那张卡二选一",
+      "kind": "exe",
+      "entry": "${RUN}/admin/runtime/HUST-Exam-Admin.exe",
+      "args": ["${RUN}/admin/app"]
     },
     {
       "id": "client",

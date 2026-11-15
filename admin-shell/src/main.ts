@@ -38,7 +38,9 @@ import {
   clearTokens,
   copyPaperInto,
   defaultRun,
+  ensureAdminToken,
   probeLedger,
+  readAdminToken,
   readPaperBrief,
   readRun,
   resetDataRoot,
@@ -72,16 +74,12 @@ const state: ShellState = { dataRoot: null, paper: null, roster: null }
 const server = new ExamServer((line) => logger.raw(line))
 
 /**
- * 管理口令：传给服务端、绝不给渲染进程。
+ * 管理口令**不在这里**：它跟数据根走（`<dataRoot>\admin-token.txt`，见 `管理端.md` §8.2）。
  *
- * **必须持久化**：面板崩了重开时要能接上那个还在跑的服务（§8.2）。
- * 每次启动现生成一个新串的话，重开的面板连不上旧服务——"接上"就成了空话。
+ * 早先是壳生成一串、存进自己的 `session.json`。问题在于起服务的入口不止一个：
+ * 开发控制台也会起服务，它拿不到壳的那串口令，于是"服务在跑、管理接口全 403"。
+ * 现在谁先起服务谁把口令写进数据根，之后所有入口读同一份。
  */
-let adminToken = ''
-
-function newToken(): string {
-  return process.pid.toString(36) + Math.random().toString(36).slice(2, 12)
-}
 
 let win: BrowserWindow | null = null
 let closing = false
@@ -89,24 +87,25 @@ let busy = false
 
 function loadSession(): void {
   try {
-    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as { dataRoot?: unknown; adminToken?: unknown }
+    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as { dataRoot?: unknown }
     if (typeof raw.dataRoot === 'string' && raw.dataRoot !== '') state.dataRoot = raw.dataRoot
-    if (typeof raw.adminToken === 'string' && raw.adminToken.length >= 8) adminToken = raw.adminToken
   } catch {
     // 第一次打开没有这个文件
-  }
-  if (adminToken === '') {
-    adminToken = newToken()
-    saveSession()
   }
 }
 
 function saveSession(): void {
   try {
-    writeFileSync(SESSION_PATH, JSON.stringify({ dataRoot: state.dataRoot, adminToken }), 'utf8')
+    writeFileSync(SESSION_PATH, JSON.stringify({ dataRoot: state.dataRoot }), 'utf8')
   } catch {
     // 记不住上次的目录不算故障
   }
+}
+
+/** 当前数据根的管理口令；没有目录 / 还没生成 → 空串（调用方按"没有口令"处理）*/
+async function currentAdminToken(): Promise<string> {
+  if (state.dataRoot === null) return ''
+  return (await readAdminToken(state.dataRoot)) ?? ''
 }
 
 // ── 快照：页面要的一切 ──────────────────────────────────
@@ -114,7 +113,8 @@ function saveSession(): void {
 async function snapshot(): Promise<unknown> {
   const run = state.dataRoot === null ? null : await readRun(state.dataRoot)
   const ledger = state.dataRoot === null ? null : await probeLedger(state.dataRoot)
-  const up = (await server.meta(500)) !== null
+  const token = state.dataRoot === null ? null : await readAdminToken(state.dataRoot)
+  const probe = await server.probe(token ?? '')
   return {
     version: app.getVersion(),
     dataRoot: state.dataRoot,
@@ -123,7 +123,13 @@ async function snapshot(): Promise<unknown> {
     roster: state.roster,
     run,
     ledger,
-    server: { up, owned: server.owned },
+    server: {
+      up: probe.up,
+      owned: server.owned,
+      // 有服务但管理接口不通 = 口令对不上；`remoteDataRoot` 与 `dataRoot` 不同 = 不是这个场次
+      adminOk: probe.adminUp,
+      remoteDataRoot: probe.state?.server.dataRoot ?? null,
+    },
   }
 }
 
@@ -240,7 +246,7 @@ async function requestClose(): Promise<void> {
       const { response } = win === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(win, options)
       if (response !== 0) return
       closing = true
-      await server.stop(adminToken)
+      await server.stop(await currentAdminToken())
       exitNow()
       return
     }
@@ -261,7 +267,7 @@ async function requestClose(): Promise<void> {
     if (response !== 0) return
 
     closing = true
-    const result = await server.stop(adminToken)
+    const result = await server.stop(await currentAdminToken())
     shellLog(`[shell] 停服务：${result.detail}`)
     exitNow()
   } finally {
@@ -372,13 +378,13 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('admin:unpublish', async () => {
-    const result = await server.stop(adminToken)
+    const result = await server.stop(await currentAdminToken())
     shellLog(`[shell] 撤销发布：${result.detail}`)
     return { ok: true, data: { detail: result.detail } }
   })
 
   ipcMain.handle('admin:shutdownServer', async () => {
-    const result = await server.stop(adminToken)
+    const result = await server.stop(await currentAdminToken())
     return { ok: true, data: { detail: result.detail } }
   })
 
@@ -393,10 +399,16 @@ function registerIpc(): void {
     const stateBody = await adminCall('/admin/state')
     const studentsBody = await adminCall('/admin/students')
     const up = (await server.meta(500)) !== null
+    const adminState = stateBody.ok ? (stateBody.data as AdminState) : null
     return {
-      state: stateBody.ok ? (stateBody.data as AdminState) : null,
+      state: adminState,
       students: studentsBody.ok ? ((studentsBody.data ?? []) as AdminStudentRow[]) : [],
-      server: { up, owned: server.owned },
+      server: {
+        up,
+        owned: server.owned,
+        adminOk: adminState !== null,
+        remoteDataRoot: adminState?.server.dataRoot ?? null,
+      },
     }
   })
 
@@ -417,11 +429,16 @@ async function adminCall(
     !path.endsWith('/batch') &&
     !path.endsWith('/export')
 
+  const token = await currentAdminToken()
+  if (token === '') {
+    return { ok: false, status: 0, data: null, error: '还没有管理口令（数据根里没有 admin-token.txt，先发布一次会生成）' }
+  }
+
   try {
     const res = await fetch(`http://127.0.0.1:${ADMIN_PORT}${path}`, {
       method: isGet ? 'GET' : 'POST',
       headers: {
-        'x-admin-token': adminToken,
+        'x-admin-token': token,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -483,10 +500,12 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   })
   shellLog(`[shell] 场次文件已写：${dataRoot}`)
 
-  // ③ 起服务（已经有就接上）
+  // ③ 起服务：已经有同一个场次的服务就接上，别人的（另一个数据根/口令不对）就报错不接管
   const repo = await repoRoot()
-  const failure = await server.ensure({ repo, dataRoot, token: adminToken })
-  if (failure !== null) throw new Error(failure)
+  const token = await ensureAdminToken(dataRoot)
+  const ensured = await server.ensure({ repo, dataRoot, token })
+  if (!ensured.ok) throw new Error(ensured.reason)
+  if (ensured.adopted) shellLog('[shell] 接上了已经在跑的服务（没有重启它）')
 
   // ④ 确认它活着且真的是 idle
   const meta = await server.meta(1200)
@@ -496,7 +515,7 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   // ⑤ 发布
   const published = await adminCall('/admin/prepare')
   if (!published.ok) {
-    await server.stop(adminToken)
+    await server.stop(token)
     throw new Error(`发布失败：${published.error ?? '未知原因'}`)
   }
   shellLog('[shell] 已发布（status: ready）')

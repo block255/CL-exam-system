@@ -1,7 +1,13 @@
-# HUST C 语言上机考试 · 学生客户端
+# HUST C 语言上机考试系统
 
-> 状态：**开发中**（2026-11-09）。工作台外壳与 Monaco 编辑器已可运行；
-> 编译运行、登录、交卷尚未接入。
+> 状态：**开发中**（2026-11-15）。**四个程序**：
+> 客户端（登录 → 待考 → 答题 → 交卷，桌面绿色目录与浏览器两形态）、
+> 考试服务（五个学生端点 + `/admin/*` 管理接口 + 批次包）、
+> 考试服务管理端（场次 / 监考 / 收卷 + 名单导入）、
+> 开发控制台（进程起停、日志、测试数据）。
+> **判题器与试卷编辑器还没有代码**（各三份设计已定稿）。
+>
+> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261115.md)。
 
 Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引擎。
 
@@ -11,8 +17,14 @@ Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引�
 |---|---|
 | [`app/`](app/) | 前端：React + TypeScript + Vite + Monaco（web 与 electron 渲染进程共用） |
 | [`engine/`](engine/) | 引擎：Node + TypeScript，编译 / 运行 / LSP 网关 / WS 协议 |
+| [`server/`](server/) | 考试服务：发元信息 / 登录 / 发卷 / 收卷 / 批次包 / 管理接口 |
 | [`desktop/`](desktop/) | Electron 主进程：开窗口、拉起引擎（引擎不塞进主进程） |
-| [`packages/shared/`](packages/shared/) | 前端与引擎的唯一契约层（协议版本、DTO、方法名） |
+| [`console-shell/`](console-shell/) | 开发控制台的 Electron 壳（后端在 `scripts/console/`） |
+| [`admin-shell/`](admin-shell/) | 管理端的 Electron 壳；页面在 [`admin-ui/`](admin-ui/) |
+| [`packages/shared/`](packages/shared/) | 四个程序的唯一契约层（协议版本、DTO、方法名） |
+| [`packages/runner-core/`](packages/runner-core/) | 编译 / 运行 / 语言包（引擎、判题器、编辑器共用） |
+| [`packages/roster-import/`](packages/roster-import/) | 名单导入（xlsx / csv → 学生列表），管理端用 |
+| [`packages/desktop-kit/`](packages/desktop-kit/) | 三个 Electron 壳共用的边缘能力（单实例 / 窗口 / 日志 / 路径） |
 | [`scripts/`](scripts/) | 开发与构建脚本（`.ps1` 带 BOM、`.cmd` 不带） |
 | [`tools/`](tools/) | 第三方二进制（clangd / pyright / MinGW），**脚本生成、不入库** |
 | [`notes/`](notes/) | 文档：design（规格）/ dev_log / handover / lessons |
@@ -48,7 +60,7 @@ scripts\dev.cmd desktop
 
 ## 文档
 
-- 架构与决策：[`notes/design/架构方案.md`](notes/design/架构方案.md)
+- 架构与决策：[`notes/design/00-总览.md`](notes/design/00-总览.md)
 - 文档索引与权威顺序：[`notes/README.md`](notes/README.md)
 - 协作规范：[`CONTRIBUTING.md`](CONTRIBUTING.md)
 - AI agent 约束：[`AGENTS.md`](AGENTS.md)

@@ -5,12 +5,13 @@
  *
  * | 差异 | 这里怎么做 |
  * |---|---|
- * | 服务要带管理口令 | spawn 时给 `HUST_EXAM_ADMIN_TOKEN`，壳是父进程才知道它 |
- * | 可能早就有一个在跑 | 先探 `/api/meta`：通了就是**接上**（崩溃后重开面板，§8.2），不重启 |
+ * | 服务要带管理口令 | 口令在**数据根**里（`admin-token.txt`），spawn 时经环境变量传进去（§8.2） |
+ * | 可能早就有一个在跑 | 先探两下：`/api/meta`（有没有服务）＋ `/admin/state`（口令对不对、是不是这个场次）|
  * | 关面板要停它 | 先 `/admin/unpublish` 吊销学生，再 `/admin/shutdown` 让它自己优雅退出 |
  * | 崩溃后服务**不许**跟着死 | 子进程脱离；这里不做自动重启，只在界面上说清楚 |
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { resolve } from 'node:path'
 import type { AdminState, ExamMeta } from '@hust-exam/shared'
 
 export interface ServerProbe {
@@ -20,9 +21,20 @@ export interface ServerProbe {
   meta: ExamMeta | null
   /** 管理接口通不通（口令不对也是 false）*/
   adminUp: boolean
+  /** `/admin/state` 的内容：判"是不是这个场次"要靠它里面的 `server.dataRoot` */
+  state: AdminState | null
   /** 这次的服务是不是我们拉起来的 */
   owned: boolean
   pid: number | null
+}
+
+/** 起服务这件事的结局：接上了 / 我们起的 / 起不来（说清为什么）*/
+export type EnsureOutcome = { ok: true; adopted: boolean } | { ok: false; reason: string }
+
+/** 比路径时用：Windows 大小写不敏感，末尾反斜杠不算差异 */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => resolve(p).replace(/[\\/]+$/, '').toLowerCase()
+  return norm(a) === norm(b)
 }
 
 function sleep(ms: number): Promise<void> {
@@ -84,16 +96,22 @@ export class ExamServer {
       up: meta !== null,
       meta,
       adminUp: state !== null,
+      state,
       owned: this.child !== null,
       pid: this.pid,
     }
   }
 
   /**
-   * 起服务并等它活。
+   * 起服务并等它活；**已经有一个在跑的时候，先判清能不能接**。
    *
-   * **已经有服务在跑就直接接上**，不硬起第二个（`EADDRINUSE` 会崩一脸）。
-   * @returns `null` = 就绪；否则是给人看的失败原因
+   * 三种结局（`管理端.md` §8.2）：
+   *  - 没人应答 → 我们自己起（`adopted: false`）
+   *  - 有服务、口令对得上、`dataRoot` 同一个 → 接上（`adopted: true`），**不重启、不改时间**
+   *  - 有服务但口令/数据根不对 → `ok: false` 并说清原因，**绝不硬接管**
+   *
+   * 第三种是最要紧的一条：开发控制台起的测试场次也占着 8080，
+   * 硬接上去会变成"页面打开了但一个数据都读不到"，比报错难查得多。
    */
   async ensure(input: {
     repo: string
@@ -101,10 +119,32 @@ export class ExamServer {
     token: string
     /** 探活上限，考前有时间可以慢慢等 */
     waitMs?: number
-  }): Promise<string | null> {
-    if ((await this.meta()) !== null) {
-      this.log('[server] 8080 上已有服务，直接接上（不重启）')
-      return null
+  }): Promise<EnsureOutcome> {
+    const meta = await this.meta()
+    if (meta !== null) {
+      const state = await this.adminState(input.token)
+      if (state === null) {
+        this.log('[server] 8080 上有服务，但管理接口调不通')
+        return {
+          ok: false,
+          reason:
+            `8080 上有个服务在跑（场次 ${meta.exam?.examId ?? '未知'}），但管理口令对不上。\n` +
+            `多半是开发控制台起的：它的卡片不带口令。\n` +
+            `先去控制台把「考试服务（预设数据）」停掉，或者让两边用同一个口令（数据根里的 admin-token.txt）。`,
+        }
+      }
+      if (!samePath(state.server.dataRoot, input.dataRoot)) {
+        this.log('[server] 8080 上那个服务用的是另一个数据根，不接管')
+        return {
+          ok: false,
+          reason:
+            `8080 上那个服务用的是另一个数据根，不接管：\n` +
+            `  它的：${state.server.dataRoot}\n  本面板：${input.dataRoot}\n` +
+            `最典型的是开发控制台里的测试场次，先去停掉它。`,
+        }
+      }
+      this.log('[server] 已有本场次的服务在跑，直接接上（不重启）')
+      return { ok: true, adopted: true }
     }
 
     const entry = `${input.repo}\\server\\src\\index.ts`
@@ -126,7 +166,8 @@ export class ExamServer {
     const pipe = (chunk: Buffer): void => {
       for (const line of chunk.toString('utf8').split('\n')) {
         const text = line.trimEnd()
-        if (text !== '') this.log(`[server] ${text}`)
+        // 服务端自己每行都带 `[server]` 前缀，这里再加一次就成了 `[server] [server] …`（踩过）
+        if (text !== '') this.log(text)
       }
     }
     child.stdout?.on('data', pipe)
@@ -141,13 +182,13 @@ export class ExamServer {
     const deadline = Date.now() + (input.waitMs ?? 10_000)
     while (Date.now() < deadline) {
       await sleep(200)
-      if (this.child === null) return '服务启动后立刻退出了（看日志里的最后几行）'
+      if (this.child === null) return { ok: false, reason: '服务启动后立刻退出了（看日志里的最后几行）' }
       if ((await this.meta(800)) !== null) {
         this.log('[server] 服务已就绪')
-        return null
+        return { ok: true, adopted: false }
       }
     }
-    return '服务 10 秒内没有就绪（端口被占？看日志）'
+    return { ok: false, reason: '服务 10 秒内没有就绪（端口被占？看日志）' }
   }
 
   /**

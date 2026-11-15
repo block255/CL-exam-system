@@ -227,7 +227,18 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <span className="spacer" />
         {snap.server.up && (
           <span className="serverNote">
-            服务在跑{snap.server.owned ? '（本面板拉起）' : '（不是本面板拉起的，已接上）'}
+            服务在跑{snap.server.owned ? '（本面板拉起）' : '（不是本面板拉起的）'}
+          </span>
+        )}
+        {snap.server.up && !snap.server.adminOk && (
+          <span className="serverWarn">
+            8080 上有个服务在跑，但管理口令对不上 —— 多半是开发控制台起的。先去控制台停掉它再发布。
+          </span>
+        )}
+        {snap.server.up && snap.server.adminOk && snap.server.remoteDataRoot !== snap.dataRoot && (
+          <span className="serverWarn">
+            8080 上那个服务用的是另一个数据根（{snap.server.remoteDataRoot ?? '未知'}），不是本面板这个。
+            要接上它就「选目录」选同一个目录。
           </span>
         )}
         {status === 'ready' && (

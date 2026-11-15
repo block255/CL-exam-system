@@ -49,6 +49,17 @@ export interface RunView {
   endedAt: string | null
 }
 
+/** 8080 / 8081 上的服务是什么状态（三态判定见 `管理端.md` §8.2）*/
+export interface ServerView {
+  up: boolean
+  /** 是不是本面板拉起来的 */
+  owned: boolean
+  /** 有服务但管理接口不通 = 口令对不上（多半是开发控制台起的）*/
+  adminOk: boolean
+  /** 那个服务用的数据根；与 `Snapshot.dataRoot` 不同 = 不是这个场次 */
+  remoteDataRoot: string | null
+}
+
 export interface Snapshot {
   version: string
   dataRoot: string | null
@@ -58,7 +69,7 @@ export interface Snapshot {
   roster: RosterView | null
   run: RunView | null
   ledger: { receipts: number; batches: number; empty: boolean } | null
-  server: { up: boolean; owned: boolean }
+  server: ServerView
 }
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -77,7 +88,7 @@ export interface Bridge {
   unpublish(): Promise<ActionResult<{ detail: string }>>
   shutdown(): Promise<ActionResult<{ detail: string }>>
   resetDataRoot(): Promise<ActionResult<{ removed: string[] }>>
-  poll(): Promise<{ state: unknown; students: unknown[]; server: { up: boolean; owned: boolean } }>
+  poll(): Promise<{ state: unknown; students: unknown[]; server: ServerView }>
   admin(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: unknown; error?: string }>
 }
 

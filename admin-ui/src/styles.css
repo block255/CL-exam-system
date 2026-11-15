@@ -341,6 +341,11 @@ input:disabled {
   color: var(--fg-dim);
 }
 
+.serverWarn {
+  font-size: 12px;
+  color: #e0a030;
+}
+
 .warnbar {
   padding: 10px 14px;
   background: rgba(215, 186, 125, 0.12);

@@ -1,12 +1,12 @@
 # 贡献指南 · HUST C 语言上机考试学生客户端
 
 > 目标不是"流程好看"，而是让改动**可追溯、可验证、可交接**。
-> 架构事实源：[`notes/design/架构方案.md`](notes/design/架构方案.md)；AI 额外约束：[`AGENTS.md`](AGENTS.md)。
+> 架构事实源：[`notes/design/00-总览.md`](notes/design/00-总览.md)；AI 额外约束：[`AGENTS.md`](AGENTS.md)。
 
 ## 1. 先读什么
 
 1. [`README.md`](README.md) — 项目定位与目录
-2. [`notes/design/架构方案.md`](notes/design/架构方案.md) — **改结构前必读**
+2. [`notes/design/00-总览.md`](notes/design/00-总览.md) — **改结构前必读**
 3. [`notes/README.md`](notes/README.md) — 文档索引与权威顺序
 4. 最近的交接快照（`notes/handover/`）
 
@@ -36,7 +36,7 @@
 | `app/src/engine-client` | 与引擎的唯一通道（连接、请求、重连、错误） | 不写业务语义 |
 | `app/src/exam` | 题型渲染与判题结果展示 | 不发原始网络请求（走 engine-client） |
 | `app/src/pages` | 路由级页面（登录/答题/交卷） | 不写编辑器内部逻辑 |
-| `engine/src/*` | 见架构方案 §8 | 不认识 React，不 import 前端代码 |
+| `engine/src/*` | 见 [`00-总览.md`](notes/design/00-总览.md) §7 依赖方向 | 不认识 React，不 import 前端代码 |
 | `packages/shared` | 协议版本、DTO、方法名 | **不 import 任何运行时依赖** |
 
 依赖方向：`app → shared`、`engine → shared`、`desktop → 无`。**方向不可反转。**
