@@ -5,7 +5,14 @@
  * 接口是照 `契约/通信协议.md` 定的，等 `server/` 做出来后只要补一个 `httpSource`，
  * 状态机与页面都不用动。
  */
-import type { ExamMeta, LoginResult, Paper, Student, SubmitReceipt } from '@hust-exam/shared'
+import type {
+  ExamMeta,
+  HeartbeatResult,
+  LoginResult,
+  Paper,
+  Student,
+  SubmitReceipt,
+} from '@hust-exam/shared'
 import { mockPaper, mockStudent } from '../mock/paper'
 import type { TimeSample } from './clock'
 import { createHttpSource } from './httpSource'
@@ -31,6 +38,11 @@ export interface PaperSource {
   login(studentId: string, password: string): Promise<Fetched<{ result: LoginResult; student: Student }>>
   fetchPaper(token: string): Promise<Fetched<Paper>>
   submit(token: string, payload: SubmitPayload): Promise<Fetched<SubmitReceipt>>
+  /**
+   * 心跳：校时 + 取服务端指令（提前收卷 / 公告）+ 查"服务端收到我的卷没有"。
+   * 考试期每 10 秒一次（见 客户端/流程与状态.md）。
+   */
+  heartbeat(token: string): Promise<Fetched<HeartbeatResult>>
 }
 
 function delay(ms: number): Promise<void> {
@@ -165,6 +177,22 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
         late: false,
       }
       return sampled(receipt, 14)
+    },
+
+    /** mock 没有"老师"在投文件，所以永远没有指令 */
+    async heartbeat() {
+      await delay(20)
+      const now = Date.now()
+      const startMs = Date.parse(meta.exam.startAt)
+      const endMs = Date.parse(meta.exam.endAt)
+      const result: HeartbeatResult = {
+        phase: now < startMs ? 'before-start' : now > endMs ? 'ended' : 'in-exam',
+        endAt: meta.exam.endAt,
+        received: false,
+        commands: [],
+        autosubmitJitterSec: 0,
+      }
+      return sampled(result, 6)
     },
   }
 }

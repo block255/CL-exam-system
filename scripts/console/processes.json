@@ -4,7 +4,7 @@
   "processes": [
     {
       "id": "server",
-      "name": "收卷服务",
+      "name": "考试服务",
       "hint": "发元信息 / 登录 / 发卷 / 收卷（:8080）",
       "script": "dev:server",
       "port": 8080,

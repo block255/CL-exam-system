@@ -9,7 +9,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readTextFile } from './file.ts'
 import { join } from 'node:path'
-import { mergePolicy, type ExamPolicy, type SubmitReceipt } from '@hust-exam/shared'
+import {
+  mergePolicy,
+  type ExamPolicy,
+  type HeartbeatCommand,
+  type HeartbeatResult,
+  type SubmitReceipt,
+} from '@hust-exam/shared'
 import { bearerOf, issueToken, loadTokens, saveTokens, type TokenStore } from './auth.ts'
 import { loadConfig, submissionDirOf, type ServerConfig } from './config.ts'
 import { handlePreflight, readJsonBody, sendErr, sendOk } from './http.ts'
@@ -64,6 +70,7 @@ async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): P
   if (method === 'POST' && path === '/api/login') return login(ctx, req, res)
   if (method === 'GET' && path === '/api/paper') return paperOf(ctx, req, res)
   if (method === 'POST' && path === '/api/submit') return handleSubmit(ctx, req, res)
+  if (method === 'POST' && path === '/api/heartbeat') return heartbeat(ctx, req, res)
 
   return sendErr(res, 404, { code: 'no-such-exam', message: `没有这个接口：${method} ${path}` })
 }
@@ -168,6 +175,64 @@ async function paperOf(ctx: Context, req: IncomingMessage, res: ServerResponse):
   }
 
   sendOk(res, { paper: paper.paper })
+}
+
+// ── POST /api/heartbeat ────────────────────────────────
+//
+// 客户端在考试期每 10 秒问一次：校时 + 取指令 + 查"服务端到底收到我的卷没有"。
+//
+// 指令来源是**数据根下的两个文件**，老师/运维手工投，不需要管理后台：
+//   `force-submit.json`  存在 = 立刻交卷（应急提前收卷）
+//   `notice.json`        `{"text":"还有 10 分钟"}` = 广播一句话
+// 这两个文件的存在本身就是开关：投进去生效，删掉就恢复。考完记得删。
+
+async function readControl(config: ServerConfig, name: string): Promise<string | null> {
+  try {
+    return await readTextFile(join(config.dataRoot, name))
+  } catch {
+    return null
+  }
+}
+
+async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const token = bearerOf(req.headers.authorization)
+  if (token === null) return sendErr(res, 401, { code: 'unauth', message: '缺少 token' })
+  const record = ctx.tokens.tokens.get(token)
+  if (record === undefined) return sendErr(res, 401, { code: 'unauth', message: 'token 无效，请重新登录' })
+
+  const now = Date.now()
+  const { paper, config } = ctx
+  const phase: HeartbeatResult['phase'] =
+    now < paper.startMs ? 'before-start' : now > paper.endMs ? 'ended' : 'in-exam'
+
+  const receipt = await readReceipt(config, record.studentId)
+  const commands: HeartbeatCommand[] = []
+
+  // 已交卷就不用再催了
+  if (receipt === null) {
+    if ((await readControl(config, 'force-submit.json')) !== null) {
+      commands.push({ type: 'force-submit', reason: 'timeup' })
+    }
+  }
+
+  const noticeRaw = await readControl(config, 'notice.json')
+  if (noticeRaw !== null) {
+    try {
+      const parsed = JSON.parse(noticeRaw) as { text?: unknown }
+      const text = typeof parsed.text === 'string' ? parsed.text.trim() : ''
+      if (text !== '') commands.push({ type: 'notice', text })
+    } catch {
+      // 文件写坏了就当没有，不要把学生卡住
+    }
+  }
+
+  sendOk(res, {
+    phase,
+    endAt: paper.paper.endAt,
+    received: receipt !== null,
+    commands,
+    autosubmitJitterSec: config.autosubmitJitterSec,
+  } satisfies HeartbeatResult)
 }
 
 // ── 已交卷判断 ─────────────────────────────────────────

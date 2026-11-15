@@ -17,7 +17,7 @@ import Workbench from './workbench/Workbench'
  */
 export default function App() {
   const session = useSession()
-  const { phase, paper, student, offsetMs, error } = session.state
+  const { phase, paper, student, offsetMs, error, forceSubmitAt, notice } = session.state
 
   const page =
     (phase === 'inExam' || phase === 'submitting') && paper !== null && student !== null ? (
@@ -26,7 +26,8 @@ export default function App() {
         student={student}
         offsetMs={offsetMs}
         submitting={phase === 'submitting'}
-        notice={error}
+        notice={error ?? notice}
+        forceSubmitAt={forceSubmitAt}
         onSubmit={(examState, reason) => void session.submit(examState, reason)}
       />
     ) : phase === 'login' ? (

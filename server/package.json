@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "收卷服务：发元信息、登录、发卷、收卷、打批次包。一行学生代码都不跑",
+  "description": "考试服务：发元信息、登录、发卷、收卷、打批次包。一行学生代码都不跑",
   "main": "./src/index.ts",
   "scripts": {
     "dev": "node --watch src/index.ts",

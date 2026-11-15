@@ -6,7 +6,7 @@
  *
  * **锁定从进入登录页开始**（不是开考）——首页阶段不锁，否则连不上服务器就退不出来。
  */
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mergePolicy } from '@hust-exam/shared'
 import type {
   ExamMeta,
@@ -45,6 +45,10 @@ export interface SessionState {
   stale: StaleSession[]
   /** 进入考试页的时刻（交卷包里的 startedAt） */
   startedAt: string | null
+  /** 服务端要求立刻交卷（应急提前收卷）；每次下发一个新时刻 */
+  forceSubmitAt: string | null
+  /** 服务端广播的一句话（如"还有 10 分钟"） */
+  notice: string | null
 }
 
 export interface Session {
@@ -68,6 +72,9 @@ export interface Session {
 /** 校时采样几次；取 rtt 最小的那一次 */
 const TIME_SAMPLES = 5
 
+/** 心跳间隔：10 秒（契约约定）。太密会给服务端添压力，太疏指令下发不及时 */
+const HEARTBEAT_MS = 10_000
+
 export function useSession(): Session {
   const sourceRef = useRef<PaperSource | null>(null)
   const tokenRef = useRef<string | null>(null)
@@ -84,6 +91,8 @@ export function useSession(): Session {
     offsetMs: 0,
     stale: [],
     startedAt: null,
+    forceSubmitAt: null,
+    notice: null,
   }))
 
   const source = useCallback((): PaperSource => {
@@ -254,6 +263,56 @@ export function useSession(): Session {
   const backToExam = useCallback(() => {
     setState((s) => ({ ...s, phase: 'inExam' }))
   }, [])
+
+  /**
+   * 心跳：考中/待考前每 10 秒问一次服务端。
+   *
+   * 三件事：反复校时（防长时间漂移）、收指令（提前收卷 / 公告）、
+   * 将来还能查"服务端收到我的卷没有"（ACK 丢了时的补救）。
+   *
+   * **失败不打扰学生**：网络抖一下很正常，下一轮再看；真正要紧的是时间到自动交卷，
+   * 那条路不依赖心跳。
+   */
+  useEffect(() => {
+    if (state.phase !== 'inExam' && state.phase !== 'waiting') return
+    const token = tokenRef.current
+    if (token === null) return
+
+    let stopped = false
+    let lastNotice: string | null = null
+
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await source().heartbeat(token)
+        if (stopped) return
+
+        const nextOffset = offsetOf(res.sample)
+        setState((s) => ({
+          ...s,
+          // 只在偏差明显时才改，否则倒计时会跟着网络抖动每 10 秒跳一下
+          offsetMs: Math.abs(nextOffset - s.offsetMs) > 500 ? nextOffset : s.offsetMs,
+        }))
+
+        for (const command of res.data.commands) {
+          if (command.type === 'force-submit') {
+            setState((s) => (s.phase === 'inExam' ? { ...s, forceSubmitAt: new Date().toISOString() } : s))
+          } else if (command.type === 'notice' && command.text !== lastNotice) {
+            lastNotice = command.text
+            setState((s) => ({ ...s, notice: command.text }))
+          }
+        }
+      } catch {
+        // 心跳失败静默：下一轮再说
+      }
+    }
+
+    void tick()
+    const timer = window.setInterval(() => void tick(), HEARTBEAT_MS)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [source, state.phase])
 
   return useMemo(
     () => ({ state, connect, login, enterExam, resumePaper, submit, discardStale, backToExam }),

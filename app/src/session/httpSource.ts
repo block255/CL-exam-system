@@ -7,6 +7,7 @@
 import type {
   ApiResponse,
   ExamMeta,
+  HeartbeatResult,
   LoginResult,
   Paper,
   Student,
@@ -86,6 +87,10 @@ export function createHttpSource(baseUrl: string): PaperSource {
     async fetchPaper(token) {
       const res = await request<{ paper: Paper }>('/api/paper', { token })
       return { data: res.data.paper, sample: res.sample }
+    },
+
+    heartbeat(token) {
+      return request<HeartbeatResult>('/api/heartbeat', { method: 'POST', token })
     },
 
     async submit(token, payload) {

@@ -1,9 +1,9 @@
 {
-  "name": "hust-cl-exam-client",
+  "name": "hust-cl-exam",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "HUST C 语言上机考试学生客户端（Windows + Web，VS Code 手感编辑器）",
+  "description": "HUST C 语言上机考试系统（monorepo：客户端 / 考试服务 / 试卷编辑器 / 判题器）",
   "packageManager": "pnpm@11.21.0",
   "engines": {
     "node": ">=22.18"

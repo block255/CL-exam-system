@@ -30,11 +30,21 @@ export interface WorkbenchProps {
   submitting: boolean
   /** 交卷失败的提示 */
   notice: string | null
+  /** 服务端要求立刻交卷（提前收卷）；每次下发一个新时刻，用来去重 */
+  forceSubmitAt?: string | null
   /** 交给会话层去打包与上传；考试页不自己发请求 */
   onSubmit: (state: ExamState, reason: 'manual' | 'timeup') => void
 }
 
-export default function Workbench({ paper, student, offsetMs, submitting, notice, onSubmit }: WorkbenchProps) {
+export default function Workbench({
+  paper,
+  student,
+  offsetMs,
+  submitting,
+  notice,
+  forceSubmitAt = null,
+  onSubmit,
+}: WorkbenchProps) {
   const exam = useExam(paper)
   const { state, current } = exam
   // 解构出稳定的回调引用：exam 对象每次渲染都是新的，直接拿它当依赖会让 effect 反复重建
@@ -212,6 +222,15 @@ export default function Workbench({ paper, student, offsetMs, submitting, notice
     timeUpFired.current = true
     submitWith('timeup')
   }, [remaining, submitting, submitWith])
+
+  // 服务端要求提前收卷：同一个时刻只交一次（时刻变了下一次才有意义）
+  const forceFired = useRef<string | null>(null)
+  useEffect(() => {
+    if (forceSubmitAt === null || submitting) return
+    if (forceFired.current === forceSubmitAt) return
+    forceFired.current = forceSubmitAt
+    submitWith('timeup')
+  }, [forceSubmitAt, submitting, submitWith])
 
   const onChoose = useCallback(
     (subId: string, value: number[]) => {
