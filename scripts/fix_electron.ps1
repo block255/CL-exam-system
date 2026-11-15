@@ -22,16 +22,21 @@ if (-not (Test-Path -LiteralPath $zip)) {
   throw "找不到 Electron 发行包：$zip`n（references\ 是手工下载物，不入库）"
 }
 
+# 找 electron 包。本项目 nodeLinker=hoisted，包平铺在根 node_modules 下；
+# 若哪天改回隔离布局（node_modules\.pnpm\electron@*），也一并兼容。
+$candidates = @()
+$flat = Join-Path $repo 'node_modules\electron'
+if (Test-Path -LiteralPath (Join-Path $flat 'package.json')) { $candidates += $flat }
+
 $pnpmDir = Join-Path $repo 'node_modules\.pnpm'
-if (-not (Test-Path -LiteralPath $pnpmDir)) {
-  throw '还没有 node_modules：先跑 scripts\dev.cmd install'
+if (Test-Path -LiteralPath $pnpmDir) {
+  $candidates += Get-ChildItem -LiteralPath $pnpmDir -Directory -Filter 'electron@*' |
+    ForEach-Object { Join-Path $_.FullName 'node_modules\electron' } |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'package.json') }
 }
 
-$pkgs = Get-ChildItem -LiteralPath $pnpmDir -Directory -Filter 'electron@*' |
-  ForEach-Object { Join-Path $_.FullName 'node_modules\electron' } |
-  Where-Object { Test-Path -LiteralPath (Join-Path $_ 'package.json') }
-
-if (-not $pkgs) { throw '在 node_modules\.pnpm 里找不到 electron 包：先跑 scripts\dev.cmd install' }
+if (-not $candidates) { throw '在 node_modules 里找不到 electron 包：先跑 scripts\dev.cmd install' }
+$pkgs = $candidates
 
 foreach ($pkg in $pkgs) {
   $pkgVersion = (Get-Content -LiteralPath (Join-Path $pkg 'package.json') -Raw | ConvertFrom-Json).version

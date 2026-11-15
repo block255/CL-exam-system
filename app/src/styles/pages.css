@@ -201,3 +201,49 @@
 .pg-inline-btn:hover {
   background: rgba(255, 255, 255, 0.08);
 }
+/* ── 引擎状态条 ─────────────────────────────────────────────
+ * 只在桌面壳里出现（浏览器里 isDesktop === false，组件不渲染）。
+ * 固定在底部居中：避开工作台顶栏，也不会盖住题面。
+ */
+.engine-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(920px, calc(100% - 32px));
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: #d7ba7d;
+  color: #1e1e1e;
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.engine-banner--bad {
+  background: #f48771;
+}
+
+.engine-banner__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.engine-banner__text {
+  font-weight: 600;
+}
+
+.engine-banner__hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  opacity: 0.7;
+}

@@ -20,6 +20,8 @@ packages/*/dist/
 # ── 发布产物：目录保留、内容不入库 ──────────────────
 dist/*
 !dist/.gitkeep
+# 客户端绿色目录（scripts\pack_client.ps1 产出，400 MB 级）
+dist-client/
 
 # ── 第三方二进制（体积大，由 scripts\fetch_tools.ps1 生成）──
 tools/*

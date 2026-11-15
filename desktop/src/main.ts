@@ -1,20 +1,80 @@
 /**
- * Electron 主进程（骨架版）。
+ * 客户端桌面壳（Electron 主进程）。
  *
- * 职责边界（详见 notes/design/架构方案.md）：
- *  - 壳：开窗口、读环境变量、决定加载开发服务器还是构建产物
- *  - 引擎：**这里将来要拉起引擎子进程**（不是塞进主进程），并把它上报的端口告诉渲染进程
+ * 职责只有四件：开窗口、拉起引擎、把引擎状态告诉界面、退出时收干净。
+ * **不含任何产品逻辑** —— 界面与答题都在 `app/`，编译与运行都在 `engine/`。
  *
- * 现在只做「能开一个窗口」，引擎接线在 engine 批次里加。
+ * 三条容易踩的坑（都是实测过的，别改回去）：
+ *  1. `userData` 必须显式指到 LOCALAPPDATA。默认是 `%APPDATA%\Electron`，
+ *     机房开了漫游配置会把这个目录同步到服务器（几百 MB 的 profile → 登录卡死）。
+ *  2. 端口被自己的引擎占着时要**复用**，不要硬起第二个。
+ *  3. 窗口先显示、引擎后启动。反过来做，引擎起不来时用户看到的就是白屏。
  */
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
+import { initLogs, logEngine, logInfo } from './log'
+import { resolvePaths } from './paths'
 
-/** 开发期指向 Vite（默认 5730）；不设则加载 app/dist 的构建产物 */
-const DEV_URL = process.env.HUST_EXAM_DEV_URL
+const paths = resolvePaths()
+const ENGINE_PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
+
+// 越早越好：Chromium 的 profile 位置一旦定下就改不了
+app.setPath('userData', paths.userData)
+
+let win: BrowserWindow | null = null
+let supervisor: EngineSupervisor | null = null
+let lastStatus: EngineStatus = { state: 'starting', port: ENGINE_PORT }
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  // 已有一个实例：直接退出，由那个实例把窗口提到前面
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (win === null) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+  void app.whenReady().then(bootstrap)
+}
+
+async function bootstrap(): Promise<void> {
+  // 打开 Chromium 的无障碍树。两个用处：
+  //  1. 机器可读：排查时能用 UIA 看到界面上的文字（否则盲操作只有截图）
+  //  2. 无障碍：真有阅读器需求时不用再改
+  // 必须在 app ready 之后调（提前调会抛 "can only be called after app is ready"）。
+  app.setAccessibilitySupportEnabled(true)
+
+  const logs = initLogs(paths.logDir)
+  logInfo('app', `版本 ${app.getVersion()}（dev=${String(paths.dev)}）`)
+  logInfo('app', `前端 ${paths.webIndex}`)
+  logInfo('app', `工具链 ${paths.toolsRoot}`)
+  logInfo('app', `数据 ${paths.dataRoot}`)
+  logInfo('app', `日志 ${logs.main} / ${logs.engine}`)
+
+  ipcMain.handle('engine:status', () => lastStatus)
+  createWindow()
+
+  supervisor = new EngineSupervisor({
+    entry: paths.engineEntry,
+    toolsRoot: paths.toolsRoot,
+    dataRoot: paths.dataRoot,
+    port: ENGINE_PORT,
+    onChange: (status) => {
+      lastStatus = status
+      logInfo('engine', status.message === undefined ? status.state : `${status.state} — ${status.message}`)
+      if (win !== null && !win.isDestroyed()) win.webContents.send('engine:status', status)
+    },
+    log: (scope, text) => logInfo(scope, text),
+    logEngine: (chunk) => logEngine(chunk),
+  })
+
+  void supervisor.start()
+}
 
 function createWindow(): void {
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
@@ -26,26 +86,36 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // 桥里需要的两个静态值，走启动参数最省事（同步、无需 IPC 往返）
+      additionalArguments: [`--hust-log-dir=${paths.logDir}`, `--hust-version=${app.getVersion()}`],
     },
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => win?.show())
 
-  if (DEV_URL) {
-    void win.loadURL(DEV_URL)
+  // 页面加载完再补发一次当前状态：否则"壳已经 ready、页面才加载"时界面会停在启动中
+  win.webContents.on('did-finish-load', () => {
+    if (win !== null && !win.isDestroyed()) win.webContents.send('engine:status', lastStatus)
+  })
+
+  win.on('closed', () => {
+    win = null
+  })
+
+  const devUrl = process.env.HUST_EXAM_DEV_URL
+  if (devUrl !== undefined && devUrl !== '') {
+    logInfo('app', `加载开发服务器 ${devUrl}`)
+    void win.loadURL(devUrl)
   } else {
-    // 产物路径：desktop/dist/main.cjs → ../../app/dist/index.html
-    void win.loadFile(join(__dirname, '..', '..', 'app', 'dist', 'index.html'))
+    void win.loadFile(paths.webIndex)
   }
 }
 
-app.whenReady().then(() => {
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+app.on('window-all-closed', () => {
+  app.quit()
 })
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+// 退出前收干净：不复用的话，引擎一起结束（复用的那个不归我们管）
+app.on('before-quit', () => {
+  supervisor?.stop()
 })

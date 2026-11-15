@@ -1,0 +1,71 @@
+/**
+ * 桌面壳（Electron）注入的桥。
+ *
+ * **浏览器里没有这个对象**，所以每个字段都必须有回落值 —— 同一份前端产物
+ * 既跑在 `http://localhost:5730`（开发/测验）也跑在壳里的 `file://`（正式形态）。
+ *
+ * 壳的职责边界（见 notes/design/客户端/架构.md §壳）：
+ * 只管窗口、进程、日志、生命周期；**不掺和任何产品逻辑**。
+ * 所以这里只有四个只读信息 + 一个状态订阅，没有"随便什么都能调"的通配接口。
+ */
+
+/** 引擎在壳里的一生。`ready` 之外的状态，界面上都该让用户看见。 */
+export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
+
+export interface EngineStatus {
+  state: EngineState
+  /** 引擎实际监听的端口（壳可能就是复用了已在跑的那个） */
+  port: number
+  /** 给人看的一句话；`failed` 时是原因 */
+  message?: string
+}
+
+interface ShellBridge {
+  platform: string
+  appVersion: string
+  /** 日志目录（老师/学生机器出问题要能取） */
+  logPath: string
+  /** 当前引擎状态快照：壳可能在页面加载前就已就绪，订阅只能拿到之后的变化 */
+  getEngineStatus(): EngineStatus
+  /** 订阅引擎状态；返回取消订阅函数 */
+  onEngineStatus(listener: (status: EngineStatus) => void): () => void
+}
+
+declare global {
+  interface Window {
+    hustExam?: ShellBridge
+  }
+}
+
+const bridge: ShellBridge | undefined = typeof window === 'undefined' ? undefined : window.hustExam
+
+/** 是否跑在桌面壳里（浏览器里为 false，界面据此决定要不要显示壳相关提示） */
+export const isDesktop = bridge !== undefined
+
+/** 引擎端口：壳给了就用壳的，否则用约定的 5731（见工程配置 §4） */
+export function enginePort(): number {
+  return bridge?.getEngineStatus().port ?? 5731
+}
+
+/** 引擎 WebSocket 地址。前端只走这一条通道。 */
+export function engineWsUrl(): string {
+  return `ws://127.0.0.1:${enginePort()}/ws`
+}
+
+export function appVersion(): string {
+  return bridge?.appVersion ?? '0.1.0'
+}
+
+export function logPath(): string {
+  return bridge?.logPath ?? ''
+}
+
+/**
+ * 订阅引擎状态。浏览器里返回空取消函数，调用方可无脑调用。
+ * 订阅的同时会用当前快照先回调一次，避免"壳早就 ready 了、界面却一直以为在启动"。
+ */
+export function onEngineStatus(listener: (status: EngineStatus) => void): () => void {
+  if (bridge === undefined) return () => {}
+  listener(bridge.getEngineStatus())
+  return bridge.onEngineStatus(listener)
+}

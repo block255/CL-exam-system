@@ -5,11 +5,10 @@
  * 未连接时不会自己重试——第一次调用会尝试连接，失败就把错误抛给界面。
  */
 import { Notify, type RunEvent } from '@hust-exam/shared'
+import { enginePort, engineWsUrl } from '../shell'
 
 export type ConnectionState = 'closed' | 'connecting' | 'open'
 
-/** 引擎端口固定 5731（开发与生产同一个号，见工程配置 §4） */
-const ENGINE_URL = 'ws://127.0.0.1:5731/ws'
 const CALL_TIMEOUT_MS = 30_000
 
 interface Pending {
@@ -53,7 +52,7 @@ class EngineClient {
     this.opening = new Promise<void>((resolve, reject) => {
       let ws: WebSocket
       try {
-        ws = new WebSocket(ENGINE_URL)
+        ws = new WebSocket(engineWsUrl())
       } catch (err) {
         this.opening = null
         this.setState('closed')
@@ -70,7 +69,7 @@ class EngineClient {
       ws.onerror = () => {
         this.opening = null
         this.setState('closed')
-        reject(new Error('引擎没有响应（它启动了吗？127.0.0.1:5731）'))
+        reject(new Error(`引擎没有响应（它启动了吗？127.0.0.1:${enginePort()}）`))
       }
       ws.onclose = () => {
         this.opening = null

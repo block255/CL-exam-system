@@ -12,6 +12,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   // 显式写 root：不依赖启动时的 cwd（从仓库根、从 app\、从桌面壳里起都能命中 app\index.html）
   root: fileURLToPath(new URL('.', import.meta.url)),
+  // 相对 base：桌面壳用 loadFile() 走 file:// 打开构建产物，
+  // 绝对路径 /assets/... 在 file:// 下会解析成盘符根 → 白屏（实测 2026-11-15）
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

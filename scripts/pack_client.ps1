@@ -1,0 +1,163 @@
+﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
+#
+# 打「客户端绿色目录」：dist-client\ 里放好 Electron 运行体、前端产物、引擎、工具链，
+# 双击 HUST-Exam-Client.exe 就能用（不需要装 Node、不需要装编译器）。
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -CopyTools     # 工具链真拷贝（给别的机器）
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -SkipBuild     # 复用已有产物，只重装目录
+#
+# 为什么默认**目录联接**而不是拷贝工具链：tools\mingw 有 398 MB / 4344 个文件，
+# 每次构建都拷一遍太慢。要拿出去分发时加 -CopyTools。
+#
+# 目录形状（Electron 的约定：exe 旁边的 resources\app 就是应用根）：
+#   dist-client\
+#   ├─ HUST-Exam-Client.exe        ← 由 electron.exe 改名而来
+#   ├─ *.dll / locales / resources\default_app.asar ...
+#   ├─ resources\
+#   │  ├─ app\
+#   │  │  ├─ package.json          {"main":"main.cjs"}
+#   │  │  ├─ main.cjs / preload.cjs
+#   │  │  ├─ web\                  ← app/dist 的全部产物
+#   │  │  ├─ engine\               ← 引擎 TS 源码 + 自己的 package.json（type=module）
+#   │  │  └─ node_modules\         ← 只带 ws 与两个内部包
+#   │  └─ tools\mingw\             ← 语言包里的 {tools}
+#   └─ ...
+
+param(
+  [string]$OutDir = '',
+  [switch]$CopyTools,
+  [switch]$SkipBuild
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'env.ps1')
+
+$repo = Split-Path -Parent $PSScriptRoot
+if ($OutDir -eq '') { $OutDir = Join-Path $repo 'dist-client' }
+
+function Step([string]$text) { Write-Host "`n[pack] $text" -ForegroundColor Cyan }
+function Copy-Dir([string]$from, [string]$to) {
+  if (-not (Test-Path -LiteralPath $from)) { throw "缺少目录：$from" }
+  New-Item -ItemType Directory -Force -Path $to | Out-Null
+  # 注意用 -Path（会展开通配符）；-LiteralPath 不展开，会把 '*' 当字面文件名
+  Copy-Item -Path (Join-Path $from '*') -Destination $to -Recurse -Force
+}
+
+# ── 1. 构建 ────────────────────────────────────────────
+if (-not $SkipBuild) {
+  Step '构建共享包（引擎依赖它们的 dist）'
+  & pnpm.cmd run build:packages
+  if ($LASTEXITCODE -ne 0) { throw 'build:packages 失败' }
+
+  Step '构建前端（Vite）'
+  & pnpm.cmd --filter '@hust-exam/app' run build
+  if ($LASTEXITCODE -ne 0) { throw '前端构建失败' }
+
+  Step '构建壳（esbuild → desktop\dist）'
+  & pnpm.cmd --filter '@hust-exam/desktop' run build
+  if ($LASTEXITCODE -ne 0) { throw '壳构建失败' }
+}
+
+foreach ($need in @('app\dist\index.html', 'desktop\dist\main.cjs', 'desktop\dist\preload.cjs')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $repo $need))) { throw "缺少产物：$need（先去掉 -SkipBuild）" }
+}
+
+# ── 2. 清空输出 ────────────────────────────────────────
+Step "准备输出目录 $OutDir"
+if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# ── 3. Electron 运行体 ─────────────────────────────────
+Step '铺 Electron 运行体'
+$electronDist = Join-Path $repo 'node_modules\electron\dist'
+if (-not (Test-Path -LiteralPath (Join-Path $electronDist 'electron.exe'))) {
+  throw "没找到 Electron 运行体：$electronDist`n先跑 scripts\fix_electron.ps1"
+}
+Copy-Dir $electronDist $OutDir
+Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Path $OutDir 'HUST-Exam-Client.exe')
+
+# ── 4. 应用目录 ────────────────────────────────────────
+$app = Join-Path $OutDir 'resources\app'
+New-Item -ItemType Directory -Force -Path $app | Out-Null
+
+Step '壳的入口与预加载'
+Copy-Item -LiteralPath (Join-Path $repo 'desktop\dist\main.cjs') -Destination $app
+Copy-Item -LiteralPath (Join-Path $repo 'desktop\dist\preload.cjs') -Destination $app
+@'
+{
+  "name": "hust-exam-client",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs"
+}
+'@ | Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
+
+Step '前端产物 → resources\app\web'
+Copy-Dir (Join-Path $repo 'app\dist') (Join-Path $app 'web')
+
+Step '引擎源码 → resources\app\engine'
+Copy-Dir (Join-Path $repo 'engine\src') (Join-Path $app 'engine\src')
+# 引擎是 .ts，要靠这个 package.json 才会被当成 ESM 加载
+'{ "type": "module" }' | Set-Content -LiteralPath (Join-Path $app 'engine\package.json') -Encoding ascii
+
+Step '引擎运行时依赖（ws + 两个内部包）'
+$nm = Join-Path $app 'node_modules'
+New-Item -ItemType Directory -Force -Path (Join-Path $nm '@hust-exam') | Out-Null
+Copy-Dir (Join-Path $repo 'node_modules\ws') (Join-Path $nm 'ws')
+foreach ($pkg in @('shared', 'runner-core')) {
+  $src = Join-Path $repo "packages\$pkg"
+  $dst = Join-Path $nm "@hust-exam\$pkg"
+  New-Item -ItemType Directory -Force -Path $dst | Out-Null
+  Copy-Item -LiteralPath (Join-Path $src 'package.json') -Destination $dst
+  Copy-Dir (Join-Path $src 'dist') (Join-Path $dst 'dist')
+  # 语言包与 prelude 是**运行期读的磁盘文件**，必须跟着走（runner-core 按包根解析）
+  foreach ($extra in @('languages', 'runtime')) {
+    if (Test-Path -LiteralPath (Join-Path $src $extra)) { Copy-Dir (Join-Path $src $extra) (Join-Path $dst $extra) }
+  }
+}
+
+# ── 5. 工具链 ──────────────────────────────────────────
+$toolsOut = Join-Path $OutDir 'resources\tools'
+New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
+$mingwSrc = Join-Path $repo 'tools\mingw'
+$mingwDst = Join-Path $toolsOut 'mingw'
+if (-not (Test-Path -LiteralPath (Join-Path $mingwSrc 'bin\gcc.exe'))) {
+  throw "缺少工具链：$mingwSrc`n先跑 scripts\fetch_tools.ps1"
+}
+if ($CopyTools) {
+  Step '拷贝工具链（398 MB，会慢）'
+  Copy-Dir $mingwSrc $mingwDst
+} else {
+  Step '联接工具链（不拷贝；分发时加 -CopyTools）'
+  New-Item -ItemType Junction -Path $mingwDst -Target $mingwSrc | Out-Null
+}
+
+# ── 6. 自检 ────────────────────────────────────────────
+Step '自检'
+$checks = @(
+  'HUST-Exam-Client.exe',
+  'resources\app\main.cjs',
+  'resources\app\preload.cjs',
+  'resources\app\package.json',
+  'resources\app\web\index.html',
+  'resources\app\engine\src\index.ts',
+  'resources\app\engine\package.json',
+  'resources\app\node_modules\ws\package.json',
+  'resources\app\node_modules\@hust-exam\shared\dist\index.js',
+  'resources\app\node_modules\@hust-exam\runner-core\dist\index.js',
+  'resources\app\node_modules\@hust-exam\runner-core\languages\c.json',
+  'resources\app\node_modules\@hust-exam\runner-core\runtime\stdio-unbuffered.h',
+  'resources\tools\mingw\bin\gcc.exe'
+)
+$missing = @()
+foreach ($rel in $checks) {
+  if (-not (Test-Path -LiteralPath (Join-Path $OutDir $rel))) { $missing += $rel }
+}
+if ($missing.Count -gt 0) { throw ("自检失败，缺少：" + ($missing -join '、')) }
+
+$sizeMb = [math]::Round(((Get-ChildItem -LiteralPath $OutDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB, 1)
+Write-Host ""
+Write-Host "[pack] 完成：$OutDir" -ForegroundColor Green
+Write-Host "[pack] 体积约 $sizeMb MB（工具链联接时不含其 398 MB）"
+Write-Host "[pack] 双击：$(Join-Path $OutDir 'HUST-Exam-Client.exe')"
