@@ -71,8 +71,26 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   if (method === 'POST' && path === '/admin/kick') return kick(ctx, req, res)
   if (method === 'POST' && path === '/admin/batch') return batch(ctx, res)
   if (method === 'POST' && path === '/admin/export') return exportCsv(ctx, res)
+  if (method === 'POST' && path === '/admin/shutdown') return shutdown(ctx, res)
 
   return sendErr(res, 404, { code: 'no-such-exam', message: `没有这个管理接口：${method} ${path}` })
+}
+
+/**
+ * 让服务自己退出（管理端关窗口时用）。
+ *
+ * 为什么不在壳里直接 `taskkill`：**接上**一个不是本面板拉起的服务时（崩溃后重开面板，
+ * §8.2），壳手里没有那个进程的子进程句柄。让服务自己走优雅退出这条路，
+ * 两种情况用同一个口子。
+ */
+async function shutdown(ctx: Context, res: ServerResponse): Promise<void> {
+  await appendAudit(ctx.config, '停止服务', '管理端请求退出')
+  sendOk(res, { stopping: true })
+  // 先把响应发出去再退，否则壳那边会看到"连接被重置"
+  setTimeout(() => {
+    console.log('[server] 管理端要求退出')
+    process.exit(0)
+  }, 80).unref()
 }
 
 /**

@@ -1,0 +1,89 @@
+/**
+ * 管理端壳注入的桥。
+ *
+ * **浏览器里没有这个对象**（`vite dev` 时打开页面会拿不到），所以每个入口都要判一下，
+ * 判不到就显示一句"请从管理端窗口打开"——不要白屏。
+ *
+ * 类型与 `admin-shell/src/preload.ts` 的 `AdminBridge` **必须对得上**；
+ * 两边各写一份是很小的重复，换的是"页面不依赖主进程代码"（客户端壳也是这么做的）。
+ */
+
+export type RosterRole = 'ignore' | 'studentId' | 'name' | 'password'
+
+export interface RosterView {
+  file: string
+  format: 'xlsx' | 'csv' | 'json'
+  sheet: string | null
+  sheetCount: number
+  encoding: 'utf-8' | 'gb18030' | null
+  headerRow: number
+  headers: string[]
+  roles: RosterRole[]
+  rows: string[][]
+  firstRowNumber: number
+  students: { studentId: string; name: string; password: string }[]
+  errors: string[]
+  warnings: string[]
+}
+
+export interface PaperView {
+  path: string
+  fileName: string
+  examId: string
+  title: string
+  questionCount: number
+  sectionCount: number
+  maxTotal: number
+  sha256: string
+}
+
+export interface RunView {
+  examId: string
+  status: string
+  startAt: string
+  endAt: string
+  paperFile: string
+  rosterFile: string
+  publishedAt: string | null
+  startedAt: string | null
+  endedAt: string | null
+}
+
+export interface Snapshot {
+  version: string
+  dataRoot: string | null
+  paper: PaperView | null
+  roster: RosterView | null
+  run: RunView | null
+  ledger: { receipts: number; batches: number; empty: boolean } | null
+  server: { up: boolean; owned: boolean }
+}
+
+export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string }
+
+export interface Bridge {
+  readonly version: string
+  snapshot(): Promise<Snapshot>
+  refresh(): Promise<Snapshot>
+  pickPaper(): Promise<ActionResult<PaperView>>
+  pickRoster(): Promise<ActionResult<RosterView>>
+  pickDataRoot(): Promise<ActionResult<Snapshot>>
+  setRoles(roles: RosterRole[]): Promise<ActionResult<RosterView>>
+  fillPasswordWithId(): Promise<ActionResult<RosterView>>
+  confirmRoster(): Promise<ActionResult<Snapshot>>
+  prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
+  unpublish(): Promise<ActionResult<{ detail: string }>>
+  shutdown(): Promise<ActionResult<{ detail: string }>>
+  resetDataRoot(): Promise<ActionResult<{ removed: string[] }>>
+  poll(): Promise<{ state: unknown; students: unknown[]; server: { up: boolean; owned: boolean } }>
+  admin(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: unknown; error?: string }>
+}
+
+declare global {
+  interface Window {
+    hustAdmin?: Bridge
+  }
+}
+
+export const bridge: Bridge | undefined = typeof window === 'undefined' ? undefined : window.hustAdmin
+export const isShell = bridge !== undefined

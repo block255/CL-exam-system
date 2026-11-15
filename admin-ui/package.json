@@ -1,0 +1,24 @@
+{
+  "name": "@hust-exam/admin-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "管理端页面（Vite + React）——打包后由管理端壳用 file:// 加载",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/shared": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.7"
+  }
+}

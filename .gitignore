@@ -16,6 +16,8 @@ desktop/dist/
 desktop/release/
 desktop/out/
 console-shell/dist/
+admin-shell/dist/
+admin-ui/dist/
 packages/*/dist/
 
 # ── 发布产物：目录保留、内容不入库 ──────────────────

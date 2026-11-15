@@ -4,6 +4,8 @@ packages:
   - server
   - desktop
   - console-shell
+  - admin-shell
+  - admin-ui
   - packages/*
 
 # ── 包仓库位置 ───────────────────────────────────────────────

@@ -1,0 +1,318 @@
+/**
+ * 场次文件：管理端在「准备开始考试」前后要写的那些东西。
+ *
+ * 这些活儿**都在壳里做**——服务端还没起的时候就已经要读试卷、写名单了。
+ * 服务端启动后只认这些文件（`run.json` 之后由服务端写，见 `管理端.md` §6.1）。
+ *
+ * 一条纪律：**老师的原始文件只读**。这里只会往数据根里写副本，从不改动源文件。
+ */
+import { createHash } from 'node:crypto'
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import type { RunConfig, RunStatus } from '@hust-exam/shared'
+
+/**
+ * 单文件原子写（先写 `.tmp`、fsync、再 rename）。
+ *
+ * 与服务端 `server/src/file.ts` 里那份是同一套做法——那是另一侧的代码，
+ * 两处各十几行；合到一处要么让壳依赖服务端源码，要么让服务端依赖 Electron 包，都不划算。
+ */
+async function writeFileAtomic(path: string, text: string): Promise<void> {
+  const tmp = `${path}.tmp`
+  const handle = await open(tmp, 'w')
+  try {
+    await handle.writeFile(text, 'utf8')
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await rename(tmp, path)
+}
+
+async function ensureDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true })
+}
+
+// ── 试卷 ────────────────────────────────────────────────
+
+export interface PaperBrief {
+  path: string
+  fileName: string
+  examId: string
+  title: string
+  questionCount: number
+  sectionCount: number
+  maxTotal: number
+  sha256: string
+}
+
+/**
+ * 读一份试卷，够界面上那张卡片用就行。
+ *
+ * **只做浅校验**：真正说了算是服务端启动时的 `loadPaper`（它会拒绝启动）。
+ * 这里校验太严反而挡掉"服务端能跑"的文件。
+ */
+export async function readPaperBrief(path: string): Promise<PaperBrief> {
+  let bytes: Buffer
+  try {
+    bytes = await readFile(path)
+  } catch {
+    throw new Error(`读不了这个文件：${path}`)
+  }
+
+  const text = bytes.toString('utf8').replace(/^\uFEFF/, '')
+  let paper: {
+    contract?: unknown
+    schema?: unknown
+    examId?: unknown
+    title?: unknown
+    sections?: unknown
+  }
+  try {
+    paper = JSON.parse(text)
+  } catch (err) {
+    throw new Error(`这不是合法 JSON（${(err as Error).message}）`)
+  }
+
+  if (paper.contract !== 'paper') {
+    throw new Error(`这不是试卷文件（contract 是 ${String(paper.contract)}，应该是 paper）`)
+  }
+  if (paper.schema !== 1) throw new Error(`不认识的试卷版本（schema=${String(paper.schema)}）`)
+
+  const examId = String(paper.examId ?? '').trim()
+  if (examId === '') throw new Error('试卷里没有 examId')
+  if (!Array.isArray(paper.sections) || paper.sections.length === 0) throw new Error('试卷里没有区段')
+
+  let questionCount = 0
+  let maxTotal = 0
+  for (const section of paper.sections as { questions?: unknown }[]) {
+    if (!Array.isArray(section.questions)) continue
+    for (const question of section.questions as { subs?: unknown }[]) {
+      questionCount += 1
+      if (!Array.isArray(question.subs)) continue
+      for (const sub of question.subs as { score?: unknown }[]) {
+        maxTotal += Number(sub.score) || 0
+      }
+    }
+  }
+
+  return {
+    path,
+    fileName: basename(path),
+    examId,
+    title: String(paper.title ?? '').trim() || examId,
+    questionCount,
+    sectionCount: paper.sections.length,
+    maxTotal,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  }
+}
+
+/** 把选中的试卷拷进数据根，名字按约定 `<examId>-paper.json` */
+export async function copyPaperInto(dataRoot: string, brief: PaperBrief): Promise<string> {
+  await ensureDir(dataRoot)
+  const target = join(dataRoot, `${brief.examId}-paper.json`)
+  if (brief.path !== target) await copyFile(brief.path, target)
+  return target
+}
+
+// ── 名单 ────────────────────────────────────────────────
+
+export interface RosterStudentInput {
+  studentId: string
+  name: string
+  password: string
+}
+
+/** 写 `students.json`（导入确认后立刻落盘，见 `管理端.md` §13.5）*/
+export async function writeRoster(dataRoot: string, students: readonly RosterStudentInput[]): Promise<string> {
+  await ensureDir(dataRoot)
+  const target = join(dataRoot, 'students.json')
+  const body = {
+    students: students.map((s) => ({ studentId: s.studentId, name: s.name, password: s.password })),
+  }
+  await writeFileAtomic(target, `${JSON.stringify(body, null, 2)}\n`)
+  return target
+}
+
+// ── 配置与场次 ──────────────────────────────────────────
+
+/** 写 `<数据根>\server.json`（进程级配置；`examId` 不在这里，见 ADR-030）*/
+export async function writeServerConfig(dataRoot: string): Promise<string> {
+  await ensureDir(dataRoot)
+  const target = join(dataRoot, 'server.json')
+  const body = {
+    port: 8080,
+    host: '0.0.0.0',
+    dataRoot,
+    maxUploadMb: 20,
+    autosubmitJitterSec: 30,
+    openBeforeMin: 10,
+  }
+  await writeFileAtomic(target, `${JSON.stringify(body, null, 2)}\n`)
+  return target
+}
+
+export async function writeRun(dataRoot: string, run: RunConfig): Promise<void> {
+  await ensureDir(dataRoot)
+  await writeFileAtomic(join(dataRoot, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
+}
+
+export async function readRun(dataRoot: string): Promise<RunConfig | null> {
+  try {
+    const text = await readFile(join(dataRoot, 'run.json'), 'utf8')
+    const run = JSON.parse(text.replace(/^\uFEFF/, '')) as RunConfig
+    return typeof run.examId === 'string' && typeof run.status === 'string' ? run : null
+  } catch {
+    return null
+  }
+}
+
+/** 「准备开始考试」第 0 步：上一场的 token 一律作废（§6.1）*/
+export async function clearTokens(dataRoot: string): Promise<boolean> {
+  try {
+    await rm(join(dataRoot, 'tokens.json'), { force: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// ── 账本检查（自检里唯一不可逆的那一条）──────────────────
+
+export interface LedgerProbe {
+  /** `submissions\` 里的回执数 */
+  receipts: number
+  /** `batches\` 里的包数 */
+  batches: number
+  /** 账本为空 = 这个目录还能直接开新场次 */
+  empty: boolean
+}
+
+export async function probeLedger(dataRoot: string): Promise<LedgerProbe> {
+  let receipts = 0
+  try {
+    const dirs = await readdir(join(dataRoot, 'submissions'), { withFileTypes: true })
+    for (const entry of dirs) {
+      if (!entry.isDirectory()) continue
+      try {
+        await readFile(join(dataRoot, 'submissions', entry.name, 'receipt.json'))
+        receipts += 1
+      } catch {
+        // 只有 zip 没有回执的不算
+      }
+    }
+  } catch {
+    // 没有 submissions 目录
+  }
+
+  let batches = 0
+  try {
+    batches = (await readdir(join(dataRoot, 'batches'))).length
+  } catch {
+    // 没有 batches 目录
+  }
+
+  return { receipts, batches, empty: receipts === 0 && batches === 0 }
+}
+
+/**
+ * 「准备开始考试」前唯一不可逆的那条自检：**账本非空就不许在这里开新场次**。
+ *
+ * 判据是账本（`submissions\` 里的回执、`batches\` 里的包），**不是"有 run.json 就挡"**——
+ * 撤销发布之后 run.json 还在，但那不说明考过试（`管理端.md` §3.2）。
+ */
+export async function assertPristine(dataRoot: string): Promise<void> {
+  const ledger = await probeLedger(dataRoot)
+  if (ledger.empty) return
+  throw new Error(
+    `这个数据目录里已有上一场的账本（${ledger.receipts} 个回执、${ledger.batches} 个批次包）。` +
+      '换一个空目录，或先「清空并重建」。',
+  )
+}
+
+/**
+ * 「清空并重建」：把数据根里**本程序认得的东西**全删掉。
+ *
+ * 不删整个目录：万一老师把别的东西放在里面，`rm -rf` 一下就没了。
+ * 只删下面这些名字——它们都是本程序产生的。
+ */
+const OWN_ENTRIES = [
+  'run.json',
+  'server.json',
+  'students.json',
+  'tokens.json',
+  'audit.jsonl',
+  'notice.json',
+  'force-submit.json',
+  'submissions',
+  'batches',
+  'tmp',
+]
+
+export async function resetDataRoot(dataRoot: string): Promise<string[]> {
+  const removed: string[] = []
+  for (const name of OWN_ENTRIES) {
+    const target = join(dataRoot, name)
+    try {
+      await rm(target, { recursive: true, force: true })
+      removed.push(name)
+    } catch {
+      // 删不掉就跳过一个，最后一条会让发布失败，不会留下"以为清干净了"的状态
+    }
+  }
+  // 试卷副本也删（老师原始文件在别处，不受影响）
+  try {
+    for (const name of await readdir(dataRoot)) {
+      if (name.endsWith('-paper.json')) {
+        await rm(join(dataRoot, name), { force: true })
+        removed.push(name)
+      }
+    }
+  } catch {
+    // 目录读不了就算了
+  }
+  return removed
+}
+
+/** 目录里有没有我们认得的东西（判断"这是个空目录吗"）*/
+export async function listDataRoot(dataRoot: string): Promise<string[]> {
+  try {
+    return await readdir(dataRoot)
+  } catch {
+    return []
+  }
+}
+
+/** 给人看的状态名 */
+export function statusText(status: RunStatus): string {
+  return status === 'idle' ? '未就绪' : status === 'ready' ? '已发布' : status === 'running' ? '已开考' : '已结束'
+}
+
+/**
+ * 默认场次（「准备开始考试」第 1 步写的初始值）。
+ *
+ * 开考时刻默认给 `now + 10 分钟`、时长 20 分钟——老师在界面上改，
+ * 这两个值只是"别让输入框空着"。
+ */
+export function defaultRun(examId: string, paperFile: string, rosterFile: string): RunConfig {
+  const start = new Date(Date.now() + 10 * 60_000)
+  const end = new Date(start.getTime() + 20 * 60_000)
+  return {
+    examId,
+    status: 'idle',
+    startAt: start.toISOString(),
+    endAt: end.toISOString(),
+    paperFile,
+    rosterFile,
+    publishedAt: null,
+    startedAt: null,
+    endedAt: null,
+  }
+}
+
+/** 写文本文件（给"导出"这种按钮用）*/
+export async function writeTextFile(path: string, text: string): Promise<void> {
+  await ensureDir(dirname(path))
+  await writeFile(path, text, 'utf8')
+}

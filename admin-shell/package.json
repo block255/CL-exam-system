@@ -1,0 +1,22 @@
+{
+  "name": "@hust-exam/admin-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "esbuild src/main.ts src/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist --out-extension:.js=.cjs",
+    "dev": "pnpm run build && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/desktop-kit": "workspace:*",
+    "@hust-exam/roster-import": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "45.2.3",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

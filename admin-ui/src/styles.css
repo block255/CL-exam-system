@@ -1,0 +1,453 @@
+/* 管理端页面样式：与客户端同一套 VS Code 深色基调（管理端界面 §1） */
+
+:root {
+  --bg: #1e1e1e;
+  --bg-2: #252526;
+  --bg-3: #2d2d30;
+  --fg: #d4d4d4;
+  --fg-dim: #9d9d9d;
+  --border: #3c3c3c;
+  --accent: #0e639c;
+  --accent-hover: #1177bb;
+  --ok: #4ec9b0;
+  --bad: #f48771;
+  --warn: #d7ba7d;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+button {
+  font-family: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #424242;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── 布局 ─────────────────────────────────────────────── */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 64px;
+  padding: 0 16px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.statusText {
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+
+.dot {
+  font-size: 11px;
+  line-height: 1;
+}
+.dot-idle {
+  color: #7a7a7a;
+}
+.dot-ready {
+  color: #4a9eff;
+}
+.dot-running {
+  color: var(--ok);
+}
+.dot-ended {
+  color: var(--warn);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.content {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+
+.row.indent {
+  padding-left: 56px;
+}
+
+.label {
+  width: 46px;
+  flex: none;
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+
+.value {
+  color: var(--fg);
+}
+.value.grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.value.ok {
+  color: var(--ok);
+}
+.value.bad {
+  color: var(--bad);
+}
+
+.small {
+  font-size: 13px;
+}
+.muted {
+  color: var(--fg-dim);
+}
+.mono {
+  font-family: Consolas, 'Courier New', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 控件 ─────────────────────────────────────────────── */
+.btn {
+  padding: 6px 14px;
+  background: var(--bg-3);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: #3a3a3d;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn.danger {
+  background: #7a2b2b;
+  border-color: #9c3a3a;
+  color: #ffd7d0;
+}
+.btn.danger:hover:not(:disabled) {
+  background: #943333;
+}
+
+.ghost {
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+  color: var(--fg-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+.ghost:hover {
+  color: var(--fg);
+}
+
+input[type='datetime-local'],
+input[type='number'] {
+  padding: 4px 8px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg);
+  font-size: 13px;
+  font-family: inherit;
+}
+input.narrow {
+  width: 68px;
+}
+input:disabled {
+  opacity: 0.5;
+}
+
+/* ── 试卷卡片 ─────────────────────────────────────────── */
+.paperCard {
+  width: 420px;
+  padding: 10px 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.paperTitle {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.paperMeta {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+/* ── 名单解析结果（页内展开）──────────────────────────── */
+.panel {
+  margin-left: 56px;
+  padding: 12px 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--fg-dim);
+}
+
+.colRoles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.colRole {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.colRole select {
+  padding: 3px 6px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.tableWrap {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.grid th {
+  position: sticky;
+  top: 0;
+  height: 34px;
+  padding: 0 10px;
+  text-align: left;
+  background: var(--bg-3);
+  color: var(--fg-dim);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+}
+.grid td {
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid #2f2f31;
+  white-space: nowrap;
+}
+
+.errList,
+.warnList {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+}
+.errList {
+  color: var(--bad);
+}
+.warnList {
+  color: var(--warn);
+}
+
+/* ── 自检 / 提示 ──────────────────────────────────────── */
+.checks {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+}
+.checkOk {
+  color: var(--ok);
+}
+.checkBad {
+  color: var(--fg-dim);
+}
+
+.serverNote {
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.warnbar {
+  padding: 10px 14px;
+  background: rgba(215, 186, 125, 0.12);
+  border: 1px solid rgba(215, 186, 125, 0.5);
+  border-radius: 4px;
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.linkBtn {
+  margin: 0 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--warn);
+  text-decoration: underline;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.note {
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 4px;
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.toast-error {
+  background: #7a2b2b;
+  color: #ffd7d0;
+}
+.toast-info {
+  background: #2d5a4a;
+  color: #d7fff0;
+}
+
+/* ── 弹窗（页内自绘，绝不用 window.confirm）────────────── */
+.modalMask {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 50;
+}
+.modal {
+  width: 520px;
+  padding: 20px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+.modal h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.modalFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.facts dt {
+  color: var(--fg-dim);
+}
+.facts dd {
+  margin: 0;
+}
+
+/* ── 无壳时的提示 ─────────────────────────────────────── */
+.pg-center {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.card {
+  padding: 28px 32px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.card.narrow {
+  width: min(480px, 100%);
+}
+.brand {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.75;
+}
