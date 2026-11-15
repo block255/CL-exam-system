@@ -11,43 +11,42 @@ import { mkdir, readFile, rename, rm, writeFile, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage } from 'node:http'
 import { unzipSync } from 'fflate'
-import type { SubmissionPackage, SubmitReceipt } from '@hust-exam/shared'
-import { bearerOf } from './auth.ts'
+import type { RunConfig, SubmissionPackage, SubmitReceipt } from '@hust-exam/shared'
+import { bearerOf, verifyToken, type TokenStore } from './auth.ts'
 import { safeSegment, submissionDirOf, type ServerConfig } from './config.ts'
+import { writeFileAtomic } from './file.ts'
 import { sendErr, sendOk } from './http.ts'
 import type { LoadedPaper } from './paper.ts'
-import type { TokenStore } from './auth.ts'
+import type { Presence } from './presence.ts'
 
 /** 迟到判定：超过结束时刻这么多秒才算迟到（给错峰窗口留余量） */
 const LATE_MARGIN_SEC = 30
 
 export interface SubmitContext {
   config: ServerConfig
+  /** 时间轴与 examId 以场次为准（ADR-030）*/
+  run: RunConfig
   paper: LoadedPaper
   tokens: TokenStore
-}
-
-/** 单文件原子写：先写 .tmp 并 fsync，再 rename 覆盖 */
-export async function writeFileAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.tmp`
-  const handle = await open(tmp, 'w')
-  try {
-    await handle.writeFile(text, 'utf8')
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-  await rename(tmp, path)
+  presence: Presence
 }
 
 export async function handleSubmit(ctx: SubmitContext, req: IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
-  const { config, paper, tokens } = ctx
+  const { config, paper, tokens, run, presence } = ctx
 
   // ── 1. 校验 token 与请求头 ────────────────────────────
   const token = bearerOf(req.headers.authorization)
   if (token === null) return sendErr(res, 401, { code: 'unauth', message: '缺少 token' })
-  const record = tokens.tokens.get(token)
-  if (record === undefined) return sendErr(res, 401, { code: 'unauth', message: 'token 无效，请重新登录' })
+  const verified = verifyToken(tokens, token)
+  if (!verified.ok) {
+    return sendErr(res, 401, {
+      code: verified.code,
+      message:
+        verified.code === 'token-revoked' ? '该学号的会话已被注销，请重新登录' : 'token 无效，请重新登录',
+      ...(verified.reason === undefined ? {} : { reason: verified.reason }),
+    })
+  }
+  const record = verified.record
 
   const submissionId = String(req.headers['x-submission-id'] ?? '').trim()
   if (submissionId === '') return sendErr(res, 400, { code: 'bad-request', message: '缺少 X-Submission-Id' })
@@ -124,7 +123,7 @@ export async function handleSubmit(ctx: SubmitContext, req: IncomingMessage, res
     await rm(partPath, { force: true })
     return sendErr(res, 403, { code: 'forbidden', message: '学号与 token 不符' })
   }
-  if (pkg.examId !== config.examId) {
+  if (pkg.examId !== run.examId) {
     await rm(partPath, { force: true })
     return sendErr(res, 400, { code: 'bad-request', message: `examId 不匹配（收到 ${pkg.examId}）` })
   }
@@ -142,7 +141,7 @@ export async function handleSubmit(ctx: SubmitContext, req: IncomingMessage, res
   await writeFileAtomic(join(dir, 'submission.json'), JSON.stringify(pkg, null, 2))
 
   const now = Date.now()
-  const lateAfter = paper.endMs + (config.autosubmitJitterSec + LATE_MARGIN_SEC) * 1000
+  const lateAfter = Date.parse(run.endAt) + (config.autosubmitJitterSec + LATE_MARGIN_SEC) * 1000
   const receipt: SubmitReceipt = {
     receiptId: `r-${safeSegment(record.studentId)}-${submissionId.slice(0, 8)}`,
     submissionId,
@@ -150,6 +149,8 @@ export async function handleSubmit(ctx: SubmitContext, req: IncomingMessage, res
     late: now > lateAfter,
   }
   await writeFileAtomic(join(dir, 'receipt.json'), JSON.stringify(receipt, null, 2))
+  // 监考页立刻能看到"这一行已交卷"（不用等它去读盘）
+  presence.noteSubmitted(record.studentId, receipt.receivedAt, receipt.late)
 
   // ── 6. ACK：到这里才敢说"收到了" ──────────────────────
   const sha256 = createHash('sha256').update(await readFile(zipPath)).digest('hex')

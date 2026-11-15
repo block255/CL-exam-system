@@ -767,6 +767,13 @@ export type ApiResponse<T> = ApiOk<T> | ApiError
  */
 export type RunStatus = 'idle' | 'ready' | 'running' | 'ended'
 
+/**
+ * 会话被吊销的原因（见 `契约/通信协议.md` §10.1）。
+ *
+ * **必须有**：一律说"已在另一处登录"，会让被老师收卷的学生以为账号被盗。
+ */
+export type RevokedReason = 'kicked' | 'replaced' | 'stopped'
+
 /** 一场考试的基本信息。时间轴归场次（`run.json`），不归试卷（ADR-030）。 */
 export interface ExamInfo {
   examId: string
@@ -860,12 +867,100 @@ export type ApiErrorCode =
   | 'not-ready'
   | 'too-early'
   | 'exam-ended'
+  /** 场次状态不允许这个动作（例如已经开始考试还想换卷） */
+  | 'wrong-status'
   | 'forbidden'
   | 'no-such-exam'
   | 'already-submitted'
   | 'too-large'
   | 'too-many'
   | 'internal'
+
+// ══════════════════════════════════════════════════════════
+// 七·二、管理接口（`/admin/*`，只绑 `127.0.0.1:8081`）
+//
+// 学生用的 8080 上**没有**这些路径。页面每秒拉一次 state 与 students，
+// 不推送（见 `服务端/架构.md` §8.2）。
+// ══════════════════════════════════════════════════════════
+
+/** `run.json`：场次定义与状态。**权威**——一个数据根 = 一场考试（ADR-033）*/
+export interface RunConfig {
+  examId: string
+  status: RunStatus
+  startAt: string
+  endAt: string
+  /** 相对数据根 */
+  paperFile: string
+  rosterFile: string
+  publishedAt: string | null
+  startedAt: string | null
+  endedAt: string | null
+}
+
+/**
+ * 监考页的"状态"列。
+ *
+ * 推导规则（`服务端/管理端.md` §5）：有回执 → 已交卷；有 `enteredAt` → 考试中；
+ * 有 token → 未开考（登录了但停在待考页）；都没有 → 未登录。
+ */
+export type StudentPhase = 'absent' | 'not-started' | 'in-exam' | 'submitted'
+
+/** 监考页一行。状态由服务端算好，页面不再自己拼 */
+export interface AdminStudentRow {
+  studentId: string
+  name: string
+  phase: StudentPhase
+  loginAt: string | null
+  machineName: string | null
+  /** 最后一次心跳的时刻。**页面用「本机时钟 - 它」算"几秒前"**，服务端不推 */
+  lastSeenAt: string | null
+  /** 第一次进答题页的时刻 */
+  enteredAt: string | null
+  submittedAt: string | null
+  late: boolean | null
+  /** 心跳在 30 秒内 */
+  online: boolean
+}
+
+export interface AdminCounts {
+  roster: number
+  online: number
+  submitted: number
+  notSubmitted: number
+  late: number
+}
+
+/** `GET /admin/state` 的 data */
+export interface AdminState {
+  run: RunConfig
+  counts: AdminCounts
+  server: {
+    port: number
+    adminPort: number
+    host: string
+    dataRoot: string
+    version: string
+    /** 服务进程起来（发布）的时刻 */
+    publishedAt: string | null
+  }
+}
+
+/** `POST /admin/batch` 的 data */
+export interface AdminBatchResult {
+  /** 产物绝对路径 */
+  path: string
+  bytes: number
+  /** 打进去的提交份数 */
+  submitted: number
+  /** 名单人数（含缺考）*/
+  roster: number
+}
+
+/** `POST /admin/export` 的 data */
+export interface AdminExportResult {
+  path: string
+  rows: number
+}
 
 // ══════════════════════════════════════════════════════════
 // 八、归一化与比对 —— 客户端与判题器**必须用同一份**

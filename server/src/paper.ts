@@ -17,21 +17,26 @@ export interface LoadedPaper {
   maxTotal: number
   questionCount: number
   sectionCount: number
-  startMs: number
-  endMs: number
 }
 
 function fail(message: string): never {
   throw new Error(`试卷不合法：${message}`)
 }
 
-export async function loadPaper(config: ServerConfig): Promise<LoadedPaper> {
-  const path = paperPath(config)
+/**
+ * 加载并校验试卷。
+ *
+ * **时间轴不从这里来**：`startAt` / `endAt` 归场次（`run.json`，ADR-030）。
+ * 发卷时会把这两个字段覆盖成场次的值再发给客户端，所以试卷文件里那两个值
+ * 只是"编辑器导出时的默认"，服务端不当真。
+ */
+export async function loadPaper(config: ServerConfig, examId: string, paperFile: string): Promise<LoadedPaper> {
+  const path = paperPath(config, paperFile)
   let bytes: Buffer
   try {
     bytes = await readFile(path)
   } catch {
-    throw new Error(`找不到试卷：${path}\n（文件名必须是 <examId>-paper.json）`)
+    throw new Error(`找不到试卷：${path}`)
   }
 
   const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -45,16 +50,10 @@ export async function loadPaper(config: ServerConfig): Promise<LoadedPaper> {
 
   if (paper.contract !== 'paper') fail(`contract 应为 "paper"，实际是 ${String(paper.contract)}`)
   if (paper.schema !== 1) fail(`不认识的 schema：${String(paper.schema)}`)
-  if (paper.examId !== config.examId) {
-    fail(`试卷里的 examId（${paper.examId}）与 server.json 里的（${config.examId}）不一致`)
+  if (paper.examId !== examId) {
+    fail(`试卷里的 examId（${paper.examId}）与场次里的（${examId}）不一致`)
   }
   if (!Array.isArray(paper.sections) || paper.sections.length === 0) fail('没有区段')
-
-  const startMs = Date.parse(paper.startAt)
-  const endMs = Date.parse(paper.endAt)
-  if (Number.isNaN(startMs)) fail(`startAt 解析不了：${paper.startAt}`)
-  if (Number.isNaN(endMs)) fail(`endAt 解析不了：${paper.endAt}`)
-  if (endMs <= startMs) fail('endAt 必须晚于 startAt')
 
   let questionCount = 0
   let maxTotal = 0
@@ -75,7 +74,5 @@ export async function loadPaper(config: ServerConfig): Promise<LoadedPaper> {
     maxTotal,
     questionCount,
     sectionCount: paper.sections.length,
-    startMs,
-    endMs,
   }
 }

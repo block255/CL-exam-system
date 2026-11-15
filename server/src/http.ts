@@ -4,13 +4,15 @@
  * 为什么手写不引框架：一共四个端点、没有中间件需求，少一个依赖就少一处升级风险。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ApiErrorCode } from '@hust-exam/shared'
+import type { ApiErrorCode, RevokedReason } from '@hust-exam/shared'
 
 export interface ErrorBody {
   code: ApiErrorCode | 'not-implemented'
   message: string
   /** already-submitted 时带上已有回执 */
   receipt?: unknown
+  /** `token-revoked` 时带上原因，客户端据此挑提示文案（契约 §10.1）*/
+  reason?: RevokedReason
 }
 
 export function serverTime(): string {

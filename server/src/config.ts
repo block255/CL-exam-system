@@ -2,8 +2,9 @@
  * 服务端配置。
  *
  * 只有一份 `server.json`（路径可用 `HUST_EXAM_SERVER_CONFIG` 覆盖）。
- * 试卷路径**不配置**：约定是 `<数据根>/<examId>-paper.json`，
- * 这样试卷编辑器导出的文件名拷进来就能用，不用改名。
+ * **`examId` 与时间轴不在这里**——它们跟着场次走，进 `run.json`（ADR-030 / 033）。
+ * 这里只剩"这台机器怎么跑"这六项，没有一项是老师现场该在界面上改的
+ * （见 `服务端/管理端界面.md` §4.6）。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { stripBom } from './file.ts'
@@ -12,16 +13,24 @@ import { isAbsolute, join, resolve } from 'node:path'
 export interface ServerConfig {
   port: number
   host: string
-  /** 数据根：试卷、名单、token、提交、批次包都在它下面 */
+  /** 数据根：一场考试一个目录（run.json / 试卷 / 名单 / token / 提交 / 批次包都在它下面）*/
   dataRoot: string
-  /** 本场考试的场次标识（不是"卷"的标识，见 契约/试卷格式.md）*/
-  examId: string
   /** 单个提交包上限（MB）*/
   maxUploadMb: number
   /** 时间到自动交卷的错峰窗口（秒）；0 = 关掉错峰，除非只有十几个人 */
   autosubmitJitterSec: number
   /** 开考之前多少分钟就允许拉卷（让学生提前登录）*/
   openBeforeMin: number
+  /** 管理接口的独立端口：**只绑 127.0.0.1**，学生用的 port 上没有 /admin/* */
+  adminPort: number
+  /**
+   * 管理接口的口令。
+   *
+   * 由管理端壳生成、经环境变量传进来（壳是服务端的父进程）。
+   * **没有它时 `/admin/*` 一律 403**——老师手动 `node server/src/index.ts` 起服务时
+   * 本来也没有面板，走应急文件开关（`部署.md` §12）。
+   */
+  adminToken: string
 }
 
 const DEFAULTS = {
@@ -30,6 +39,7 @@ const DEFAULTS = {
   maxUploadMb: 20,
   autosubmitJitterSec: 30,
   openBeforeMin: 10,
+  adminPort: 8081,
 }
 
 export function configPath(): string {
@@ -43,41 +53,48 @@ export function loadConfig(): ServerConfig {
       `找不到配置文件：${path}\n` +
         `写一份这样的 server.json：\n` +
         JSON.stringify(
-          { port: 8080, host: '0.0.0.0', dataRoot: 'D:\\\\exam-data', examId: 'sample-always-open' },
+          { port: 8080, host: '0.0.0.0', dataRoot: 'D:\\\\exam-data' },
           null,
           2,
-        ),
+        ) +
+        `\n（examId 不在这里——它属于场次，由管理端写进 run.json）`,
     )
   }
 
   // 老师用记事本编辑会带 BOM，读的时候必须容忍（见 file.ts）
   const raw = JSON.parse(stripBom(readFileSync(path, 'utf8'))) as Partial<ServerConfig>
-  const examId = String(raw.examId ?? '').trim()
-  if (examId === '') throw new Error('server.json 缺少 examId')
-  if (!/^[A-Za-z0-9_-]+$/.test(examId)) {
-    throw new Error(`examId 只能含字母数字下划线连字符：${examId}`)
-  }
-
   const dataRootRaw = String(raw.dataRoot ?? './data')
+
   return {
     port: Number(raw.port ?? DEFAULTS.port),
     host: String(raw.host ?? DEFAULTS.host),
     dataRoot: isAbsolute(dataRootRaw) ? dataRootRaw : resolve(process.cwd(), dataRootRaw),
-    examId,
     maxUploadMb: Number(raw.maxUploadMb ?? DEFAULTS.maxUploadMb),
     autosubmitJitterSec: Number(raw.autosubmitJitterSec ?? DEFAULTS.autosubmitJitterSec),
     openBeforeMin: Number(raw.openBeforeMin ?? DEFAULTS.openBeforeMin),
+    adminPort: Number(process.env.HUST_EXAM_ADMIN_PORT ?? raw.adminPort ?? DEFAULTS.adminPort),
+    adminToken: String(process.env.HUST_EXAM_ADMIN_TOKEN ?? ''),
   }
 }
 
-/** 试卷文件：`<dataRoot>/<examId>-paper.json` */
-export function paperPath(config: ServerConfig): string {
-  return join(config.dataRoot, `${config.examId}-paper.json`)
+/** 场次定义与状态：`<dataRoot>/run.json` */
+export function runPath(config: ServerConfig): string {
+  return join(config.dataRoot, 'run.json')
 }
 
-/** 名单文件 */
-export function rosterPath(config: ServerConfig): string {
-  return join(config.dataRoot, 'students.json')
+/** 审计时间线：`<dataRoot>/audit.jsonl` */
+export function auditPath(config: ServerConfig): string {
+  return join(config.dataRoot, 'audit.jsonl')
+}
+
+/** 试卷文件：`<dataRoot>/<run.paperFile>`（默认 `<examId>-paper.json`）*/
+export function paperPath(config: ServerConfig, paperFile: string): string {
+  return join(config.dataRoot, safeRelative(paperFile))
+}
+
+/** 名单文件：`<dataRoot>/<run.rosterFile>`（默认 `students.json`）*/
+export function rosterPath(config: ServerConfig, rosterFile: string): string {
+  return join(config.dataRoot, safeRelative(rosterFile))
 }
 
 /** 已签发的 token（落盘，重启后学生不用重新登录）*/
@@ -85,13 +102,37 @@ export function tokensPath(config: ServerConfig): string {
   return join(config.dataRoot, 'tokens.json')
 }
 
-/** 某个学生的提交目录（D-2 会往里写） */
+/** 某个学生的提交目录 */
 export function submissionDirOf(config: ServerConfig, studentId: string): string {
   return join(config.dataRoot, 'submissions', safeSegment(studentId))
+}
+
+/** 提交与批次包的根（参数只要 `dataRoot`，便于批次包模块单独复用）*/
+export function submissionsRoot(config: { dataRoot: string }): string {
+  return join(config.dataRoot, 'submissions')
+}
+
+export function batchesRoot(config: { dataRoot: string }): string {
+  return join(config.dataRoot, 'batches')
 }
 
 /** 目录名收敛：学号进文件系统前只留安全字符 */
 export function safeSegment(value: string): string {
   const out = value.replace(/[^\w.-]/g, '_')
   return out === '' || out === '.' || out === '..' ? '_' : out
+}
+
+/**
+ * `run.json` 里的文件名只允许**单段**（不许 `..\` 之类往上跳）。
+ *
+ * `run.json` 由管理端生成、服务端只读，但它毕竟是磁盘上的文件：
+ * 万一被谁改坏了，不能让服务端顺着它去读盘符根上的东西。
+ */
+export function safeRelative(name: string): string {
+  const trimmed = name.trim()
+  if (trimmed === '') throw new Error('run.json 里的文件名是空的')
+  if (/[\\/]/.test(trimmed) || trimmed === '..' || trimmed === '.') {
+    throw new Error(`run.json 里的文件名只能是单段：${name}`)
+  }
+  return trimmed
 }

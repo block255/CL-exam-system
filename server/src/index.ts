@@ -1,63 +1,114 @@
 /**
- * 收卷服务入口（D-1：认证与发卷）。
+ * 收卷服务入口。
  *
- * 已实现：`GET /api/meta`、`POST /api/login`、`GET /api/paper`
- * 未实现：`POST /api/submit`（D-2，目前返回 501，好让客户端立刻失败而不是假装成功）
+ * **两个监听器**（`服务端/架构.md` §8.1）：
+ *   - `port`（默认 8080，绑 `host`）给**学生**——`/api/*`
+ *   - `adminPort`（默认 8081，**只绑 `127.0.0.1`**）给**管理端**——`/admin/*`
+ * 学生能连的那个端口上没有任何 `/admin/*` 路径。
+ *
+ * 启动顺序是死的：**config → run（examId 与时间轴）→ 试卷 → 名单**。
+ * `run.json` 不存在时直接拒绝启动——那时还没有场次，服务跑起来也没有意义。
  *
  * 这个进程**一行学生代码都不跑**——判题是另一个程序的事（ADR-010）。
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { readTextFile } from './file.ts'
-import { join } from 'node:path'
 import {
   mergePolicy,
-  type ExamPolicy,
+  type ExamMeta,
   type HeartbeatCommand,
+  type HeartbeatPush,
   type HeartbeatResult,
   type SubmitReceipt,
 } from '@hust-exam/shared'
-import { bearerOf, issueToken, loadTokens, saveTokens, type TokenStore } from './auth.ts'
+import { addToken, bearerOf, issueToken, loadTokens, revokeOthers, saveTokens, verifyToken } from './auth.ts'
+import { createAdminServer } from './admin.ts'
+import { appendAudit } from './audit.ts'
 import { loadConfig, submissionDirOf, type ServerConfig } from './config.ts'
+import { tickRun, type Context } from './context.ts'
+import { readTextFile } from './file.ts'
 import { handlePreflight, readJsonBody, sendErr, sendOk } from './http.ts'
-import { loadPaper, type LoadedPaper } from './paper.ts'
-import { loadRoster, type RosterEntry } from './roster.ts'
+import { loadPaper } from './paper.ts'
+import { Presence } from './presence.ts'
+import { loadRoster } from './roster.ts'
+import { endMsOf, loadRun, startMsOf } from './run.ts'
 import { handleSubmit, recoverReceipts } from './submit.ts'
-
-interface Context {
-  config: ServerConfig
-  paper: LoadedPaper
-  roster: Map<string, RosterEntry>
-  tokens: TokenStore
-  policy: ExamPolicy
-}
+import { SERVER_VERSION } from './version.ts'
+import { join } from 'node:path'
 
 const JSON_LIMIT = 256 * 1024
+/** 心跳请求体只带两个短字段，别让人拿它当上传通道 */
+const HEARTBEAT_LIMIT = 8 * 1024
 
-async function main(): Promise<void> {
-  const config = loadConfig()
-  const paper = await loadPaper(config)
-  const roster = await loadRoster(config)
+export async function main(): Promise<void> {  const config = loadConfig()
+
+  // 启动顺序：run.json 里才有 examId 与时间轴（ADR-030）
+  const run = await loadRun(config)
+  const paper = await loadPaper(config, run.examId, run.paperFile)
+  const roster = await loadRoster(config, run.rosterFile)
   const tokens = await loadTokens(config)
-  const policy = mergePolicy(paper.paper.policy)
 
-  const ctx: Context = { config, paper, roster, tokens, policy }
+  const presence = new Presence()
+  const knownReceipts = await presence.fillFromDisk(config, roster)
+
+  const ctx: Context = {
+    config,
+    run,
+    paper,
+    roster,
+    tokens,
+    presence,
+    policy: mergePolicy(paper.paper.policy),
+    bootedAt: new Date().toISOString(),
+  }
+
   // 上次在 rename 之后、写回执之前崩掉的，这里补上
   const fixed = await recoverReceipts(config)
   if (fixed > 0) console.log(`[server] 补了 ${fixed} 张回执`)
-  printBanner(ctx)
+  printBanner(ctx, knownReceipts)
 
-  const http = createServer((req, res) => {
+  const studentServer = createServer((req, res) => {
     void route(ctx, req, res).catch((err: unknown) => {
       console.error('[server] 未捕获错误：', err)
       if (!res.headersSent) sendErr(res, 500, { code: 'internal', message: (err as Error).message })
     })
   })
 
-  http.listen(config.port, config.host, () => {
-    console.log(`[server] 监听 http://${config.host}:${config.port}`)
+  studentServer.listen(config.port, config.host, () => {
+    console.log(`[server] 学生入口 http://${config.host}:${config.port}`)
     console.log(`[server] 提示：客户端首页连的地址要写成 http://<本机IP>:${config.port}`)
   })
+
+  const adminServer = createAdminServer(ctx)
+  adminServer.listen(config.adminPort, '127.0.0.1', () => {
+    console.log(`[server] 管理入口 http://127.0.0.1:${config.adminPort}（只本机）`)
+    if (config.adminToken === '') {
+      console.log('[server] 没给 HUST_EXAM_ADMIN_TOKEN：/admin/* 一律 403（应由管理端拉起）')
+    }
+  })
+
+  const shutdown = (): void => {
+    console.log('[server] 收到退出信号，停监听')
+    studentServer.close()
+    adminServer.close()
+    // 给在途响应一点时间；不挂起进程
+    setTimeout(() => process.exit(0), 100).unref()
+  }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
 }
+
+function printBanner(ctx: Context, knownReceipts: number): void {
+  const { config, run, paper, roster } = ctx
+  console.log('')
+  console.log(`[server] v${SERVER_VERSION}  场次 ${run.examId}  状态 ${run.status}`)
+  console.log(`[server] 时间    ${run.startAt} → ${run.endAt}`)
+  console.log(`[server] 数据根  ${config.dataRoot}`)
+  console.log(`[server] 试卷    ${run.paperFile}  sha256 ${paper.sha256.slice(0, 12)}…  ${paper.questionCount} 题 / 满分 ${paper.maxTotal}`)
+  console.log(`[server] 名单    ${run.rosterFile}  ${roster.size} 人${knownReceipts > 0 ? `  已有回执 ${knownReceipts} 份` : ''}`)
+  console.log('')
+}
+
+// ── 路由（学生入口）───────────────────────────────────────
 
 async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const method = req.method ?? 'GET'
@@ -65,6 +116,9 @@ async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): P
   const path = url.pathname
 
   if (method === 'OPTIONS') return handlePreflight(res)
+
+  // 每个请求先推一下时间：到点自动开考/结束（变了才落盘）
+  await tickRun(ctx)
 
   if (method === 'GET' && path === '/api/meta') return meta(ctx, res)
   if (method === 'POST' && path === '/api/login') return login(ctx, req, res)
@@ -78,31 +132,40 @@ async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): P
 // ── GET /api/meta ──────────────────────────────────────
 //
 // 登录前就能拿到，所以**绝对不含题目**。带了题就等于登录前能看卷。
+//
+// `status: idle` 时**连 `exam` 块都不给**——没有场次就没有卷信息，
+// 客户端据此停在首页（`客户端/流程与状态.md` §4.3）。
 
 function meta(ctx: Context, res: ServerResponse): void {
-  const { paper, config, policy } = ctx
-  sendOk(res, {
+  const { paper, config, policy, run } = ctx
+  const body: ExamMeta = {
     serverName: '机房考试服务器',
     protocol: 1,
-    exam: {
-      examId: paper.paper.examId,
-      title: paper.paper.title,
-      startAt: paper.paper.startAt,
-      endAt: paper.paper.endAt,
-      paperSha256: paper.sha256,
-      questionCount: paper.questionCount,
-      sectionCount: paper.sectionCount,
-      policySummary: {
-        compile: policy.compile,
-        run: policy.run,
-        test: policy.test,
-        hint: policy.hint,
-        paste: policy.paste,
-        debug: policy.debug,
-      },
-      autosubmitJitterSec: config.autosubmitJitterSec,
-    },
-  })
+    status: run.status,
+    ...(run.status === 'idle'
+      ? {}
+      : {
+          exam: {
+            examId: run.examId,
+            title: paper.paper.title,
+            startAt: run.startAt,
+            endAt: run.endAt,
+            paperSha256: paper.sha256,
+            questionCount: paper.questionCount,
+            sectionCount: paper.sectionCount,
+            policySummary: {
+              compile: policy.compile,
+              run: policy.run,
+              test: policy.test,
+              hint: policy.hint,
+              paste: policy.paste,
+              debug: policy.debug,
+            },
+            autosubmitJitterSec: config.autosubmitJitterSec,
+          },
+        }),
+  }
+  sendOk(res, body)
 }
 
 // ── POST /api/login ────────────────────────────────────
@@ -110,9 +173,12 @@ function meta(ctx: Context, res: ServerResponse): void {
 interface LoginBody {
   studentId?: unknown
   password?: unknown
+  machineName?: unknown
 }
 
 async function login(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { roster, tokens, config, presence, run } = ctx
+
   let body: LoginBody
   try {
     body = await readJsonBody<LoginBody>(req, JSON_LIMIT)
@@ -120,25 +186,37 @@ async function login(ctx: Context, req: IncomingMessage, res: ServerResponse): P
     return sendErr(res, 400, { code: 'bad-request', message: (err as Error).message })
   }
 
+  // 场次状态不对就别让人进（§4.3 那张表）
+  if (run.status === 'idle') {
+    return sendErr(res, 403, { code: 'not-ready', message: '本场考试尚未安排' })
+  }
+  if (run.status === 'ended') {
+    return sendErr(res, 403, { code: 'exam-ended', message: '本场考试已结束' })
+  }
+
   const studentId = String(body.studentId ?? '').trim()
   const password = String(body.password ?? '')
   if (studentId === '') return sendErr(res, 400, { code: 'bad-request', message: '学号不能为空' })
   if (password === '') return sendErr(res, 400, { code: 'bad-request', message: '密码不能为空' })
 
-  const entry = ctx.roster.get(studentId)
+  const entry = roster.get(studentId)
   // 不区分"没这个人"和"密码错"：别给学生一个枚举学号的接口
   if (entry === undefined || entry.password !== password) {
     return sendErr(res, 401, { code: 'unauth', message: '学号或密码不对' })
   }
 
+  const now = new Date()
   const token = issueToken()
-  ctx.tokens.tokens.set(token, { studentId, issuedAt: new Date().toISOString() })
-  const list = ctx.tokens.byStudent.get(studentId) ?? []
-  list.push(token)
-  ctx.tokens.byStudent.set(studentId, list)
-  await saveTokens(ctx.config, ctx.tokens)
+  addToken(tokens, token, studentId, now)
+  // 新登录顶掉该学号的旧会话（§6.6）——旧机器下次心跳会收到 token-revoked/replaced
+  const revoked = revokeOthers(tokens, studentId, token, 'replaced', now)
+  await saveTokens(config, tokens)
 
-  const receipt = await readReceipt(ctx.config, studentId)
+  const machineName = String(body.machineName ?? '').trim().slice(0, 64)
+  presence.noteLogin(studentId, machineName === '' ? null : machineName)
+  if (revoked > 0) await appendAudit(config, '顶掉旧会话', `${studentId}（${revoked} 个）`)
+
+  const receipt = await readReceipt(config, studentId)
   sendOk(res, {
     token,
     student: { studentId: entry.studentId, name: entry.name },
@@ -150,41 +228,52 @@ async function login(ctx: Context, req: IncomingMessage, res: ServerResponse): P
 // ── GET /api/paper ─────────────────────────────────────
 
 async function paperOf(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { config, run, paper, tokens } = ctx
+
   const token = bearerOf(req.headers.authorization)
   if (token === null) return sendErr(res, 401, { code: 'unauth', message: '缺少 token' })
-
-  const record = ctx.tokens.tokens.get(token)
-  if (record === undefined) return sendErr(res, 401, { code: 'unauth', message: 'token 无效，请重新登录' })
+  const verified = verifyToken(tokens, token)
+  if (!verified.ok) {
+    return sendErr(res, 401, {
+      code: verified.code,
+      message: verified.code === 'token-revoked' ? '会话已被注销，请重新登录' : 'token 无效，请重新登录',
+      ...(verified.reason === undefined ? {} : { reason: verified.reason }),
+    })
+  }
 
   const now = Date.now()
-  const { paper } = ctx
-  const openFrom = paper.startMs - ctx.config.openBeforeMin * 60_000
+  const startMs = startMsOf(run)
+  const endMs = endMsOf(run)
+  const openFrom = startMs - config.openBeforeMin * 60_000
+
   if (now < openFrom) {
     return sendErr(res, 403, {
       code: 'too-early',
       message: `还没到开放时间（${new Date(openFrom).toLocaleString('zh-CN')} 才可拉卷）`,
     })
   }
-  if (now > paper.endMs) {
+  if (now > endMs) {
     return sendErr(res, 403, { code: 'exam-ended', message: '本场考试已结束' })
   }
 
-  const receipt = await readReceipt(ctx.config, record.studentId)
+  const receipt = await readReceipt(config, verified.record.studentId)
   if (receipt !== null) {
     return sendErr(res, 409, { code: 'already-submitted', message: '该学号已交卷', receipt })
   }
 
-  sendOk(res, { paper: paper.paper })
+  // **时间轴覆盖成场次的**：试卷文件里那两个值只是编辑器导出时的默认（ADR-030）
+  sendOk(res, { paper: { ...paper.paper, startAt: run.startAt, endAt: run.endAt } })
 }
 
 // ── POST /api/heartbeat ────────────────────────────────
 //
-// 客户端在考试期每 10 秒问一次：校时 + 取指令 + 查"服务端到底收到我的卷没有"。
+// 客户端在待考期与考试期每 10 秒问一次。
 //
-// 指令来源是**数据根下的两个文件**，老师/运维手工投，不需要管理后台：
-//   `force-submit.json`  存在 = 立刻交卷（应急提前收卷）
+// 四件事：校时、收指令、**报位置**（进没进答题页 / 哪台机器）、**拿最新时间轴**。
+// 指令来源是数据根下两个文件（管理端写，也能手工投）：
+//   `force-submit.json`  存在 = 立刻交卷
 //   `notice.json`        `{"text":"还有 10 分钟"}` = 广播一句话
-// 这两个文件的存在本身就是开关：投进去生效，删掉就恢复。考完记得删。
+// 这两个文件的存在本身就是开关：投进去生效，删掉就恢复。
 
 async function readControl(config: ServerConfig, name: string): Promise<string | null> {
   try {
@@ -195,17 +284,40 @@ async function readControl(config: ServerConfig, name: string): Promise<string |
 }
 
 async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { config, run, tokens, presence } = ctx
+
   const token = bearerOf(req.headers.authorization)
   if (token === null) return sendErr(res, 401, { code: 'unauth', message: '缺少 token' })
-  const record = ctx.tokens.tokens.get(token)
-  if (record === undefined) return sendErr(res, 401, { code: 'unauth', message: 'token 无效，请重新登录' })
+  const verified = verifyToken(tokens, token)
+  if (!verified.ok) {
+    return sendErr(res, 401, {
+      code: verified.code,
+      message: verified.code === 'token-revoked' ? '会话已被注销，请重新登录' : 'token 无效，请重新登录',
+      ...(verified.reason === undefined ? {} : { reason: verified.reason }),
+    })
+  }
+  const studentId = verified.record.studentId
 
-  const now = Date.now()
-  const { paper, config } = ctx
+  // body 可以什么都没有（老客户端就不带）；读坏了也不该让心跳失败
+  let push: HeartbeatPush = {}
+  try {
+    push = await readJsonBody<HeartbeatPush>(req, HEARTBEAT_LIMIT)
+  } catch {
+    push = {}
+  }
+
+  const now = new Date()
+  presence.noteHeartbeat(
+    studentId,
+    { entered: push.entered === true, ...(typeof push.machineName === 'string' ? { machineName: push.machineName } : {}) },
+    now,
+  )
+
+  const nowMs = now.getTime()
   const phase: HeartbeatResult['phase'] =
-    now < paper.startMs ? 'before-start' : now > paper.endMs ? 'ended' : 'in-exam'
+    nowMs < startMsOf(run) ? 'before-start' : nowMs > endMsOf(run) ? 'ended' : 'in-exam'
 
-  const receipt = await readReceipt(config, record.studentId)
+  const receipt = await readReceipt(config, studentId)
   const commands: HeartbeatCommand[] = []
 
   // 已交卷就不用再催了
@@ -227,8 +339,10 @@ async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse
   }
 
   sendOk(res, {
+    status: run.status,
+    startAt: run.startAt,
     phase,
-    endAt: paper.paper.endAt,
+    endAt: run.endAt,
     received: receipt !== null,
     commands,
     autosubmitJitterSec: config.autosubmitJitterSec,
@@ -240,43 +354,15 @@ async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse
 async function readReceipt(config: ServerConfig, studentId: string): Promise<SubmitReceipt | null> {
   const path = join(submissionDirOf(config, studentId), 'receipt.json')
   try {
-    const text = await readTextFile(path)
-    const parsed = JSON.parse(text) as SubmitReceipt
+    const parsed = JSON.parse(await readTextFile(path)) as SubmitReceipt
     return typeof parsed?.receiptId === 'string' ? parsed : null
   } catch {
     return null
   }
 }
 
-// ── 启动自检输出 ───────────────────────────────────────
-
-function printBanner(ctx: Context): void {
-  const { paper, config, roster } = ctx
-  const now = Date.now()
-  const fmt = (ms: number) => new Date(ms).toLocaleString('zh-CN')
-
-  console.log('')
-  console.log(`[server] 考试   ${paper.paper.title}`)
-  console.log(`[server] 场次   ${paper.paper.examId}`)
-  console.log(`[server] 开考   ${fmt(paper.startMs)}`)
-  console.log(`[server] 结束   ${fmt(paper.endMs)}`)
-  console.log(`[server] 名单   ${roster.size} 人`)
-  console.log(`[server] 试卷   ${paper.paper.examId}-paper.json`)
-  console.log(`[server]        sha256 ${paper.sha256.slice(0, 12)}…  满分 ${paper.maxTotal}  ${paper.sectionCount} 部分 / ${paper.questionCount} 题`)
-  console.log(`[server] 数据   ${config.dataRoot}`)
-  console.log(`[server] 错峰   ${config.autosubmitJitterSec} 秒`)
-
-  if (now < paper.startMs - config.openBeforeMin * 60_000) {
-    console.log(`[server] ⚠ 现在还没开考，拉卷会被拒（403 too-early）`)
-  } else if (now > paper.endMs) {
-    console.log(`[server] ⚠ 本场考试已结束，拉卷会被拒（403 exam-ended）`)
-  } else {
-    console.log(`[server] ✓ 现在可以考试，剩余 ${Math.max(0, Math.floor((paper.endMs - now) / 60000))} 分钟`)
-  }
-  console.log('')
-}
-
 void main().catch((err: unknown) => {
+  // 启动失败的错都是给老师看的（缺 run.json、试卷不合法、端口被占），不要甩栈
   console.error(`[server] 启动失败：${(err as Error).message}`)
   process.exit(1)
 })

@@ -13,8 +13,8 @@ export interface RosterEntry {
   password: string
 }
 
-export async function loadRoster(config: ServerConfig): Promise<Map<string, RosterEntry>> {
-  const path = rosterPath(config)
+export async function loadRoster(config: ServerConfig, rosterFile: string): Promise<Map<string, RosterEntry>> {
+  const path = rosterPath(config, rosterFile)
   let text: string
   try {
     text = await readTextFile(path)
