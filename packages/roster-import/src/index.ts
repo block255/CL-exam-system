@@ -20,7 +20,7 @@ import {
 import { readXlsx } from './xlsx.ts'
 
 export type { RosterRole, RosterStudent } from './detect.ts'
-export { buildStudents, fillPasswordWithId, findHeaderRow, guessRoles, roleOfHeader } from './detect.ts'
+export { buildStudents, findHeaderRow, guessRoles, roleOfHeader, NAME_UNRECOGNIZED } from './detect.ts'
 export { decodeCsv, parseCsv, sniffDelimiter } from './csv.ts'
 
 export type RosterFormat = 'xlsx' | 'csv' | 'json'

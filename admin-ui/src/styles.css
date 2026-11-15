@@ -260,25 +260,22 @@ input:disabled {
   color: var(--fg-dim);
 }
 
-.colRoles {
+.colMap {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 18px;
   margin-bottom: 10px;
 }
-.colRole {
+.colMapItem {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  color: var(--fg-dim);
 }
-.colRole select {
-  padding: 3px 6px;
-  background: var(--bg-3);
-  border: 1px solid var(--border);
-  border-radius: 3px;
+.colMapItem b {
   color: var(--fg);
-  font-size: 12px;
+  font-weight: 600;
 }
 
 .tableWrap {

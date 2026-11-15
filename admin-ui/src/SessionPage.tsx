@@ -15,6 +15,17 @@ const ROLE_TEXT: Record<RosterRole, string> = {
   password: '密码',
 }
 
+/** 0 → A、1 → B……名单里说"贴的是哪一列"用字母最直观（和 Excel 一致） */
+function columnLetter(col: number): string {
+  let n = col
+  let out = ''
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out
+    n = Math.floor(n / 26) - 1
+  } while (n >= 0)
+  return out
+}
+
 export interface SessionProps {
   snap: Snapshot
   busy: boolean
@@ -73,7 +84,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
             })
           }
         >
-          接上一个已有场次…
+          打开已有场次
         </button>
       </section>
 
@@ -163,36 +174,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         )}
       </section>
 
-      {expanded && roster !== null && (
-        <RosterPanel
-          roster={roster}
-          busy={busy}
-          onRoles={(roles) =>
-            void act(async () => {
-              const result = await api.setRoles(roles)
-              if (result.ok) await refresh()
-              return result
-            })
-          }
-          onFillPassword={() =>
-            void act(async () => {
-              const result = await api.fillPasswordWithId()
-              if (result.ok) await refresh()
-              return result
-            })
-          }
-          onConfirm={() =>
-            void act(async () => {
-              const result = await api.confirmRoster()
-              if (result.ok) {
-                setSnap(result.data)
-                setExpanded(false)
-              }
-              return result
-            })
-          }
-        />
-      )}
+      {expanded && roster !== null && <RosterPanel roster={roster} />}
 
       <section className="row">
         <span className="label">时间</span>
@@ -363,22 +345,19 @@ function Checks({ snap }: { snap: Snapshot }): React.ReactElement {
   )
 }
 
-function RosterPanel({
-  roster,
-  busy,
-  onRoles,
-  onFillPassword,
-  onConfirm,
-}: {
-  roster: RosterView
-  busy: boolean
-  onRoles: (roles: RosterRole[]) => void
-  onFillPassword: () => void
-  onConfirm: () => void
-}): React.ReactElement {
-  const missingPassword = !roster.roles.includes('password')
+/**
+ * 解析结果的展开区。
+ *
+ * **没有任何"改角色"的控件**（2026-11-15 定）：识别不到就报错、让老师回 Excel 改，
+ * 不给他做列映射——那是把机器的活推给人，而且一份七列的名单就是七个下拉框。
+ * 这里只把"贴到哪一列"读给他看，方便一眼确认没贴错。
+ */
+function RosterPanel({ roster }: { roster: RosterView }): React.ReactElement {
   const preview = roster.rows.slice(0, 60)
   const cols = roster.headers.length
+  const mapped = (['studentId', 'name', 'password'] as const)
+    .map((role) => ({ role, col: roster.roles.indexOf(role) }))
+    .filter((item) => item.col >= 0)
 
   return (
     <section className="panel">
@@ -386,42 +365,27 @@ function RosterPanel({
         <span>
           {roster.format === 'xlsx' ? `工作表「${roster.sheet ?? '—'}」` : roster.format.toUpperCase()}
           {roster.encoding === 'gb18030' ? ' · GB18030' : ''}
-          {' · '}
-          {roster.headerRow >= 0 ? `第 ${roster.headerRow + 1} 行是表头` : '没识别到表头'}
+          {roster.format === 'json'
+            ? ''
+            : roster.headerRow >= 0
+              ? ` · 第 ${roster.headerRow + 1} 行是表头`
+              : ' · 没识别到表头'}
           {' · '}
           {roster.rows.length} 行数据
         </span>
-        <span className="spacer" />
-        {missingPassword && (
-          <button type="button" className="btn" disabled={busy} onClick={onFillPassword}>
-            用学号作为密码
-          </button>
-        )}
-        <button type="button" className="btn primary" disabled={busy || roster.errors.length > 0} onClick={onConfirm}>
-          确定
-        </button>
       </div>
 
-      <div className="colRoles">
-        {roster.headers.map((name, col) => (
-          <label key={col} className="colRole">
-            <span className="mono">{name}</span>
-            <select
-              value={roster.roles[col] ?? 'ignore'}
-              disabled={busy}
-              onChange={(e) => {
-                const next: RosterRole[] = [...roster.roles]
-                next[col] = e.target.value as RosterRole
-                onRoles(next)
-              }}
-            >
-              <option value="ignore">{ROLE_TEXT.ignore}</option>
-              <option value="studentId">{ROLE_TEXT.studentId}</option>
-              <option value="name">{ROLE_TEXT.name}</option>
-              <option value="password">{ROLE_TEXT.password}</option>
-            </select>
-          </label>
+      <div className="colMap">
+        {mapped.map(({ role, col }) => (
+          <span key={role} className="colMapItem">
+            <b>{ROLE_TEXT[role]}</b>
+            <span className="muted">←</span>
+            <span className="mono">
+              {columnLetter(col)} 列「{roster.headers[col] ?? ''}」
+            </span>
+          </span>
         ))}
+        {mapped.length === 0 && <span className="muted small">一个字段都没识别到</span>}
       </div>
 
       <div className="tableWrap">

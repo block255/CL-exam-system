@@ -90,11 +90,8 @@ interface AdminBridge {
   pickDataRoot(): Promise<ActionResult<Snapshot>>
 
   /** 改列映射后重算 */
-  setRoles(roles: RosterView['roles']): Promise<ActionResult<RosterView>>
   /** 「用学号作为密码」：老师按的那个按钮 */
-  fillPasswordWithId(): Promise<ActionResult<RosterView>>
   /** 确认名单 → 写 `<数据根>\students.json` */
-  confirmRoster(): Promise<ActionResult<Snapshot>>
 
   /** 准备开始考试（写文件 → 起服务 → 发布）*/
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
@@ -118,9 +115,6 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   pickPaper: () => ipcRenderer.invoke('admin:pickPaper'),
   pickRoster: () => ipcRenderer.invoke('admin:pickRoster'),
   pickDataRoot: () => ipcRenderer.invoke('admin:pickDataRoot'),
-  setRoles: (roles: string[]) => ipcRenderer.invoke('admin:setRoles', roles),
-  fillPasswordWithId: () => ipcRenderer.invoke('admin:fillPasswordWithId'),
-  confirmRoster: () => ipcRenderer.invoke('admin:confirmRoster'),
   prepare: (startAt: string, endAt: string) => ipcRenderer.invoke('admin:prepare', startAt, endAt),
   unpublish: () => ipcRenderer.invoke('admin:unpublish'),
   shutdown: () => ipcRenderer.invoke('admin:shutdownServer'),

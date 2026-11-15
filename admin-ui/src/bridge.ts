@@ -83,9 +83,6 @@ export interface Bridge {
   pickPaper(): Promise<ActionResult<PaperView>>
   pickRoster(): Promise<ActionResult<RosterView>>
   pickDataRoot(): Promise<ActionResult<Snapshot>>
-  setRoles(roles: RosterRole[]): Promise<ActionResult<RosterView>>
-  fillPasswordWithId(): Promise<ActionResult<RosterView>>
-  confirmRoster(): Promise<ActionResult<Snapshot>>
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
   unpublish(): Promise<ActionResult<{ detail: string }>>
   shutdown(): Promise<ActionResult<{ detail: string }>>

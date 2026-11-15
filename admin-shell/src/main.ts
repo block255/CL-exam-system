@@ -23,13 +23,7 @@ import {
   secureWebPreferences,
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
-import {
-  buildStudents,
-  fillPasswordWithId,
-  importRosterFile,
-  type RosterImport,
-  type RosterRole,
-} from '@hust-exam/roster-import'
+import { importRosterFile, type RosterImport } from '@hust-exam/roster-import'
 import type { AdminState, AdminStudentRow } from '@hust-exam/shared'
 import { ExamServer } from './backend'
 import {
@@ -325,48 +319,6 @@ function registerIpc(): void {
     return { ok: true, data: await snapshot() }
   })
 
-  ipcMain.handle('admin:setRoles', async (_event, roles: RosterRole[]) => {
-    if (state.roster === null) return { ok: false, error: '还没选名单' }
-    const built = buildStudents({
-      rows: state.roster.rows,
-      roles,
-      firstRowNumber: state.roster.firstRowNumber,
-    })
-    state.roster = { ...state.roster, roles, students: built.students, errors: built.errors }
-    return { ok: true, data: state.roster }
-  })
-
-  ipcMain.handle('admin:fillPasswordWithId', async () => {
-    if (state.roster === null) return { ok: false, error: '还没选名单' }
-    const filled = fillPasswordWithId(state.roster.rows, state.roster.roles)
-    const built = buildStudents({
-      rows: filled.rows,
-      roles: filled.roles,
-      firstRowNumber: state.roster.firstRowNumber,
-    })
-    state.roster = {
-      ...state.roster,
-      rows: filled.rows,
-      roles: filled.roles,
-      students: built.students,
-      errors: built.errors,
-    }
-    shellLog('[shell] 用学号作为密码（老师点的）')
-    return { ok: true, data: state.roster }
-  })
-
-  ipcMain.handle('admin:confirmRoster', async () => {
-    if (state.dataRoot === null) return { ok: false, error: '先选数据目录' }
-    if (state.roster === null) return { ok: false, error: '还没选名单' }
-    if (state.roster.errors.length > 0) return { ok: false, error: '名单还有错误，先改好' }
-    try {
-      const path = await writeRoster(state.dataRoot, state.roster.students)
-      shellLog(`[shell] 名单已落盘 ${path}（${state.roster.students.length} 人）`)
-      return { ok: true, data: await snapshot() }
-    } catch (err) {
-      return { ok: false, error: (err as Error).message }
-    }
-  })
 
   ipcMain.handle('admin:prepare', async (_event, startAt: string, endAt: string) => {
     try {

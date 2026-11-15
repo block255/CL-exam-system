@@ -412,8 +412,16 @@ export function useSession(): Session {
           if (status === 'idle' || next.exam === null) return { ...next, phase: 'home' as const }
           return next
         })
-      } catch {
-        // 静默：一次探测失败不该把人从登录页赶走
+      } catch (err) {
+        if (stopped) return
+        // **连不上就退回首页**（2026-11-15 修）：登录页原本对失败是静默的，于是服务端停了
+        // 之后它就钉在登录页上——点登录只会得到一句 Failed to fetch，学生不知道发生了什么。
+        // 退回首页是安全的：首页本来就有「未连接」态，而且每 3 秒自己重试，服务一回来就自动进登录页。
+        setState((s) =>
+          s.phase !== 'login'
+            ? s
+            : { ...s, phase: 'home' as const, server: null, lastError: (err as Error).message },
+        )
       }
     }
 

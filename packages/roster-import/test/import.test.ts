@@ -2,7 +2,7 @@
  * 名单导入的守卫测试（`node --test`，零新依赖）。
  *
  * 这些用例守的是**最容易出错、又最不容易在界面上看出来**的东西：
- * 编码、表头行位置、列乱序、以及"密码缺了就报错而不是编一个"。
+ * 编码、表头行位置、列乱序、缺密码列必须报错、缺姓名怎么顶替。
  */
 import { strict as assert } from 'node:assert'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import ExcelJS from 'exceljs'
-import { fillPasswordWithId, buildStudents, importRosterFile } from '../src/index.ts'
+import { importRosterFile } from '../src/index.ts'
 import { decodeCsv, parseCsv, sniffDelimiter } from '../src/csv.ts'
 
 /**
@@ -111,18 +111,19 @@ describe('列识别', () => {
     assert.match(result.warnings.join(), /没识别到姓名列/)
   })
 
-  it('「用学号作为密码」补一列，补完就能过', async () => {
-    const rows = [
-      ['张三', '2023001'],
-      ['李四', '2023002'],
-    ]
-    const filled = fillPasswordWithId(rows, ['name', 'studentId'])
-    const built = buildStudents({ rows: filled.rows, roles: filled.roles, firstRowNumber: 1 })
-    assert.equal(built.errors.length, 0)
+  it('有姓名列但个别格是空的：那一格写「姓名识别失败」，不拦', async () => {
+    const path = await makeXlsx('partial-name.xlsx', [
+      ['学号', '姓名', '密码'],
+      ['2023001', '张三', '111111'],
+      ['2023002', '', '222222'],
+    ])
+    const result = await importRosterFile(path)
+    assert.equal(result.errors.length, 0)
     assert.deepEqual(
-      built.students.map((s) => s.password),
-      ['2023001', '2023002'],
+      result.students.map((s) => s.name),
+      ['张三', '姓名识别失败'],
     )
+    assert.match(result.warnings.join(), /1 行姓名识别失败/)
   })
 })
 
