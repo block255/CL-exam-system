@@ -132,7 +132,7 @@ export default function App(): React.ReactElement {
               <dt>服务端口</dt>
               <dd className="mono">8080（学生）/ 8081（管理，只本机）</dd>
               <dt>数据目录</dt>
-              <dd className="mono small">{snap?.dataRoot ?? '尚未选择'}</dd>
+              <dd className="mono small">{snap?.sourceDir ?? '新场次还没建（按「准备开始考试」时建）'}</dd>
             </dl>
             <p className="hint muted">
               没有设置页：端口 / 上传上限 / 错峰这些都不是现场该改的，改了学生机地址要跟着改。

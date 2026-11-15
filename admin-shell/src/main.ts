@@ -58,12 +58,18 @@ bootLog('① main.cjs 已加载')
 
 /** 壳里唯一的一份状态：页面只渲染它，动作都走 invoke 改它 */
 interface ShellState {
-  dataRoot: string | null
+  /**
+   * 这个表单是从哪个目录载入的（「打开已有场次」选的，或准备时新建的）。
+   *
+   * **不是**"当前数据根"那种模式开关：新场次时它是 null，「准备开始考试」才建目录。
+   * 启动时**不恢复**它——否则面板会替你站进昨天的场次。
+   */
+  sourceDir: string | null
   paper: PaperBrief | null
   roster: RosterImport | null
 }
 
-const state: ShellState = { dataRoot: null, paper: null, roster: null }
+const state: ShellState = { sourceDir: null, paper: null, roster: null }
 
 const server = new ExamServer((line) => logger.raw(line))
 
@@ -92,10 +98,10 @@ const lastDirs: Record<PickKind, string> = { paper: '', roster: '', dir: '' }
 function loadSession(): void {
   try {
     const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as {
-      dataRoot?: unknown
+      sourceDir?: unknown
       lastDirs?: Partial<Record<PickKind, unknown>>
     }
-    if (typeof raw.dataRoot === 'string' && raw.dataRoot !== '') state.dataRoot = raw.dataRoot
+    // **启动不恢复目录**：恢复就等于替你选了昨天的场次。只记 lastDirs
     for (const kind of ['paper', 'roster', 'dir'] as const) {
       const value = raw.lastDirs?.[kind]
       if (typeof value === 'string' && value !== '') lastDirs[kind] = value
@@ -109,7 +115,7 @@ function saveSession(): void {
   try {
     writeFileSync(
       SESSION_PATH,
-      JSON.stringify({ dataRoot: state.dataRoot, lastDirs }),
+      JSON.stringify({ lastDirs }),
       'utf8',
     )
   } catch {
@@ -125,20 +131,20 @@ function rememberDir(kind: PickKind, pickedPath: string): void {
 
 /** 当前数据根的管理口令；没有目录 / 还没生成 → 空串（调用方按"没有口令"处理）*/
 async function currentAdminToken(): Promise<string> {
-  if (state.dataRoot === null) return ''
-  return (await readAdminToken(state.dataRoot)) ?? ''
+  if (state.sourceDir === null) return ''
+  return (await readAdminToken(state.sourceDir)) ?? ''
 }
 
 // ── 快照：页面要的一切 ──────────────────────────────────
 
 async function snapshot(): Promise<unknown> {
-  const run = state.dataRoot === null ? null : await readRun(state.dataRoot)
-  const ledger = state.dataRoot === null ? null : await probeLedger(state.dataRoot)
-  const token = state.dataRoot === null ? null : await readAdminToken(state.dataRoot)
+  const run = state.sourceDir === null ? null : await readRun(state.sourceDir)
+  const ledger = state.sourceDir === null ? null : await probeLedger(state.sourceDir)
+  const token = state.sourceDir === null ? null : await readAdminToken(state.sourceDir)
   const probe = await server.probe(token ?? '')
   return {
     version: app.getVersion(),
-    dataRoot: state.dataRoot,
+    sourceDir: state.sourceDir,
     dataRootBase: dataRootBase(),
     paper: state.paper,
     roster: state.roster,
@@ -147,7 +153,7 @@ async function snapshot(): Promise<unknown> {
     server: {
       up: probe.up,
       owned: server.owned,
-      // 有服务但管理接口不通 = 口令对不上；`remoteDataRoot` 与 `dataRoot` 不同 = 不是这个场次
+      // 有服务但管理接口不通 = 口令对不上；`remoteDataRoot` 与 `sourceDir` 不同 = 不是这个场次
       adminOk: probe.adminUp,
       remoteDataRoot: probe.state?.server.dataRoot ?? null,
     },
@@ -250,7 +256,7 @@ async function requestClose(): Promise<void> {
       return
     }
 
-    const run = state.dataRoot === null ? null : await readRun(state.dataRoot)
+    const run = state.sourceDir === null ? null : await readRun(state.sourceDir)
     const status = run?.status ?? 'ready'
 
     // 已结束：服务停掉就行，批次包与导出随时能再打
@@ -332,21 +338,41 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('admin:pickDataRoot', async () => {
+  /**
+   * 「打开已有场次」：选一个目录，**把它里面的东西读出来填进表单**。
+   *
+   * 表单是唯一真相：选了目录就等于把 试卷 / 名单 / 时间 都填好，
+   * 老师接着按「准备开始考试」就行（那条路只看表单齐不齐，不看目录）。
+   *
+   * 目录里没有 `run.json` 时只记住目录、不填表单——那是一个空目录，
+   * 老师要自己选卷选名单（准备时会写进这个目录）。
+   */
+  ipcMain.handle('admin:openSession', async () => {
     const picked = await dialog.showOpenDialog({
-      title: '选择这场考试的数据目录（一场考试一个目录）',
+      title: '打开已有场次：选那一场的数据目录',
       properties: ['openDirectory', 'createDirectory'],
-      defaultPath: state.dataRoot ?? (lastDirs.dir === '' ? undefined : lastDirs.dir),
+      defaultPath: state.sourceDir ?? (lastDirs.dir === '' ? undefined : lastDirs.dir),
     })
     const dir = picked.filePaths[0]
     if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
-    state.dataRoot = dir
-    // 目录选择记住的就是这一层，下次在这儿打开
-    shellLog(`[shell] 数据根 ${dir}`)
+
+    state.sourceDir = dir
     lastDirs.dir = dir
+    state.paper = null
+    state.roster = null
+    const run = await readRun(dir)
+    if (run !== null) {
+      state.paper = await tryReadPaperBrief(join(dir, run.paperFile))
+      state.roster = await tryImportRoster(join(dir, run.rosterFile))
+      const rosterText = state.roster === null ? '缺' : `${state.roster.students.length} 人`
+      shellLog(`[shell] 打开场次 ${dir}（${run.examId} · ${run.status}；卷 ${state.paper === null ? '缺' : '有'}，名单 ${rosterText}）`)
+    } else {
+      shellLog(`[shell] 打开目录 ${dir}（里面没有 run.json，按新场次填）`)
+    }
     saveSession()
     return { ok: true, data: await snapshot() }
   })
+
 
 
   ipcMain.handle('admin:prepare', async (_event, startAt: string, endAt: string) => {
@@ -370,8 +396,8 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('admin:resetDataRoot', async () => {
-    if (state.dataRoot === null) return { ok: false, error: '先选数据目录' }
-    const removed = await resetDataRoot(state.dataRoot)
+    if (state.sourceDir === null) return { ok: false, error: '还没有打开过场次目录' }
+    const removed = await resetDataRoot(state.sourceDir)
     shellLog(`[shell] 清空并重建：删了 ${removed.length} 项`)
     return { ok: true, data: { removed } }
   })
@@ -450,11 +476,11 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   if (state.roster.errors.length > 0) throw new Error('名单还有错误')
 
   // **新场次由程序自己建目录**：老师不该理解"数据目录"这个概念。
-  // 只有"接上一场已经存在的考试"才走 pickDataRoot（那时 state.dataRoot 已经有值）。
-  let dataRoot = state.dataRoot
+  // 「打开已有场次」过的目录就用它；没打开过（新场次）就现建一个。`assertPristine` 只兜底。
+  let dataRoot = state.sourceDir
   if (dataRoot === null) {
     dataRoot = await createSessionDir(dataRootBase(), state.paper.examId, new Date())
-    state.dataRoot = dataRoot
+    state.sourceDir = dataRoot
     saveSession()
     shellLog(`[shell] 新场次目录 ${dataRoot}`)
   }
@@ -529,6 +555,30 @@ async function repoRoot(): Promise<string> {
   }
   // 开发期：admin-shell 的上一级就是仓库根
   return join(app.getAppPath(), '..')
+}
+
+/**
+ * 从目录里读卷 / 名单，**读不出来就返回 null**。
+ *
+ * 「打开已有场次」是在回填表单：目录里的卷坏了、名单被删了，都不该把整个动作炸掉——
+ * 让表单那一格空着，老师自己重选就是了。
+ */
+async function tryReadPaperBrief(path: string): Promise<PaperBrief | null> {
+  try {
+    return await readPaperBrief(path)
+  } catch (err) {
+    shellLog(`[shell] 目录里的卷读不了（${path}）：${(err as Error).message}`)
+    return null
+  }
+}
+
+async function tryImportRoster(path: string): Promise<RosterImport | null> {
+  try {
+    return await importRosterFile(path)
+  } catch (err) {
+    shellLog(`[shell] 目录里的名单读不了（${path}）：${(err as Error).message}`)
+    return null
+  }
 }
 
 async function openOne(extensions: string[], kind: 'paper' | 'roster'): Promise<string | null> {

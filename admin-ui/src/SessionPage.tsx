@@ -42,16 +42,15 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
   const [startAt, setStartAt] = useState('')
   const [minutes, setMinutes] = useState('20')
 
-  // 时间输入框不能空着：有 run.json 就对齐它，没有就给「现在 + 10 分钟」
+  // 时间输入框不能空着：有 run.json（打开已有场次）就对齐它，没有就给「现在 + 10 分钟」
   useEffect(() => {
-    if (startAt !== '') return
-    const run = snap.run
-    if (run !== null) {
-      setStartAt(toLocalInput(run.startAt))
-      const diff = Math.round((Date.parse(run.endAt) - Date.parse(run.startAt)) / 60_000)
+    if (snap.run !== null) {
+      setStartAt(toLocalInput(snap.run.startAt))
+      const diff = Math.round((Date.parse(snap.run.endAt) - Date.parse(snap.run.startAt)) / 60_000)
       if (Number.isFinite(diff) && diff > 0) setMinutes(String(diff))
       return
     }
+    if (startAt !== '') return
     const start = new Date(Date.now() + 10 * 60_000)
     start.setSeconds(0, 0)
     setStartAt(toLocalInput(start.toISOString()))
@@ -77,16 +76,16 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       <section className="row">
         <span className="label">场次</span>
         <span className="value mono">{snap.paper?.examId ?? snap.run?.examId ?? '—'}</span>
-        {snap.dataRoot === null && <span className="hintInline">新场次：按「准备开始考试」后自动建目录</span>}
+        {snap.sourceDir === null && <span className="hintInline">新场次：按「准备开始考试」后自动建目录</span>}
         <span className="spacer" />
         <button
           type="button"
           className="ghost"
           disabled={busy}
-          title="只有要接着用一场已经存在的考试（比如昨天考完那一场）时才需要"
+          title="选一个已经存在的场次目录，把里面的试卷 / 名单 / 时间读出来填到下面"
           onClick={() =>
             void act(async () => {
-              const result = await api.pickDataRoot()
+              const result = await api.openSession()
               if (result.ok) setSnap(result.data)
               return result
             })
@@ -96,24 +95,11 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         </button>
       </section>
 
-      {snap.dataRoot !== null && (
+      {snap.sourceDir !== null && (
         <section className="row">
-          <span className="label">数据目录</span>
-          <span className="value mono small grow">{snap.dataRoot}</span>
-          <button
-            type="button"
-            className="ghost"
-            disabled={busy}
-            onClick={() =>
-              void act(async () => {
-                const result = await api.pickDataRoot()
-                if (result.ok) setSnap(result.data)
-                return result
-              })
-            }
-          >
-            换一个…
-          </button>
+          <span className="label">目录</span>
+          <span className="value mono small grow">{snap.sourceDir}</span>
+          <span className="hintInline">这一场就写在这里</span>
         </section>
       )}
 
@@ -227,10 +213,10 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
             8080 上有个服务在跑，但管理口令对不上 —— 多半是开发控制台起的。先去控制台停掉它再发布。
           </span>
         )}
-        {snap.server.up && snap.server.adminOk && snap.server.remoteDataRoot !== snap.dataRoot && (
+        {snap.server.up && snap.server.adminOk && snap.server.remoteDataRoot !== snap.sourceDir && (
           <span className="serverWarn">
             8080 上那个服务用的是另一个数据根（{snap.server.remoteDataRoot ?? '未知'}），不是本面板这个。
-            要接上它就「选目录」选同一个目录。
+            要接上它就「打开已有场次」选同一个目录。
           </span>
         )}
         {status === 'ready' && (
@@ -324,11 +310,11 @@ function endOf(startAt: string, minutes: string): string {
 }
 
 function readyToPrepare(snap: Snapshot, startAt: string, minutes: string): boolean {
-  // **不要求 dataRoot**：新场次的数据目录是「准备开始考试」时才建的（老师不该先选目录）。
-  // 原来这里卡了 dataRoot，结果新场次这条路永远点不动——和之前「确定」按钮同一个毛病。
+  // **只看表单齐不齐**：试卷 + 名单 + 时间。
+  // 目录不是条件——新场次的目录是按下这个按钮之后才建的；
+  // 账本也不是条件——对了要写进哪个目录、那目录有没有旧东西，由 prepare() 自己说清楚。
   if (snap.paper === null || snap.roster === null) return false
   if (snap.roster.errors.length > 0) return false
-  if (snap.ledger !== null && !snap.ledger.empty) return false
   if (startAt === '' || endOf(startAt, minutes) === '') return false
   return true
 }
@@ -339,8 +325,9 @@ function Checks({ snap }: { snap: Snapshot }): React.ReactElement {
       { ok: snap.paper !== null, text: '试卷' },
       { ok: snap.roster !== null && snap.roster.errors.length === 0, text: '名单' },
     ]
-    // 「账本为空」只有沿用已有目录时才有意义：新场次的目录是刚建的，一定是空的
-    if (snap.dataRoot !== null) list.push({ ok: snap.ledger !== null && snap.ledger.empty, text: '账本为空' })
+    // 「账本」只是信息：打开已有场次时顺便看看那个目录里有没有东西。
+    // 它**不参与**"能不能开始"，只在你真要写进一个用过的目录时由 prepare 报出来。
+    if (snap.sourceDir !== null) list.push({ ok: snap.ledger !== null && snap.ledger.empty, text: '目录是空的' })
     return list
   }, [snap])
 

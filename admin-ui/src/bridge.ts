@@ -58,13 +58,14 @@ export interface ServerView {
   owned: boolean
   /** 有服务但管理接口不通 = 口令对不上（多半是开发控制台起的）*/
   adminOk: boolean
-  /** 那个服务用的数据根；与 `Snapshot.dataRoot` 不同 = 不是这个场次 */
+  /** 那个服务用的数据根；与 `Snapshot.sourceDir` 不同 = 不是这个场次 */
   remoteDataRoot: string | null
 }
 
 export interface Snapshot {
   version: string
-  dataRoot: string | null
+  /** 这个表单是从哪个目录载入的；新场次时为 null（准备时才建目录） */
+  sourceDir: string | null
   /** 新场次会建在这个根下面（老师不用管，关于里能看到）*/
   dataRootBase: string
   paper: PaperView | null
@@ -82,7 +83,7 @@ export interface Bridge {
   refresh(): Promise<Snapshot>
   pickPaper(): Promise<ActionResult<PaperView>>
   pickRoster(): Promise<ActionResult<RosterView>>
-  pickDataRoot(): Promise<ActionResult<Snapshot>>
+  openSession(): Promise<ActionResult<Snapshot>>
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
   unpublish(): Promise<ActionResult<{ detail: string }>>
   shutdown(): Promise<ActionResult<{ detail: string }>>

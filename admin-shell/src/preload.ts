@@ -40,7 +40,8 @@ export interface PaperView {
 
 export interface Snapshot {
   version: string
-  dataRoot: string | null
+  /** 这个表单是从哪个目录载入的；新场次时为 null（准备时才建目录） */
+  sourceDir: string | null
   paper: PaperView | null
   roster: RosterView | null
   /** 数据根里 run.json 的内容（没有就是 null）*/
@@ -60,7 +61,7 @@ export interface Snapshot {
   server: ServerView
 }
 
-/** 有服务但管理接口不通 = 口令不对；`remoteDataRoot` 与 `dataRoot` 不同 = 不是这个场次 */
+/** 有服务但管理接口不通 = 口令不对；`remoteDataRoot` 与 `sourceDir` 不同 = 不是这个场次 */
 export interface ServerView {
   up: boolean
   owned: boolean
@@ -87,7 +88,7 @@ interface AdminBridge {
 
   pickPaper(): Promise<ActionResult<PaperView>>
   pickRoster(): Promise<ActionResult<RosterView>>
-  pickDataRoot(): Promise<ActionResult<Snapshot>>
+  openSession(): Promise<ActionResult<Snapshot>>
 
   /** 改列映射后重算 */
   /** 「用学号作为密码」：老师按的那个按钮 */
@@ -114,7 +115,7 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   refresh: () => ipcRenderer.invoke('admin:refresh'),
   pickPaper: () => ipcRenderer.invoke('admin:pickPaper'),
   pickRoster: () => ipcRenderer.invoke('admin:pickRoster'),
-  pickDataRoot: () => ipcRenderer.invoke('admin:pickDataRoot'),
+  openSession: () => ipcRenderer.invoke('admin:openSession'),
   prepare: (startAt: string, endAt: string) => ipcRenderer.invoke('admin:prepare', startAt, endAt),
   unpublish: () => ipcRenderer.invoke('admin:unpublish'),
   shutdown: () => ipcRenderer.invoke('admin:shutdownServer'),
