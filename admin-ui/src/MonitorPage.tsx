@@ -1,0 +1,348 @@
+/**
+ * 屏 B · 监考（`running`）与收卷（`ended`）。
+ *
+ * 数据面是**轮询**：每秒一次 `poll()`，服务端不推（`服务端/架构.md` §8.2）。
+ * 心跳列的"几秒前"由本机时钟算——服务端只给 `lastSeenAt`，
+ * 所以页面每秒重渲染一次，数字自己走。
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { AdminState, AdminStudentRow, StudentPhase } from '@hust-exam/shared'
+import type { ActionResult, Bridge, Snapshot } from './bridge'
+import { clockOf, formatRemaining, secondClockOf, secondsAgo, secondsLeft } from './format'
+
+const PHASE_TEXT: Record<StudentPhase, string> = {
+  absent: '未登录',
+  'not-started': '未开考',
+  'in-exam': '考试中',
+  submitted: '已交卷',
+}
+
+type Filter = 'all' | StudentPhase
+type SortKey = 'studentId' | 'phase' | 'heartbeat'
+
+export interface MonitorProps {
+  snap: Snapshot
+  busy: boolean
+  api: Bridge
+  act: <T>(run: () => Promise<ActionResult<T>>) => Promise<T | null>
+  ask: (text: string, ok: () => void) => void
+  refresh: () => Promise<void>
+}
+
+export default function MonitorPage(props: MonitorProps): React.ReactElement {
+  const { snap, busy, api, act, ask, refresh } = props
+  const [state, setState] = useState<AdminState | null>(null)
+  const [rows, setRows] = useState<AdminStudentRow[]>([])
+  const [filter, setFilter] = useState<Filter>('all')
+  const [sortKey, setSortKey] = useState<SortKey>('studentId')
+  const [notice, setNotice] = useState('')
+  const [result, setResult] = useState<string | null>(null)
+  /** 每秒走一次的节拍：心跳秒数与剩余时间都要它 */
+  const [, setBeat] = useState(0)
+
+  const status = snap.run?.status ?? state?.run.status ?? 'running'
+  const online = snap.server.up
+
+  const tick = useCallback(async () => {
+    const polled = await api.poll()
+    setState((polled.state as AdminState | null) ?? null)
+    setRows((polled.students as AdminStudentRow[]) ?? [])
+  }, [api])
+
+  useEffect(() => {
+    let stopped = false
+    const run = async (): Promise<void> => {
+      if (stopped) return
+      await tick()
+    }
+    void run()
+    const poll = window.setInterval(() => void run(), 1000)
+    const beat = window.setInterval(() => setBeat((n) => n + 1), 1000)
+    return () => {
+      stopped = true
+      window.clearInterval(poll)
+      window.clearInterval(beat)
+    }
+  }, [tick])
+
+  const counts = useMemo(() => {
+    const out: Record<Filter, number> = { all: rows.length, absent: 0, 'not-started': 0, 'in-exam': 0, submitted: 0 }
+    for (const row of rows) out[row.phase] += 1
+    return out
+  }, [rows])
+
+  const shown = useMemo(() => {
+    const list = filter === 'all' ? [...rows] : rows.filter((row) => row.phase === filter)
+    const order: Record<StudentPhase, number> = { submitted: 0, 'in-exam': 1, 'not-started': 2, absent: 3 }
+    list.sort((a, b) => {
+      if (sortKey === 'phase') return order[a.phase] - order[b.phase]
+      if (sortKey === 'heartbeat') {
+        const av = a.lastSeenAt === null ? Number.POSITIVE_INFINITY : Date.parse(a.lastSeenAt)
+        const bv = b.lastSeenAt === null ? Number.POSITIVE_INFINITY : Date.parse(b.lastSeenAt)
+        return bv - av
+      }
+      return a.studentId < b.studentId ? -1 : a.studentId > b.studentId ? 1 : 0
+    })
+    return list
+  }, [rows, filter, sortKey])
+
+  const run = state?.run ?? snap.run
+  const now = Date.now()
+
+  return (
+    <>
+      {status === 'ended' ? (
+        <EndedHead state={state} rows={rows} now={now} />
+      ) : (
+        <>
+          <section className="row monitorHead">
+            <span className="dot dot-running">●</span>
+            <span className="strong">已开考 {run?.startedAt != null ? secondClockOf(run.startedAt) : '—'}</span>
+            <span className="small muted">
+              剩余 {run === null || run === undefined ? '—' : formatRemaining(secondsLeft(run.endAt, now))}
+            </span>
+            <span className="small muted">
+              在线 {state?.counts.online ?? 0} / 名单 {state?.counts.roster ?? rows.length}
+            </span>
+            <span className="small muted">已交 {state?.counts.submitted ?? 0}</span>
+            <span className="spacer" />
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy || !online}
+              onClick={() =>
+                ask(
+                  `将让 ${(state?.counts.notSubmitted ?? 0)} 名未交卷学生立即交卷，并把本场考试标记为已结束。之后不能再开考，但可以重打批次包。`,
+                  () => {
+                    void act(async () => {
+                      const res = await api.admin('/admin/force-submit')
+                      await refresh()
+                      return res.ok
+                        ? { ok: true as const, data: { done: true } }
+                        : { ok: false as const, error: res.error ?? '失败' }
+                    })
+                  },
+                )
+              }
+            >
+              强制收卷
+            </button>
+          </section>
+
+          <section className="row">
+            <span className="label">公告</span>
+            <input
+              type="text"
+              className="wide"
+              placeholder="例如：还有 10 分钟，注意保存"
+              value={notice}
+              disabled={busy || !online}
+              onChange={(e) => setNotice(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !online}
+              onClick={() =>
+                void act(async () => {
+                  const res = await api.admin('/admin/notice', { text: notice })
+                  if (res.ok) setNotice('')
+                  return res.ok
+                    ? { ok: true as const, data: { done: true } }
+                    : { ok: false as const, error: res.error ?? '失败' }
+                })
+              }
+            >
+              发送
+            </button>
+            <span className="hint muted small">清空再发 = 撤下横幅</span>
+          </section>
+        </>
+      )}
+
+      <section className="row filters">
+        <span className="small muted">筛选</span>
+        {(['all', 'absent', 'not-started', 'in-exam', 'submitted'] as Filter[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={filter === key ? 'chip chipOn' : 'chip'}
+            onClick={() => setFilter(key)}
+          >
+            {key === 'all' ? '全部' : PHASE_TEXT[key]} {counts[key]}
+          </button>
+        ))}
+        {!online && <span className="bad small">服务没在跑，数据是上一次的</span>}
+      </section>
+
+      <div className="tableWrap tall">
+        <table className="grid">
+          <thead>
+            <tr>
+              <th className="sortable" onClick={() => setSortKey('studentId')}>
+                学号{sortKey === 'studentId' ? ' ▾' : ''}
+              </th>
+              <th>姓名</th>
+              <th className="sortable" onClick={() => setSortKey('phase')}>
+                状态{sortKey === 'phase' ? ' ▾' : ''}
+              </th>
+              <th>登录</th>
+              <th>机器</th>
+              <th className="sortable" onClick={() => setSortKey('heartbeat')}>
+                心跳{sortKey === 'heartbeat' ? ' ▾' : ''}
+              </th>
+              <th>回执</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="empty">
+                  {rows.length === 0 ? '还没有学生登录' : '这个筛选下没有人'}
+                </td>
+              </tr>
+            ) : (
+              shown.map((row) => {
+                const ago = secondsAgo(row.lastSeenAt, now)
+                return (
+                  <tr key={row.studentId}>
+                    <td className="mono">{row.studentId}</td>
+                    <td>{row.name}</td>
+                    <td className={`phase-${row.phase}`}>{PHASE_TEXT[row.phase]}</td>
+                    <td className="mono">{row.loginAt === null ? '—' : clockOf(row.loginAt)}</td>
+                    <td className="mono">{row.machineName ?? '—'}</td>
+                    <td className={ago !== null && ago > 30 ? 'bad mono' : 'mono'}>
+                      {ago === null ? '—' : `${ago} 秒${ago > 30 ? ' ⚠' : ''}`}
+                    </td>
+                    <td className="mono">{row.submittedAt === null ? '—' : `${clockOf(row.submittedAt)} ✓`}</td>
+                    <td>
+                      {/* 已交卷的没有可注销的会话；未登录的更没有 */}
+                      {(row.phase === 'in-exam' || row.phase === 'not-started') && status !== 'ended' && (
+                        <button
+                          type="button"
+                          className="linkDanger"
+                          disabled={busy || !online}
+                          onClick={() =>
+                            ask(
+                              `让 ${row.studentId}（${row.name}）退出登录？该学号的会话会被注销，客户端 10 秒内回到登录页。学生当前页面状态会丢（磁盘每 2 秒有存档，重登可恢复）。`,
+                              () => {
+                                void act(async () => {
+                                  const res = await api.admin('/admin/kick', { studentId: row.studentId })
+                                  await refresh()
+                                  return res.ok
+                                    ? { ok: true as const, data: { done: true } }
+                                    : { ok: false as const, error: res.error ?? '失败' }
+                                })
+                              },
+                            )
+                          }
+                        >
+                          退出
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <section className="row">
+        <span className="small muted">
+          合计 {rows.length} 人 · 已交 {counts.submitted} · 未交 {rows.length - counts.submitted}
+        </span>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !online}
+          onClick={() =>
+            void act(async () => {
+              const res = await api.admin('/admin/export')
+              if (res.ok) {
+                const data = res.data as { path: string; rows: number }
+                setResult(`已导出 ${data.rows} 行：${data.path}`)
+              }
+              return res.ok
+                ? { ok: true as const, data: res.data }
+                : { ok: false as const, error: res.error ?? '失败' }
+            })
+          }
+        >
+          导出 CSV
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !online || counts.submitted === 0}
+          onClick={() =>
+            void act(async () => {
+              const res = await api.admin('/admin/batch')
+              if (res.ok) {
+                const data = res.data as { path: string; bytes: number; submitted: number; roster: number }
+                setResult(
+                  `批次包 ${data.submitted} 份提交 / 名单 ${data.roster} 人：${data.path}（${(data.bytes / 1024).toFixed(0)} KB）`,
+                )
+              }
+              return res.ok
+                ? { ok: true as const, data: res.data }
+                : { ok: false as const, error: res.error ?? '失败' }
+            })
+          }
+        >
+          打批次包
+        </button>
+      </section>
+
+      {result !== null && <section className="row note mono small wrapAny">{result}</section>}
+    </>
+  )
+}
+
+function EndedHead({
+  state,
+  rows,
+  now,
+}: {
+  state: AdminState | null
+  rows: AdminStudentRow[]
+  now: number
+}): React.ReactElement {
+  const run = state?.run ?? null
+  const missing = rows.filter((row) => row.phase !== 'submitted')
+
+  return (
+    <>
+      <section className="row monitorHead">
+        <span className="dot dot-ended">●</span>
+        <span className="strong">
+          已结束 {run?.endedAt != null ? secondClockOf(run.endedAt) : run === null ? '—' : ''}
+        </span>
+        <span className="small muted">
+          交卷 {state?.counts.submitted ?? 0} / 名单 {state?.counts.roster ?? rows.length}
+        </span>
+        <span className="small muted">缺考 {(state?.counts.roster ?? rows.length) - (state?.counts.submitted ?? 0)}</span>
+        <span className="small muted">迟到 {state?.counts.late ?? 0}</span>
+        <span className="spacer" />
+        <span className="small muted">{now > 0 ? '' : ''}</span>
+      </section>
+
+      {run !== null && (
+        <section className="row">
+          <span className="small muted">
+            场次 {run.examId} · {clockOf(run.startAt)} → {clockOf(run.endAt)}
+          </span>
+        </section>
+      )}
+
+      <section className="row note small">
+        缺考 {missing.length} 人
+        {missing.length > 0 && `：${missing.slice(0, 20).map((row) => `${row.studentId}（${PHASE_TEXT[row.phase]}）`).join('、')}`}
+        {missing.length > 20 && ' …'}
+      </section>
+    </>
+  )
+}

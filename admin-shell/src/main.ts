@@ -70,8 +70,17 @@ const state: ShellState = { dataRoot: null, paper: null, roster: null }
 
 const server = new ExamServer((line) => logger.raw(line))
 
-/** 管理口令：壳生成、传给服务端、绝不给渲染进程 */
-const adminToken = process.pid.toString(36) + Math.random().toString(36).slice(2, 12)
+/**
+ * 管理口令：传给服务端、绝不给渲染进程。
+ *
+ * **必须持久化**：面板崩了重开时要能接上那个还在跑的服务（§8.2）。
+ * 每次启动现生成一个新串的话，重开的面板连不上旧服务——"接上"就成了空话。
+ */
+let adminToken = ''
+
+function newToken(): string {
+  return process.pid.toString(36) + Math.random().toString(36).slice(2, 12)
+}
 
 let win: BrowserWindow | null = null
 let closing = false
@@ -79,16 +88,21 @@ let busy = false
 
 function loadSession(): void {
   try {
-    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as { dataRoot?: unknown }
+    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as { dataRoot?: unknown; adminToken?: unknown }
     if (typeof raw.dataRoot === 'string' && raw.dataRoot !== '') state.dataRoot = raw.dataRoot
+    if (typeof raw.adminToken === 'string' && raw.adminToken.length >= 8) adminToken = raw.adminToken
   } catch {
     // 第一次打开没有这个文件
+  }
+  if (adminToken === '') {
+    adminToken = newToken()
+    saveSession()
   }
 }
 
 function saveSession(): void {
   try {
-    writeFileSync(SESSION_PATH, JSON.stringify({ dataRoot: state.dataRoot }), 'utf8')
+    writeFileSync(SESSION_PATH, JSON.stringify({ dataRoot: state.dataRoot, adminToken }), 'utf8')
   } catch {
     // 记不住上次的目录不算故障
   }
