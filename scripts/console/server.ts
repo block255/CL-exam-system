@@ -473,8 +473,34 @@ function countDirs(dir: string): number {
   return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).length
 }
 
-function fixturesView(): unknown {
+/**
+ * 8080 上**真正在跑**的是哪一场。
+ *
+ * 开发控制台的测试数据区只认它自己那张卡的数据根（`_cache\server-test`），
+ * 但考试可能是**管理端**开的（数据根在 `D:\hust-exam-data\...`）。
+ * 两者不是同一个目录时，面板上的"清空交卷记录"看起来就像没生效——
+ * 2026-11-15 用户就这么被坑了一次。所以这里读一下 `/api/meta` 的 examId，
+ * 对不上就明说，并且把四个动作按钮禁掉。
+ */
+async function liveExam(): Promise<{ up: boolean; status: string | null; examId: string | null }> {
+  try {
+    const res = await fetch('http://127.0.0.1:8080/api/meta', { signal: AbortSignal.timeout(800) })
+    if (!res.ok) return { up: false, status: null, examId: null }
+    const body = (await res.json()) as { data?: { status?: string; exam?: { examId?: string } } }
+    return {
+      up: true,
+      status: body.data?.status ?? null,
+      examId: body.data?.exam?.examId ?? null,
+    }
+  } catch {
+    return { up: false, status: null, examId: null }
+  }
+}
+
+async function fixturesView(): Promise<unknown> {
   const fx = fixturePaths()
+  // 8080 上真正在跑的是哪一场：与管理端开的场次可能不是同一个数据根
+  const live = await liveExam()
   const run = readRunFile(fx.runPath)
   const paper = existsSync(fx.paperPath) ? readPaper(fx.paperPath) : null
   const roster = existsSync(fx.rosterPath)
@@ -496,6 +522,7 @@ function fixturesView(): unknown {
     configPath: fx.configPath,
     dataRoot: fx.dataRoot,
     examId: fx.examId,
+    live,
     // 状态与时间轴只认 run.json（ADR-030）；试卷文件只贡献"卷名"
     run:
       run === null
@@ -721,7 +748,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === 'GET' && path === '/api/fixtures') {
     try {
-      return sendJson(res, 200, { ok: true, data: fixturesView() })
+      return sendJson(res, 200, { ok: true, data: await fixturesView() })
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: (err as Error).message })
     }

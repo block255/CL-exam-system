@@ -116,6 +116,7 @@
       .badge.ok { color: var(--green); border-color: var(--green); }
       .badge.bad { color: var(--red); border-color: var(--red); }
       #fixtures .logs { display: block; max-height: 120px; }
+      #fixtures .fx-line.warn { color: #e0a030; }
       #outputBox .logs { display: block; max-height: 220px; }
 
       /* ── 确认框（自己画，不用 window.confirm）──────────
@@ -392,6 +393,18 @@
         fxBody.classList.remove('placeholder')
         fxBody.replaceChildren()
 
+        // 8080 上真正在跑的是不是这一场？考试可能是**管理端**开的，数据根在别处
+        const live = fx.live || { up: false, status: null, examId: null }
+        const isOther = live.up && live.examId !== null && live.examId !== fx.examId
+        if (isOther) {
+          fxBody.append(el('div', { class: 'fx-line warn' },
+            '⚠ 8080 上跑的是**另一场**：' + live.examId + '（状态 ' + statusText(live.status || '') + '）。',
+          ))
+          fxBody.append(el('div', { class: 'fx-line warn' },
+            '下面这几个按钮只作用于 ' + fx.dataRoot + '，动不到那一场。',
+          ))
+        }
+
         const run = fx.run
         fxBody.append(el('div', { class: 'fx-line' },
           el('span', {}, '卷：', el('b', {}, fx.paper ? fx.paper.title : '（缺试卷文件）')),
@@ -432,6 +445,8 @@
 
         const row = el('div', { class: 'row' },
           el('button', {
+            disabled: isOther,
+            title: isOther ? '只作用于 ' + fx.dataRoot : undefined,
             onClick: async () => {
               say('正在把开考时间改到 30 秒后…')
               const r = await post('/api/fixtures/start-soon')
@@ -440,6 +455,8 @@
             },
           }, '30 秒后开考'),
           el('button', {
+            disabled: isOther,
+            title: isOther ? '只作用于 ' + fx.dataRoot : undefined,
             onClick: async () => {
               const fxNow = state.fixtures
               if (!fxNow) return
@@ -450,11 +467,16 @@
               )
               if (!ok) return
               const r = await post('/api/fixtures/clear-submissions')
-              if (r.ok) say('已清空交卷记录（' + r.students + ' 个学号 / ' + r.files + ' 个文件），考试服务已重启')
+              if (r.ok) {
+                if (r.students === 0 && r.files === 0) say('这个目录里本来就没有交卷记录（' + fxNow.dataRoot + '）')
+                else say('已清空交卷记录（' + r.students + ' 个学号 / ' + r.files + ' 个文件），考试服务已重启')
+              }
               await loadFixtures()
             },
           }, '清空交卷记录'),
           el('button', {
+            disabled: isOther,
+            title: isOther ? '只作用于 ' + fx.dataRoot : undefined,
             onClick: async () => {
               const fxNow = state.fixtures
               if (!fxNow) return
@@ -470,8 +492,10 @@
               await loadFixtures()
             },
           }, '删除提交包'),
-          el('button', { onClick: () => void runAction('batch') }, '打批次包'),
+          el('button', { disabled: isOther, title: isOther ? '只作用于 ' + fx.dataRoot : undefined, onClick: () => void runAction('batch') }, '打批次包'),
           el('button', {
+            disabled: isOther,
+            title: isOther ? '只作用于 ' + fx.dataRoot : undefined,
             onClick: async () => {
               say('重启考试服务…')
               await post('/api/processes/server/restart')
