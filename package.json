@@ -19,6 +19,7 @@
     "dev:console": "node scripts/console/server.ts",
     "build:web": "pnpm --filter @hust-exam/app build",
     "build:engine": "pnpm --filter @hust-exam/engine build",
+    "build:console-shell": "pnpm --filter @hust-exam/console-shell build",
     "typecheck": "pnpm -r --parallel typecheck"
   }
 }

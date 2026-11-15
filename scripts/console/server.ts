@@ -152,7 +152,13 @@ const sockets = new Set<WebSocket>()
  */
 let hasHadClient = false
 let idleSince: number | null = null
-const IDLE_EXIT_MS = 15_000
+/**
+ * 浏览器形态专用：所有面板关掉这么久之后自己退出。
+ *
+ * 桌面壳形态不靠它 —— 壳会在关窗口时显式调 `/api/quit`。
+ * 这里只需要盖住"刷新"（WS 断开 → 页面重新连上），实测刷新重连 <1 秒，3 秒足够。
+ */
+const IDLE_EXIT_MS = 3_000
 
 function snapshot(): unknown {
   return {
@@ -444,6 +450,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return sendJson(res, 200, { ok: true })
   }
 
+  // 桌面壳关窗口时走这里：先回响应，再收尾退出。
+  // 不用 SIGINT —— Windows 上给子进程发信号不可靠，HTTP 口子最干净。
+  if (method === 'POST' && path === '/api/quit') {
+    sendJson(res, 200, { ok: true })
+    void shutdown()
+    return
+  }
+
   const actionMatch = /^\/api\/actions\/([\w-]+)$/.exec(path)
   if (method === 'POST' && actionMatch !== null) {
     try {
@@ -520,12 +534,23 @@ function openWindow(): void {
 }
 
 /** 控制台退出时把拉起的进程一起收掉，别留孤儿 */
-function shutdown(): void {
+async function shutdown(): Promise<void> {
+  log('[console] 关闭：停掉所有受管进程')
+  const kills: Array<Promise<void>> = []
   for (const proc of procs.values()) {
-    if (proc.pid !== null) spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true })
+    const pid = proc.pid
+    if (pid === null) continue
+    kills.push(
+      new Promise<void>((done) => {
+        const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true })
+        killer.on('exit', () => done())
+        killer.on('error', () => done())
+      }),
+    )
   }
+  await Promise.all(kills)
   process.exit(0)
 }
 
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+process.on('SIGINT', () => void shutdown())
+process.on('SIGTERM', () => void shutdown())

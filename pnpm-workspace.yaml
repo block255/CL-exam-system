@@ -3,6 +3,7 @@ packages:
   - engine
   - server
   - desktop
+  - console-shell
   - packages/*
 
 # ── 包仓库位置 ───────────────────────────────────────────────
