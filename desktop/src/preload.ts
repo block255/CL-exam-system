@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('hustExam', {
   platform: process.platform,
   appVersion: argValue('--hust-version=', '0.1.0'),
   logPath: argValue('--hust-log-dir=', ''),
+  /** false = 本次以 --no-sandbox 运行（Chromium 沙箱被拦），界面要提示 */
+  sandboxEnabled: argValue('--hust-sandbox=', '1') === '1',
   /** 同步取当前快照：页面可能在壳就绪之后才加载，只靠订阅会漏掉那一次 */
   getEngineStatus: (): EngineStatus => last,
   /** 订阅后续变化；返回取消订阅函数 */

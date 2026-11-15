@@ -3,7 +3,7 @@ import LoginPage from './pages/LoginPage'
 import SubmittedPage from './pages/SubmittedPage'
 import WaitingPage from './pages/WaitingPage'
 import { useSession } from './session/useSession'
-import EngineBanner from './shell/EngineBanner'
+import ShellBanner from './shell/ShellBanner'
 import Workbench from './workbench/Workbench'
 
 /**
@@ -12,8 +12,8 @@ import Workbench from './workbench/Workbench'
  * 状态机与页面职责见 notes/design/客户端/流程与状态.md：
  *   home → login → waiting → inExam → submitting → submitted
  *
- * 引擎状态条常驻在所有页面之上：它在浏览器里什么都不渲染，
- * 在桌面壳里只在引擎没就绪时出现（见 shell/EngineBanner.tsx）。
+ * 壳的状态条常驻在所有页面之上：它在浏览器里什么都不渲染，
+ * 在桌面壳里只在"引擎没就绪"或"沙箱被降级"时出现（见 shell/ShellBanner.tsx）。
  */
 export default function App() {
   const session = useSession()
@@ -41,7 +41,7 @@ export default function App() {
 
   return (
     <>
-      <EngineBanner />
+      <ShellBanner />
       {page}
     </>
   )

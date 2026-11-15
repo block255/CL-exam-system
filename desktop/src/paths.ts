@@ -10,6 +10,7 @@
  */
 import { app } from 'electron'
 import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 /** 开发期仓库根：本文件被打包到 `desktop\dist\main.cjs`，往上两级就是仓库 */
@@ -31,15 +32,28 @@ export interface AppPaths {
   userData: string
 }
 
+/** 建目录；成功与否都不抛（调用方按返回值决定退路） */
+function ensureDir(dir: string): boolean {
+  try {
+    mkdirSync(dir, { recursive: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function resolvePaths(): AppPaths {
   const dev = !app.isPackaged
   const localAppData = process.env.LOCALAPPDATA ?? app.getPath('appData')
   // 允许覆盖：受限环境（DSH 沙箱）不能写工作区外，测试时要能把两个目录挪进来
-  const userData = process.env.HUST_EXAM_CLIENT_HOME ?? join(localAppData, 'hust-exam-client')
+  const preferred = process.env.HUST_EXAM_CLIENT_HOME ?? join(localAppData, 'hust-exam-client')
 
-  // 必须**先建出来**再交给 Chromium：目录不存在时它连 profile 都建不出来，
-  // 表现就是"双击没反应、任务管理器里也没有进程"（实测 2026-11-15）
-  mkdirSync(userData, { recursive: true })
+  // 必须**先建出来**再交给 Chromium：目录不存在时它连 profile 都建不出来
+  // （表现是"双击没反应、任务管理器里也没有进程"，实测 2026-11-15）。
+  // 但建不出来时**不能抛**——那会弹出 Electron 的 "JavaScript error" 红框，
+  // 界面上一个有用的字都没有。退到临时目录，至少能起来并写日志。
+  const scratch = join(tmpdir(), 'hust-exam-client')
+  const userData = ensureDir(preferred) ? preferred : ensureDir(scratch) ? scratch : preferred
 
   if (dev) {
     return {

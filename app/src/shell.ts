@@ -25,6 +25,8 @@ interface ShellBridge {
   appVersion: string
   /** 日志目录（老师/学生机器出问题要能取） */
   logPath: string
+  /** false = Chromium 沙箱被拦、壳以 `--no-sandbox` 降级运行 */
+  sandboxEnabled: boolean
   /** 当前引擎状态快照：壳可能在页面加载前就已就绪，订阅只能拿到之后的变化 */
   getEngineStatus(): EngineStatus
   /** 订阅引擎状态；返回取消订阅函数 */
@@ -58,6 +60,16 @@ export function appVersion(): string {
 
 export function logPath(): string {
   return bridge?.logPath ?? ''
+}
+
+/**
+ * 是否仍带 Chromium 沙箱。
+ *
+ * 壳在起不来时会降级（`--no-sandbox`）并把这件事报上来，界面必须让用户看见——
+ * 静默降级等于偷偷降低安全等级，这是不能接受的。
+ */
+export function isSandboxEnabled(): boolean {
+  return bridge?.sandboxEnabled ?? true
 }
 
 /**

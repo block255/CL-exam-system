@@ -201,26 +201,38 @@
 .pg-inline-btn:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-/* ── 引擎状态条 ─────────────────────────────────────────────
+/* ── 壳状态条 ───────────────────────────────────────────────
  * 只在桌面壳里出现（浏览器里 isDesktop === false，组件不渲染）。
- * 固定在底部居中：避开工作台顶栏，也不会盖住题面。
+ * 固定在底部居中：避开工作台顶栏，也不会盖住题面；多条时竖着叠。
  */
-.engine-banner {
+.shell-notices {
   position: fixed;
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
   z-index: 300;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(920px, calc(100% - 32px));
+}
+
+.engine-banner {
+  display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(920px, calc(100% - 32px));
+  width: 100%;
   padding: 8px 14px;
   border-radius: 4px;
   background: #d7ba7d;
   color: #1e1e1e;
   font-size: 13px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.engine-banner--warn {
+  background: #d7ba7d;
 }
 
 .engine-banner--bad {

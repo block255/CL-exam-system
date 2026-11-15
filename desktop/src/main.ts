@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
 import { initLogs, logEngine, logInfo } from './log'
 import { resolvePaths } from './paths'
+import { decideSandbox } from './sandbox'
 
 /**
  * 启动第一行就落盘。
@@ -46,7 +47,12 @@ writeBootLog('① main.cjs 已加载')
 const paths = resolvePaths()
 const ENGINE_PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
 
-writeBootLog(`② 路径解析完成 dev=${String(paths.dev)} userData=${paths.userData}`)
+// 沙箱判定必须在 app ready 之前做完（要能 appendSwitch）
+const sandbox = decideSandbox()
+
+writeBootLog(
+  `② 路径解析完成 dev=${String(paths.dev)} 沙箱=${sandbox.enabled ? 'on' : '降级'}（${sandbox.reason}） userData=${paths.userData}`,
+)
 
 // 越早越好：Chromium 的 profile 位置一旦定下就改不了
 app.setPath('userData', paths.userData)
@@ -79,6 +85,7 @@ async function bootstrap(): Promise<void> {
 
   const logs = initLogs(paths.logDir)
   logInfo('app', `版本 ${app.getVersion()}（dev=${String(paths.dev)}）`)
+  logInfo('app', `沙箱 ${sandbox.enabled ? '开' : '关（已降级）'}：${sandbox.reason}`)
   logInfo('app', `前端 ${paths.webIndex}`)
   logInfo('app', `工具链 ${paths.toolsRoot}`)
   logInfo('app', `数据 ${paths.dataRoot}`)
@@ -118,7 +125,11 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       // 桥里需要的两个静态值，走启动参数最省事（同步、无需 IPC 往返）
-      additionalArguments: [`--hust-log-dir=${paths.logDir}`, `--hust-version=${app.getVersion()}`],
+      additionalArguments: [
+        `--hust-log-dir=${paths.logDir}`,
+        `--hust-version=${app.getVersion()}`,
+        `--hust-sandbox=${sandbox.enabled ? '1' : '0'}`,
+      ],
     },
   })
 

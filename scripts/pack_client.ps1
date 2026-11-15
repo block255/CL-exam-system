@@ -75,7 +75,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $electronDist 'electron.exe'))) {
   throw "没找到 Electron 运行体：$electronDist`n先跑 scripts\fix_electron.ps1"
 }
 Copy-Dir $electronDist $OutDir
-Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Path $OutDir 'HUST-Exam-Client.exe')
+# Electron 本体改名成 -App：对外的 HUST-Exam-Client.exe 是下面编译的启动器
+# （启动器负责"沙箱起不来就降级重试一次"，见 desktop\launcher\launcher.c）
+Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Path $OutDir 'HUST-Exam-Client-App.exe')
+
+Step '编译启动器（用随包 gcc）'
+$gcc = Join-Path $repo 'tools\mingw\bin\gcc.exe'
+if (-not (Test-Path -LiteralPath $gcc)) { throw "缺少编译器：$gcc`n先跑 scripts\fetch_tools.ps1" }
+$env:TMP = (Join-Path $repo '_cache\tmp'); $env:TEMP = $env:TMP
+New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
+& $gcc -O2 -municode -mwindows -o (Join-Path $OutDir 'HUST-Exam-Client.exe') (Join-Path $repo 'desktop\launcher\launcher.c')
+if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（gcc 退出码 $LASTEXITCODE）" }
 
 # ── 4. 应用目录 ────────────────────────────────────────
 $app = Join-Path $OutDir 'resources\app'
@@ -136,14 +146,16 @@ if ($CopyTools) {
 # ── 6. 诊断启动器 ──────────────────────────────────────
 # 纯 ASCII 内容（避免 .cmd 的编码坑）；双击它会等客户端退出并打印退出码，
 # 同时把 Chromium 自己的日志写到 chrome-debug.log —— 定位"双击没反应"就靠它。
+# 注意这里跑的是 **-App**（Electron 本体），故意绕过外面的启动器：
+# 要看到的就是"带沙箱时到底退多少"，而不是启动器重试之后的结果。
 Step '生成 diagnose.cmd'
 $diagnose = @'
 @echo off
 cd /d "%~dp0"
-echo Starting client with logging enabled...
-start /wait "" "%~dp0HUST-Exam-Client.exe" --enable-logging=file --log-file="%~dp0chrome-debug.log"
+echo Running Electron directly (no launcher, no fallback)...
+start /wait "" "%~dp0HUST-Exam-Client-App.exe" --enable-logging=file --log-file="%~dp0chrome-debug.log" %*
 echo.
-echo Exit code: %ERRORLEVEL%
+echo Exit code: %ERRORLEVEL%   ^(0 = ok, -2147483645 = chromium sandbox could not start^)
 echo Logs: %LOCALAPPDATA%\hust-exam-client\logs
 pause
 '@
@@ -153,6 +165,7 @@ Set-Content -LiteralPath (Join-Path $OutDir 'diagnose.cmd') -Value $diagnose -En
 Step '自检'
 $checks = @(
   'HUST-Exam-Client.exe',
+  'HUST-Exam-Client-App.exe',
   'resources\app\main.cjs',
   'resources\app\preload.cjs',
   'resources\app\package.json',
