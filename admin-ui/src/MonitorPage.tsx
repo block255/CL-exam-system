@@ -18,7 +18,6 @@ const PHASE_TEXT: Record<StudentPhase, string> = {
 }
 
 type Filter = 'all' | StudentPhase
-type SortKey = 'studentId' | 'phase' | 'heartbeat'
 
 export interface MonitorProps {
   snap: Snapshot
@@ -34,7 +33,6 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
   const [state, setState] = useState<AdminState | null>(null)
   const [rows, setRows] = useState<AdminStudentRow[]>([])
   const [filter, setFilter] = useState<Filter>('all')
-  const [sortKey, setSortKey] = useState<SortKey>('studentId')
   const [notice, setNotice] = useState('')
   const [result, setResult] = useState<string | null>(null)
   /** 每秒走一次的节拍：心跳秒数与剩余时间都要它 */
@@ -71,20 +69,12 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
     return out
   }, [rows])
 
-  const shown = useMemo(() => {
-    const list = filter === 'all' ? [...rows] : rows.filter((row) => row.phase === filter)
-    const order: Record<StudentPhase, number> = { submitted: 0, 'in-exam': 1, 'not-started': 2, absent: 3 }
-    list.sort((a, b) => {
-      if (sortKey === 'phase') return order[a.phase] - order[b.phase]
-      if (sortKey === 'heartbeat') {
-        const av = a.lastSeenAt === null ? Number.POSITIVE_INFINITY : Date.parse(a.lastSeenAt)
-        const bv = b.lastSeenAt === null ? Number.POSITIVE_INFINITY : Date.parse(b.lastSeenAt)
-        return bv - av
-      }
-      return a.studentId < b.studentId ? -1 : a.studentId > b.studentId ? 1 : 0
-    })
-    return list
-  }, [rows, filter, sortKey])
+  // 只按学号排（服务端给的就是这个顺序）。**不做列头排序**：50 人的表一屏看得完，
+  // 想只看未交的有上面的筛选条；换顺序反而让人找不到人。
+  const shown = useMemo(
+    () => (filter === 'all' ? rows : rows.filter((row) => row.phase === filter)),
+    [rows, filter],
+  )
 
   const run = state?.run ?? snap.run
   const now = Date.now()
@@ -179,18 +169,12 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
         <table className="grid">
           <thead>
             <tr>
-              <th className="sortable" onClick={() => setSortKey('studentId')}>
-                学号{sortKey === 'studentId' ? ' ▾' : ''}
-              </th>
+              <th>学号</th>
               <th>姓名</th>
-              <th className="sortable" onClick={() => setSortKey('phase')}>
-                状态{sortKey === 'phase' ? ' ▾' : ''}
-              </th>
+              <th>状态</th>
               <th>登录</th>
               <th>机器</th>
-              <th className="sortable" onClick={() => setSortKey('heartbeat')}>
-                心跳{sortKey === 'heartbeat' ? ' ▾' : ''}
-              </th>
+              <th>心跳</th>
               <th>回执</th>
               <th>操作</th>
             </tr>

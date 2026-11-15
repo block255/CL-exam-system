@@ -124,8 +124,14 @@ button {
 }
 
 .label {
-  width: 46px;
+  width: 64px;
   flex: none;
+  color: var(--fg-dim);
+  font-size: 13px;
+}
+
+/* 行内的一句提示（不用等宽字体，中文用等宽很难看）*/
+.hintInline {
   color: var(--fg-dim);
   font-size: 13px;
 }

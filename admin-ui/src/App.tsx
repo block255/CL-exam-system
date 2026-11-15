@@ -131,7 +131,7 @@ export default function App(): React.ReactElement {
               <dd>{snap?.version ?? '—'}</dd>
               <dt>服务端口</dt>
               <dd className="mono">8080（学生）/ 8081（管理，只本机）</dd>
-              <dt>数据根</dt>
+              <dt>数据目录</dt>
               <dd className="mono small">{snap?.dataRoot ?? '尚未选择'}</dd>
             </dl>
             <p className="hint muted">

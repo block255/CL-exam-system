@@ -56,9 +56,12 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       <section className="row">
         <span className="label">场次</span>
         <span className="value mono">{snap.paper?.examId ?? snap.run?.examId ?? '—'}</span>
-        <span className="spacer" />
-        <span className="label">数据根</span>
-        <span className="value mono small grow">{snap.dataRoot ?? '尚未选择'}</span>
+      </section>
+
+      <section className="row">
+        <span className="label" title="这场考试的文件都放这里（一场考试一个目录）">
+          数据目录
+        </span>
         <button
           type="button"
           className="btn"
@@ -73,6 +76,11 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         >
           选择目录…
         </button>
+        {snap.dataRoot === null ? (
+          <span className="hintInline">还没选——建议新建一个空目录，如 D:\exam-data\2026-spring-c</span>
+        ) : (
+          <span className="value mono small grow">{snap.dataRoot}</span>
+        )}
       </section>
 
       <section className="row">
