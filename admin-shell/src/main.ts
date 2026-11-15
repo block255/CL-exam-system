@@ -10,7 +10,7 @@
  *  2. **服务可能早就有一个在跑**（崩溃后重开面板，§8.2）：探到就**接上**，不重启、不改时间。
  *  3. **崩溃时服务不许跟着死**：子进程脱离，这里不做自动重启，只在日志里留一行。
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type OpenDialogOptions } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -542,20 +542,14 @@ async function openOne(extensions: string[]): Promise<string | null> {
   return picked.canceled || file === undefined ? null : file
 }
 
+/**
+ * **不要菜单栏**。
+ *
+ * 客户端早就这么干了（`Menu.setApplicationMenu(null)`）：View 里带着 Reload 与
+ * Toggle Developer Tools，管理端虽然不给学生用，但"点了会重载面板"本身就是考场上的噪音；
+ * 排查靠日志，不靠这个入口。
+ */
 function installMenu(): void {
-  const template: MenuItemConstructorOptions[] = [
-    { label: '文件', submenu: [{ role: 'quit', label: '退出管理端' }] },
-    {
-      label: '视图',
-      submenu: [
-        { role: 'reload', label: '重新加载' },
-        { type: 'separator' },
-        { role: 'resetZoom', label: '实际大小' },
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
-      ],
-    },
-  ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  Menu.setApplicationMenu(null)
 }
 
