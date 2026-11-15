@@ -9,6 +9,9 @@
     "dev": "pnpm run build && electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "@hust-exam/desktop-kit": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "electron": "45.2.3",

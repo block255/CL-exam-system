@@ -12,28 +12,29 @@
  *     超时才强杀。不许留后端、更不许留受管进程。
  */
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+  applyWindowState,
+  createLogger,
+  focusWindow,
+  loadWindowState,
+  resolveHomeDir,
+  saveWindowState,
+  secureWebPreferences,
+  takeSingleInstance,
+} from '@hust-exam/desktop-kit'
 import { ConsoleBackend, type StateView } from './backend'
 
 const DEFAULT_PORT = 5740
 
-const HOME = process.env.HUST_EXAM_CONSOLE_HOME ?? join(process.env.LOCALAPPDATA ?? process.env.TEMP ?? '', 'hust-exam-console')
-const LOG_DIR = join(HOME, 'logs')
+const HOME = resolveHomeDir({ name: 'hust-exam-console', explicit: process.env.HUST_EXAM_CONSOLE_HOME })
 const WINDOW_STATE_PATH = join(HOME, 'window.json')
 
-function writeLog(file: string, line: string): void {
-  try {
-    mkdirSync(LOG_DIR, { recursive: true })
-    appendFileSync(join(LOG_DIR, file), `[${new Date().toISOString()}] ${line}\n`)
-  } catch {
-    /* 日志写不进去也不能影响启动 */
-  }
-}
-
+const logger = createLogger({ homeDir: HOME, mainFile: 'shell.log' })
 /** 启动第一行就落盘：壳如果连窗口都没开就退了，事后只能靠这个查 */
-const bootLog = (line: string): void => writeLog('boot.log', line)
-const shellLog = (line: string): void => writeLog('shell.log', line)
+const bootLog = (line: string): void => logger.boot(line)
+const shellLog = (line: string): void => logger.raw(line)
 
 bootLog('① main.cjs 已加载')
 
@@ -56,39 +57,6 @@ function loadConfig(): ShellConfig | null {
   }
 }
 
-interface WindowState {
-  x?: number
-  y?: number
-  width: number
-  height: number
-  maximized: boolean
-}
-
-function loadWindowState(): WindowState {
-  const fallback: WindowState = { width: 1440, height: 900, maximized: false }
-  try {
-    const raw = JSON.parse(readFileSync(WINDOW_STATE_PATH, 'utf8')) as Partial<WindowState>
-    const width = Math.max(1024, Number(raw.width) || fallback.width)
-    const height = Math.max(640, Number(raw.height) || fallback.height)
-    // 显示器换过之后旧坐标可能落在屏幕外，给一个粗筛
-    const x = typeof raw.x === 'number' && raw.x > -3000 ? raw.x : undefined
-    const y = typeof raw.y === 'number' && raw.y > -3000 ? raw.y : undefined
-    return { x, y, width, height, maximized: raw.maximized === true }
-  } catch {
-    return fallback
-  }
-}
-
-function saveWindowState(browserWindow: BrowserWindow): void {
-  try {
-    mkdirSync(HOME, { recursive: true })
-    const bounds = browserWindow.getNormalBounds()
-    writeFileSync(WINDOW_STATE_PATH, JSON.stringify({ ...bounds, maximized: browserWindow.isMaximized() }), 'utf8')
-  } catch {
-    /* 记不住窗口位置不算故障 */
-  }
-}
-
 let win: BrowserWindow | null = null
 let backend: ConsoleBackend | null = null
 /** 已经在走关闭流程（挡住重复点击 ×） */
@@ -96,17 +64,15 @@ let closing = false
 /** 正在弹确认框 / 收尾 */
 let busy = false
 
-const gotLock = app.requestSingleInstanceLock()
-if (!gotLock) {
+if (
+  !takeSingleInstance({
+    log: bootLog,
+    onSecond: () => focusWindow(win),
+  })
+) {
   // 已经有一个在跑：交给它把窗口提到前面
-  bootLog('已有实例在跑，本次直接退出')
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (win === null) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
-  })
   app.on('before-quit', (event) => {
     if (closing) return
     // 菜单里的"退出"也要走确认流程，不能绕过收尾
@@ -167,7 +133,7 @@ async function bootstrap(): Promise<void> {
 
 function createWindow(): void {
   if (backend === null) return
-  const state = loadWindowState()
+  const state = loadWindowState(WINDOW_STATE_PATH)
 
   win = new BrowserWindow({
     x: state.x,
@@ -179,20 +145,13 @@ function createWindow(): void {
     backgroundColor: '#1e1e1e',
     title: 'HUST 考试系统 · 开发控制台',
     show: false,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences: secureWebPreferences(),
   })
 
+  // 从最小化的上下文（最小化的终端、计划任务）启动时，窗口会继承"最小化"，
+  // 看着就像"点了没反应" —— applyWindowState 里会显式还原一次
   win.once('ready-to-show', () => {
-    if (win === null) return
-    // 从最小化的上下文（最小化的终端、计划任务）启动时，窗口会继承"最小化"，
-    // 看着就像"点了没反应" —— 这里显式还原一次
-    if (win.isMinimized()) win.restore()
-    win.show()
-    if (state.maximized) win.maximize()
+    if (win !== null) applyWindowState(win, state)
   })
 
   win.on('close', (event) => {
@@ -230,7 +189,7 @@ async function requestClose(): Promise<void> {
     }
 
     closing = true
-    if (win !== null) saveWindowState(win)
+    if (win !== null) saveWindowState(WINDOW_STATE_PATH, win)
     const cost = backend === null ? 0 : await backend.quit()
     shellLog(`[shell] 关闭完成：${cost} ms`)
     app.exit(0)

@@ -1,0 +1,20 @@
+{
+  "name": "@hust-exam/desktop-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "三个 Electron 壳共用的边缘能力：单实例、窗口状态、落盘日志、路径、窗口基线",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "45.2.3",
+    "typescript": "^5.9.3"
+  }
+}
