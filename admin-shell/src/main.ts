@@ -12,7 +12,7 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, type OpenDialogOptions } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   applyWindowState,
   createLogger,
@@ -79,10 +79,27 @@ let win: BrowserWindow | null = null
 let closing = false
 let busy = false
 
+/**
+ * 三个选择框**各自记着上次打开到哪**。
+ *
+ * 不记的话每次弹框都从系统的「下载」目录开始——老师发来的卷和名单在 U 盘或某个
+ * 临时导出的文件夹里，每次都要点半天。`dataRoot` 只在「打开已有场次」时用到，
+ * 但也一样记着。
+ */
+type PickKind = 'paper' | 'roster' | 'dir'
+const lastDirs: Record<PickKind, string> = { paper: '', roster: '', dir: '' }
+
 function loadSession(): void {
   try {
-    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as { dataRoot?: unknown }
+    const raw = JSON.parse(readFileSync(SESSION_PATH, 'utf8')) as {
+      dataRoot?: unknown
+      lastDirs?: Partial<Record<PickKind, unknown>>
+    }
     if (typeof raw.dataRoot === 'string' && raw.dataRoot !== '') state.dataRoot = raw.dataRoot
+    for (const kind of ['paper', 'roster', 'dir'] as const) {
+      const value = raw.lastDirs?.[kind]
+      if (typeof value === 'string' && value !== '') lastDirs[kind] = value
+    }
   } catch {
     // 第一次打开没有这个文件
   }
@@ -90,10 +107,20 @@ function loadSession(): void {
 
 function saveSession(): void {
   try {
-    writeFileSync(SESSION_PATH, JSON.stringify({ dataRoot: state.dataRoot }), 'utf8')
+    writeFileSync(
+      SESSION_PATH,
+      JSON.stringify({ dataRoot: state.dataRoot, lastDirs }),
+      'utf8',
+    )
   } catch {
     // 记不住上次的目录不算故障
   }
+}
+
+/** 记住"这次从哪个目录选的"，下次同一个选择框就开到那儿 */
+function rememberDir(kind: PickKind, pickedPath: string): void {
+  lastDirs[kind] = dirname(pickedPath)
+  saveSession()
 }
 
 /** 当前数据根的管理口令；没有目录 / 还没生成 → 空串（调用方按"没有口令"处理）*/
@@ -281,7 +308,7 @@ function registerIpc(): void {
   ipcMain.handle('admin:refresh', async () => snapshot())
 
   ipcMain.handle('admin:pickPaper', async () => {
-    const picked = await openOne(['json'])
+    const picked = await openOne(['json'], 'paper')
     if (picked === null) return { ok: false, error: '没有选择文件' }
     try {
       state.paper = await readPaperBrief(picked)
@@ -293,7 +320,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('admin:pickRoster', async () => {
-    const picked = await openOne(['xlsx', 'csv', 'json'])
+    const picked = await openOne(['xlsx', 'csv', 'json'], 'roster')
     if (picked === null) return { ok: false, error: '没有选择文件' }
     try {
       state.roster = await importRosterFile(picked)
@@ -309,13 +336,15 @@ function registerIpc(): void {
     const picked = await dialog.showOpenDialog({
       title: '选择这场考试的数据目录（一场考试一个目录）',
       properties: ['openDirectory', 'createDirectory'],
-      defaultPath: state.dataRoot ?? undefined,
+      defaultPath: state.dataRoot ?? (lastDirs.dir === '' ? undefined : lastDirs.dir),
     })
     const dir = picked.filePaths[0]
     if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
     state.dataRoot = dir
-    saveSession()
+    // 目录选择记住的就是这一层，下次在这儿打开
     shellLog(`[shell] 数据根 ${dir}`)
+    lastDirs.dir = dir
+    saveSession()
     return { ok: true, data: await snapshot() }
   })
 
@@ -502,15 +531,19 @@ async function repoRoot(): Promise<string> {
   return join(app.getAppPath(), '..')
 }
 
-async function openOne(extensions: string[]): Promise<string | null> {
+async function openOne(extensions: string[], kind: 'paper' | 'roster'): Promise<string | null> {
   const options: OpenDialogOptions = {
     title: '选择文件',
     properties: ['openFile'],
     filters: [{ name: extensions.map((e) => e.toUpperCase()).join(' / '), extensions }],
+    // 上次从哪儿选的，这次就开在那儿（不记的话每次都是「下载」目录）
+    ...(lastDirs[kind] === '' ? {} : { defaultPath: lastDirs[kind] }),
   }
   const picked = await dialog.showOpenDialog(options)
   const file = picked.filePaths[0]
-  return picked.canceled || file === undefined ? null : file
+  if (picked.canceled || file === undefined) return null
+  rememberDir(kind, file)
+  return file
 }
 
 /**

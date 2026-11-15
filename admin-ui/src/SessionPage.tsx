@@ -4,7 +4,7 @@
  * `idle` 时**服务还没起**：这一屏读的是壳主进程给的快照（选卷/名单/看自检），
  * 按了「准备开始考试」、探活通过之后，同一个页面改看 `/admin/*` 的数据。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ActionResult, Bridge, RosterRole, RosterView, Snapshot } from './bridge'
 import { clockOf, toLocalInput } from './format'
 
@@ -42,8 +42,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
   const [startAt, setStartAt] = useState('')
   const [minutes, setMinutes] = useState('20')
 
-  // 时间输入框不能空着：有 run.json 就对齐它；没有就给「现在 + 10 分钟」，
-  // 时长取**卷里的默认时长**（`paper.durationMin`，出卷时定的），卷还没选才退回 20。
+  // 时间输入框不能空着：有 run.json 就对齐它，没有就给「现在 + 10 分钟」
   useEffect(() => {
     if (startAt !== '') return
     const run = snap.run
@@ -53,11 +52,20 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       if (Number.isFinite(diff) && diff > 0) setMinutes(String(diff))
       return
     }
-    if (snap.paper !== null) setMinutes(String(snap.paper.durationMin))
     const start = new Date(Date.now() + 10 * 60_000)
     start.setSeconds(0, 0)
     setStartAt(toLocalInput(start.toISOString()))
-  }, [snap.run, snap.paper, startAt])
+  }, [snap.run, startAt])
+
+  // 选了卷、还没有场次 → 时长用卷里的**默认时长**（`paper.durationMin`）。
+  // **每份卷只套一次**：老师手改过之后，刷新快照不该把他的手改冲掉。
+  const appliedPaper = useRef<string | null>(null)
+  useEffect(() => {
+    if (snap.run !== null || snap.paper === null) return
+    if (appliedPaper.current === snap.paper.path) return
+    appliedPaper.current = snap.paper.path
+    setMinutes(String(snap.paper.durationMin))
+  }, [snap.paper, snap.run])
 
   const roster = snap.roster
   const ledger = snap.ledger
@@ -316,7 +324,9 @@ function endOf(startAt: string, minutes: string): string {
 }
 
 function readyToPrepare(snap: Snapshot, startAt: string, minutes: string): boolean {
-  if (snap.dataRoot === null || snap.paper === null || snap.roster === null) return false
+  // **不要求 dataRoot**：新场次的数据目录是「准备开始考试」时才建的（老师不该先选目录）。
+  // 原来这里卡了 dataRoot，结果新场次这条路永远点不动——和之前「确定」按钮同一个毛病。
+  if (snap.paper === null || snap.roster === null) return false
   if (snap.roster.errors.length > 0) return false
   if (snap.ledger !== null && !snap.ledger.empty) return false
   if (startAt === '' || endOf(startAt, minutes) === '') return false
