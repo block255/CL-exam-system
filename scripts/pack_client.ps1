@@ -84,8 +84,14 @@ $gcc = Join-Path $repo 'tools\mingw\bin\gcc.exe'
 if (-not (Test-Path -LiteralPath $gcc)) { throw "缺少编译器：$gcc`n先跑 scripts\fetch_tools.ps1" }
 $env:TMP = (Join-Path $repo '_cache\tmp'); $env:TEMP = $env:TMP
 New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
-& $gcc -O2 -municode -mwindows -o (Join-Path $OutDir 'HUST-Exam-Client.exe') (Join-Path $repo 'desktop\launcher\launcher.c')
+# 必须**先在工作区内**编译再拷出去：gcc 的孙子进程（ld.exe）写不了工作区外，
+# 沙箱下会报 `cannot open output file ... Permission denied`（工程配置 §6 记过这条）
+$launcherBuild = Join-Path $repo '_cache\launcher-build'
+New-Item -ItemType Directory -Force -Path $launcherBuild | Out-Null
+$launcherExe = Join-Path $launcherBuild 'HUST-Exam-Client.exe'
+& $gcc -O2 -municode -mwindows -o $launcherExe (Join-Path $repo 'desktop\launcher\launcher.c')
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（gcc 退出码 $LASTEXITCODE）" }
+Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $OutDir 'HUST-Exam-Client.exe') -Force
 
 # ── 4. 应用目录 ────────────────────────────────────────
 $app = Join-Path $OutDir 'resources\app'
