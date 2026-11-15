@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>HUST 考试系统 · 开发控制台</title>
+    <style>
+      :root {
+        --bg: #1e1e1e;
+        --card: #252526;
+        --border: #3c3c3c;
+        --fg: #dddddd;
+        --dim: #9d9d9d;
+        --green: #4ec9b0;
+        --yellow: #d7ba7d;
+        --red: #f48771;
+        --blue: #569cd6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.5 "Microsoft YaHei", system-ui, sans-serif;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        background: var(--bg);
+        z-index: 2;
+      }
+      header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+      header .path { color: var(--dim); font-size: 12px; font-family: Consolas, monospace; }
+      header .spacer { flex: 1; }
+      button {
+        background: #333333;
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        padding: 6px 12px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) { background: #3f3f3f; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      button.primary { border-color: var(--blue); color: var(--blue); }
+      button.danger { border-color: var(--red); color: var(--red); }
+      main { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; padding: 18px; }
+      .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 14px 16px; }
+      .card.off { opacity: 0.55; }
+      .card-head { display: flex; align-items: center; gap: 8px; }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: #6b6b6b; flex: none; }
+      .dot.starting { background: var(--yellow); }
+      .dot.running { background: var(--green); }
+      .dot.bad { background: var(--red); }
+      .name { font-weight: 600; }
+      .state-text { color: var(--dim); font-size: 12px; }
+      .hint { color: var(--dim); font-size: 12px; margin: 6px 0 10px; }
+      .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); font-family: Consolas, monospace; margin-bottom: 10px; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .logs {
+        margin-top: 10px;
+        background: #161616;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        max-height: 220px;
+        overflow: auto;
+        padding: 8px 10px;
+        font: 12px/1.45 Consolas, monospace;
+        white-space: pre-wrap;
+        word-break: break-all;
+        display: none;
+      }
+      .logs.open { display: block; }
+      .logs .err { color: var(--red); }
+      #actionBox { margin: 0 18px 18px; }
+      #actionBox .logs { display: block; max-height: 260px; }
+      .badge { font-size: 12px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); color: var(--dim); }
+      .badge.ok { color: var(--green); border-color: var(--green); }
+      .badge.bad { color: var(--red); border-color: var(--red); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>HUST 考试系统 · 开发控制台</h1>
+      <span class="path" id="runRoot"></span>
+      <span class="spacer"></span>
+      <button class="primary" id="btnStack">起最小可测栈</button>
+      <button id="btnPack">重新打包客户端</button>
+      <button class="danger" id="btnStopAll">全部停止</button>
+    </header>
+
+    <main id="cards"></main>
+    <section id="actionBox">
+      <div class="row" style="margin-bottom: 8px">
+        <strong>动作输出</strong>
+        <span class="badge" id="actionBadge">空闲</span>
+        <button id="btnClearAction">清空</button>
+      </div>
+      <div class="logs" id="actionLogs"></div>
+    </section>
+
+    <script>
+      const cardsEl = document.getElementById('cards')
+      const state = { procs: [], actions: [], open: new Set() }
+      const logBuffers = new Map() // id -> string
+
+      function el(tag, attrs, ...children) {
+        const node = document.createElement(tag)
+        for (const [key, value] of Object.entries(attrs || {})) {
+          if (key === 'class') node.className = value
+          else if (key.startsWith('on')) node.addEventListener(key.slice(2), value)
+          else node.setAttribute(key, value)
+        }
+        for (const child of children) {
+          if (child == null) continue
+          node.append(child instanceof Node ? child : document.createTextNode(String(child)))
+        }
+        return node
+      }
+
+      function fmtUptime(startedAt) {
+        if (!startedAt) return '—'
+        const s = Math.floor((Date.now() - startedAt) / 1000)
+        if (s < 60) return s + ' 秒'
+        const m = Math.floor(s / 60)
+        return m + ' 分 ' + (s % 60) + ' 秒'
+      }
+
+      function stateLabel(proc) {
+        if (!proc.implemented) return '未实现'
+        if (proc.state === 'stopped') {
+          if (proc.stoppedByUser) return '已停止'
+          return proc.exitCode == null ? '未启动' : '已退出（code ' + proc.exitCode + '）'
+        }
+        if (proc.state === 'starting') return '启动中…'
+        return proc.healthy ? '健康' : '运行中（未探活）'
+      }
+
+      function dotClass(proc) {
+        if (!proc.implemented) return 'dot'
+        if (proc.state === 'stopped') return proc.exitCode == null || proc.stoppedByUser ? 'dot' : 'dot bad'
+        if (proc.state === 'starting') return 'dot starting'
+        return proc.healthy ? 'dot running' : 'dot starting'
+      }
+
+      async function post(url) {
+        const res = await fetch(url, { method: 'POST' })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) alert(body.error || '操作失败')
+        return body
+      }
+
+      function renderCard(proc) {
+        const card = el('div', { class: 'card' + (proc.implemented ? '' : ' off') })
+        card.append(
+          el('div', { class: 'card-head' },
+            el('span', { class: dotClass(proc) }),
+            el('span', { class: 'name' }, proc.name),
+            el('span', { class: 'state-text' }, stateLabel(proc)),
+          ),
+          el('div', { class: 'hint' }, proc.hint || ''),
+          el('div', { class: 'meta' },
+            proc.port ? el('span', {}, '端口 ' + proc.port) : null,
+            proc.pid ? el('span', {}, 'pid ' + proc.pid) : null,
+            proc.state !== 'stopped' ? el('span', {}, '已运行 ' + fmtUptime(proc.startedAt)) : null,
+          ),
+        )
+
+        const row = el('div', { class: 'row' })
+        const running = proc.state !== 'stopped'
+        if (proc.implemented) {
+          row.append(
+            el('button', { onClick: () => post('/api/processes/' + proc.id + '/start'), disabled: running || undefined }, '启动'),
+            el('button', { onClick: () => post('/api/processes/' + proc.id + '/stop'), disabled: !running || undefined }, '停止'),
+            el('button', { onClick: () => post('/api/processes/' + proc.id + '/restart'), disabled: !running || undefined }, '重启'),
+          )
+          if (proc.prepare) {
+            row.append(el('button', { onClick: () => post('/api/actions/' + proc.prepare) }, '先打包再启动'))
+          }
+          row.append(
+            el('button', {
+              onClick: (event) => {
+                const panel = event.target.nextElementSibling
+                const open = panel.classList.toggle('open')
+                if (open) {
+                  state.open.add(proc.id)
+                  void refreshLogs(proc.id)
+                } else {
+                  state.open.delete(proc.id)
+                }
+              },
+            }, '日志'),
+          )
+          const logs = el('div', { class: 'logs' + (state.open.has(proc.id) ? ' open' : '') }, logBuffers.get(proc.id) || '（还没有输出）')
+          row.append(logs)
+        }
+        card.append(row)
+        return card
+      }
+
+      async function refreshLogs(id) {
+        const res = await fetch('/api/processes/' + id + '/logs?tail=300')
+        const body = await res.json()
+        logBuffers.set(id, (body.lines || []).join('\n'))
+        paintLogs()
+      }
+
+      function paintLogs() {
+        for (const proc of state.procs) {
+          if (!state.open.has(proc.id)) continue
+          const card = [...cardsEl.querySelectorAll('.card')].find((c) => c.querySelector('.name')?.textContent === proc.name)
+          const panel = card?.querySelector('.logs')
+          if (panel) panel.textContent = logBuffers.get(proc.id) || '（还没有输出）'
+        }
+      }
+
+      function render() {
+        cardsEl.replaceChildren(...state.procs.map(renderCard))
+        document.getElementById('runRoot').textContent = '绿色目录 ' + (state.runRoot || '')
+      }
+
+      const actionLogs = document.getElementById('actionLogs')
+      const actionBadge = document.getElementById('actionBadge')
+
+      function paintAction(actions) {
+        state.actions = actions
+        const pack = actions.find((a) => a.id === 'pack-client')
+        if (!pack) return
+        actionBadge.textContent = pack.running ? '运行中…' : pack.exitCode == null ? '空闲' : '结束 code ' + pack.exitCode
+        actionBadge.className = 'badge' + (pack.running ? '' : pack.exitCode === 0 ? ' ok' : pack.exitCode == null ? '' : ' bad')
+      }
+
+      function connect() {
+        const ws = new WebSocket('ws://' + location.host + '/ws')
+        ws.onmessage = (event) => {
+          const msg = JSON.parse(event.data)
+          if (msg.type === 'state') {
+            state.procs = msg.data.processes
+            state.runRoot = msg.data.runRoot
+            render()
+            paintAction(msg.data.actions)
+          } else if (msg.type === 'log') {
+            const prev = logBuffers.get(msg.id) || ''
+            const next = (prev + '\n' + msg.line).split('\n').slice(-300).join('\n')
+            logBuffers.set(msg.id, next)
+            paintLogs()
+          } else if (msg.type === 'action-log') {
+            actionLogs.textContent = (actionLogs.textContent + '\n' + msg.line).split('\n').slice(-400).join('\n')
+            actionLogs.scrollTop = actionLogs.scrollHeight
+          }
+        }
+        ws.onclose = () => setTimeout(connect, 1000)
+      }
+
+      document.getElementById('btnStack').onclick = async () => {
+        await post('/api/stack/minimal')
+      }
+      document.getElementById('btnStopAll').onclick = async () => {
+        await post('/api/stack/stop-all')
+      }
+      document.getElementById('btnPack').onclick = async () => {
+        actionLogs.textContent = ''
+        await post('/api/actions/pack-client')
+      }
+      document.getElementById('btnClearAction').onclick = () => {
+        actionLogs.textContent = ''
+      }
+
+      setInterval(() => render(), 5000) // 让"已运行 xx 秒"自己走
+      connect()
+    </script>
+  </body>
+</html>

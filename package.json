@@ -16,6 +16,7 @@
     "dev:engine": "pnpm run build:packages && pnpm --filter @hust-exam/engine dev",
     "dev:desktop": "pnpm --filter @hust-exam/desktop dev",
     "dev:server": "pnpm run build:shared && pnpm --filter @hust-exam/server dev",
+    "dev:console": "node scripts/console/server.ts",
     "build:web": "pnpm --filter @hust-exam/app build",
     "build:engine": "pnpm --filter @hust-exam/engine build",
     "typecheck": "pnpm -r --parallel typecheck"

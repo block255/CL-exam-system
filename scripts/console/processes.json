@@ -1,0 +1,64 @@
+{
+  "consolePort": 5740,
+  "comment": "开发用控制台的进程清单。**这是唯一事实源**：控制台与 scripts\\dev.ps1 都读它。占位符：${REPO} 仓库根、${RUN} 绿色目录根（默认 D:\\hust-exam-run，可用 HUST_EXAM_RUN 覆盖）",
+  "processes": [
+    {
+      "id": "server",
+      "name": "收卷服务",
+      "hint": "发元信息 / 登录 / 发卷 / 收卷（:8080）",
+      "script": "dev:server",
+      "port": 8080,
+      "health": "http://127.0.0.1:8080/api/meta",
+      "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/_cache/server-test/server.json" }
+    },
+    {
+      "id": "engine",
+      "name": "客户端引擎",
+      "hint": "本机编译 / 运行测试（:5731）",
+      "script": "dev:engine",
+      "port": 5731,
+      "health": "http://127.0.0.1:5731/health",
+      "env": { "HUST_EXAM_DATA": "${REPO}/_cache/console/engine-data" }
+    },
+    {
+      "id": "web",
+      "name": "前端开发服务器",
+      "hint": "Vite，浏览器打开 http://localhost:5730（:5730）",
+      "script": "dev:web",
+      "port": 5730,
+      "health": "http://localhost:5730/"
+    },
+    {
+      "id": "client",
+      "name": "客户端（桌面）",
+      "hint": "绿色目录里的 exe；会在端口复用已运行的引擎",
+      "kind": "exe",
+      "entry": "${RUN}/client/HUST-Exam-Client.exe",
+      "port": 5731,
+      "health": "http://127.0.0.1:5731/health",
+      "prepare": "pack-client"
+    },
+    {
+      "id": "editor",
+      "name": "试卷编辑器",
+      "hint": "还没实现（三份设计已就绪）",
+      "implemented": false
+    },
+    {
+      "id": "grader",
+      "name": "判题器",
+      "hint": "还没实现（三份设计已就绪）",
+      "implemented": false
+    }
+  ],
+  "stack": ["server", "engine", "web"],
+  "actions": [
+    {
+      "id": "pack-client",
+      "name": "重新打包客户端",
+      "hint": "构建前端与壳，产物打到 ${RUN}\\client",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${REPO}/scripts/pack_client.ps1", "-OutDir", "${RUN}/client"]
+    }
+  ]
+}

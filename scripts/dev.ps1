@@ -1,26 +1,64 @@
 ﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
-# 开发入口：scripts\dev.cmd 或 powershell -File scripts\dev.ps1 -Target web
+#
+# 开发入口：scripts\dev.cmd <目标>
+# 目标清单来自 scripts\console\processes.json（**唯一事实源**，控制台也读它），
+# 所以命令行与控制台不可能出现"一边能起、一边起不来"。
 param(
-  [ValidateSet('web', 'engine', 'desktop', 'install')]
+  [ValidateSet('web', 'engine', 'server', 'desktop', 'console', 'install', 'list')]
   [string]$Target = 'web'
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
-# 说明：pnpm 的 store 默认落在工作区根（D:\Flutter_APP_Develop\.pnpm-store），
-# 因为项目在 D 盘而 LOCALAPPDATA 在 C 盘，pnpm 只在同盘建 store。这个行为可以接受
-# （store 在工作区内，沙箱可写），不再用 --store-dir 强行改路径 —— 那条命令只对
-# 显式带 flag 的调用生效，隐式安装会用到另一份 store，反而产生两份缓存。
-#
-# 子命令一律走**根脚本**（pnpm run dev:xxx），而不是直接 --filter 包：
-# 因为 dev:engine 需要先构建 packages\shared 与 packages\runner-core（引擎用 Node
-# 原生 TS 跑不了 node_modules 里的 .ts），根脚本已经把这一步串好。
-switch ($Target) {
-  # 常规环境：直接装（electron 的 postinstall 会走 .npmrc 里的 electron_mirror 下载运行体）。
-  # 受限/断网环境：先 `pnpm install --ignore-scripts`，再跑 scripts\fix_electron.ps1。
-  'install' { $env:CI = 'true'; & pnpm.cmd install }
-  'web'     { & pnpm.cmd run dev:web }
-  'engine'  { & pnpm.cmd run dev:engine }
-  'desktop' { & pnpm.cmd run dev:desktop }
+$repo = Split-Path -Parent $PSScriptRoot
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+
+# 装依赖：不读清单
+if ($Target -eq 'install') {
+  $env:CI = 'true'
+  & pnpm.cmd install
+  exit $LASTEXITCODE
 }
+
+# 控制台后端：它自己也读清单
+if ($Target -eq 'console') {
+  & node (Join-Path $PSScriptRoot 'console\server.ts')
+  exit $LASTEXITCODE
+}
+
+# 桌面壳（客户端 Electron）：package.json 里的 dev:desktop
+if ($Target -eq 'desktop') {
+  & pnpm.cmd run dev:desktop
+  exit $LASTEXITCODE
+}
+
+$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'console\processes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+
+if ($Target -eq 'list') {
+  Write-Host ''
+  Write-Host '清单来源：scripts\console\processes.json'
+  $manifest.processes | Where-Object { $_.script } |
+    Select-Object id, name, script, port, @{n = '说明'; e = { $_.hint } } |
+    Format-Table -AutoSize
+  Write-Host '另有：console（控制台后端）、desktop（客户端桌面壳）、install、list'
+  exit 0
+}
+
+$def = $manifest.processes | Where-Object { $_.id -eq $Target } | Select-Object -First 1
+if (-not $def -or -not $def.script) {
+  Write-Host "没有这个目标：$Target（用 dev.cmd list 看清单）" -ForegroundColor Yellow
+  exit 1
+}
+
+# 清单里的环境变量与路径占位符跟控制台保持同一套展开规则
+if ($def.env) {
+  foreach ($prop in $def.env.PSObject.Properties) {
+    $value = $prop.Value.Replace('${REPO}', $repo).Replace('${RUN}', $runRoot)
+    [Environment]::SetEnvironmentVariable($prop.Name, $value)
+  }
+}
+
+Write-Host "[dev] $($def.name) → pnpm run $($def.script)" -ForegroundColor Cyan
+& pnpm.cmd run $def.script
+exit $LASTEXITCODE
