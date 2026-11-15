@@ -31,3 +31,7 @@
 *.ico    binary
 *.woff2  binary
 *.ttf    binary
+*.xlsx   binary
+
+# 名单样例：GBK 编码，内容不是 UTF-8 —— 当二进制，别做行尾转换
+test_data/roster-sample-gbk.csv binary
