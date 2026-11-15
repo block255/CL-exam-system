@@ -5,30 +5,37 @@
 **`<examId>-paper.json`**。服务端就是按这个名字在数据根里找卷子的，
 所以测试时把文件拷进去**不用改名**。
 
-## 入库的两份样卷
+## 入库的样卷
 
-| 文件 | examId | 时间窗 | 用途 |
+| 文件 | examId | 内容 | 用途 |
 |---|---|---|---|
-| `sample-always-open-paper.json` | `sample-always-open` | 2020-01-01 → 2099-12-31 | **随时可进**。点登录直接进考试，不用等。代价是顶栏剩余时间显示成六万多个小时——这是故意的，别拿它验倒计时 |
-| `sample-quick-paper.json` | `sample-quick` | 生成时刻 −30s → +2min | 生成出来的，验**倒计时 / 时间到自动交卷**。**几分钟后就过期**，所以不入库 |
+| `sample-always-open-paper.json` | `sample-always-open` | 2 个区段 / 3 题，`durationMin: 120` | **唯一的底稿**，所有测试场次都从它派生。注意它**没有时间窗**：卷里没有开了/没开这回事，那归场次 |
 
-两份都只有合成题面，不含真实考试内容。
+> **试卷里没有 `startAt` / `endAt`**（ADR-030）：开考/结束时刻、场次状态都在数据根的 `run.json` 里，
+> 由管理端「准备开始考试」写。卷只描述"题目 + 策略 + 默认时长"。
+> 所以拿一份卷"随时可考"这件事不再由卷决定，而是由你造的那份场次决定。
+>
+> 老卷（`schema: 1`）服务端与管理端都会拒绝，并提示重新导出——**只认 `schema: 2`**。
 
-## 生成"时间合适"的卷子
+## 造一个"时间合适"的场次
+
+试卷不再带时间，所以这件事由一个脚本一次做完（卷 + 名单 + `run.json`）：
 
 ```powershell
-# 已开考 30 秒、还剩 2 分钟：验倒计时、时间到自动交卷
-powershell -ExecutionPolicy Bypass -File scripts\make_sample_paper.ps1 -DurationMin 2
+# 2 分钟后开考、时长 20 分钟：验待考页 → 到点自动进考试（默认写 _cache\server-test）
+powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinutes 2
 
-# 60 秒后才开考、时长 5 分钟：验待考页、自动进入考试
-powershell -ExecutionPolicy Bypass -File scripts\make_sample_paper.ps1 -StartInSec 60 -DurationMin 5
+# 已开考 30 秒、总时长 2 分钟：验倒计时 → 时间到自动交卷
+powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinutes 0 -DurationMin 2
 
-# 换名字（换成别的 examId 就生成另一份）
-powershell -ExecutionPolicy Bypass -File scripts\make_sample_paper.ps1 -ExamId demo-1 -DurationMin 3
+# 换成 idle：客户端停在首页「尚未收到考试信息」
+powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -Status idle
+
+# 换名字 / 换目录
+powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -ExamId demo-1 -OutDir _cache\my-exam
 ```
 
-脚本以 `sample-always-open-paper.json` 为底稿，只改 `examId` / `title` / `startAt` / `endAt`，
-所以题面内容永远只有一份来源。
+它只改 `examId` / `title` / `durationMin`，题面内容永远只有一份来源。
 
 ## 名单样例（管理端「选名单」用）
 
@@ -56,8 +63,7 @@ powershell -ExecutionPolicy Bypass -File scripts\make_sample_paper.ps1 -ExamId d
 
 ```
 test_data\
-├─ sample-always-open-paper.json   随时可进（入库）
-├─ sample-quick-paper.json         生成物，一会儿就过期（忽略）
+├─ sample-always-open-paper.json   样卷底稿：题目 + 策略 + durationMin（入库）
 ├─ roster-sample.xlsx              名单：教务风格、无密码列（入库）
 ├─ roster-sample.csv               名单：UTF-8、带密码列（入库）
 ├─ roster-sample-gbk.csv           名单：GBK，验编码回退（入库）

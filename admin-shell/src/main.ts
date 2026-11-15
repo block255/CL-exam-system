@@ -492,7 +492,7 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   await copyPaperInto(dataRoot, state.paper)
   await writeServerConfig(dataRoot)
   await writeRoster(dataRoot, state.roster.students)
-  const run = defaultRun(state.paper.examId, paperFile, 'students.json')
+  const run = defaultRun(state.paper.examId, state.paper.title, paperFile, 'students.json', state.paper.durationMin)
   await writeRun(dataRoot, {
     ...run,
     startAt: new Date(Date.parse(startAt)).toISOString(),

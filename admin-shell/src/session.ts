@@ -41,6 +41,8 @@ export interface PaperBrief {
   fileName: string
   examId: string
   title: string
+  /** 卷里写的默认时长（分钟）：准备开始考试时给时长输入框当默认值 */
+  durationMin: number
   questionCount: number
   sectionCount: number
   maxTotal: number
@@ -67,6 +69,7 @@ export async function readPaperBrief(path: string): Promise<PaperBrief> {
     schema?: unknown
     examId?: unknown
     title?: unknown
+    durationMin?: unknown
     sections?: unknown
   }
   try {
@@ -78,10 +81,17 @@ export async function readPaperBrief(path: string): Promise<PaperBrief> {
   if (paper.contract !== 'paper') {
     throw new Error(`这不是试卷文件（contract 是 ${String(paper.contract)}，应该是 paper）`)
   }
-  if (paper.schema !== 1) throw new Error(`不认识的试卷版本（schema=${String(paper.schema)}）`)
+  if (paper.schema === 1) {
+    throw new Error('这份卷是旧版（schema 1）：开考/结束时刻已改由场次管、并新增了默认时长，请重新导出')
+  }
+  if (paper.schema !== 2) throw new Error(`不认识的试卷版本（schema=${String(paper.schema)}）`)
 
   const examId = String(paper.examId ?? '').trim()
   if (examId === '') throw new Error('试卷里没有 examId')
+  const durationMin = Number(paper.durationMin)
+  if (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 600) {
+    throw new Error(`试卷里的默认时长 durationMin 应是 1~600 的整数，实际是 ${String(paper.durationMin)}`)
+  }
   if (!Array.isArray(paper.sections) || paper.sections.length === 0) throw new Error('试卷里没有区段')
 
   let questionCount = 0
@@ -102,6 +112,7 @@ export async function readPaperBrief(path: string): Promise<PaperBrief> {
     fileName: basename(path),
     examId,
     title: String(paper.title ?? '').trim() || examId,
+    durationMin,
     questionCount,
     sectionCount: paper.sections.length,
     maxTotal,
@@ -321,14 +332,23 @@ export function statusText(status: RunStatus): string {
 /**
  * 默认场次（「准备开始考试」第 1 步写的初始值）。
  *
- * 开考时刻默认给 `now + 10 分钟`、时长 20 分钟——老师在界面上改，
- * 这两个值只是"别让输入框空着"。
+ * 开考时刻默认给 `now + 10 分钟`，时长用**卷里的默认时长**（`paper.durationMin`）——
+ * 老师在界面上改，这些值只是"别让输入框空着"。
+ *
+ * `title` 是从卷里**抄**过来的副本：改卷不影响已经在考的场次。
  */
-export function defaultRun(examId: string, paperFile: string, rosterFile: string): RunConfig {
+export function defaultRun(
+  examId: string,
+  title: string,
+  paperFile: string,
+  rosterFile: string,
+  durationMin: number,
+): RunConfig {
   const start = new Date(Date.now() + 10 * 60_000)
-  const end = new Date(start.getTime() + 20 * 60_000)
+  const end = new Date(start.getTime() + durationMin * 60_000)
   return {
     examId,
+    title,
     status: 'idle',
     startAt: start.toISOString(),
     endAt: end.toISOString(),

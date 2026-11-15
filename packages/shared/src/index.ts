@@ -262,8 +262,19 @@ export function describeExit(exitCode: number | null, stopReason: StopReason): E
 // 二、契约通用
 // ══════════════════════════════════════════════════════════
 
-/** 所有契约文件的结构版本。 */
-export const CONTRACT_SCHEMA = 1
+/**
+ * 每份契约**各自的**结构版本。
+ *
+ * 分开放：五份文件改动的节奏不一样（比如试卷去掉时间轴那次只动 paper），
+ * 共用一个号等于谁也升不了——升一次就把另外四份的历史文件一起判成旧版。
+ */
+export const SCHEMA = {
+  paper: 2,
+  answer: 1,
+  submission: 1,
+  batch: 1,
+  results: 1,
+} as const
 
 /** 类型标签：读错文件时立刻报错，而不是渲染出一堆 undefined。 */
 export type ContractKind = 'paper' | 'answer' | 'submission' | 'results' | 'batch' | 'draft'
@@ -435,16 +446,20 @@ export interface Section {
   questions: Question[]
 }
 
-/** 试卷：发给学生的完整考试数据。 */
+/**
+ * 试卷：**出卷时定的东西**——题面、策略、默认时长。
+ *
+ * **时间轴不在这里**（ADR-030）：开考/结束时刻、场次状态都归 `run.json`。
+ * 服务端下发 `/api/paper` 时会把场次的 `startAt`/`endAt` 组装进来，
+ * 但那是**发出去的样子**，不是文件里存的。
+ */
 export interface Paper {
-  schema: typeof CONTRACT_SCHEMA
+  schema: typeof SCHEMA.paper
   contract: 'paper'
   examId: string
   title: string
-  /** 开考时刻（ISO 8601 带时区）。以服务端时钟为准 */
-  startAt: string
-  /** 结束时刻（ISO 8601 带时区）。由教务/教师规定，不是算出来的 */
-  endAt: string
+  /** 默认时长（分钟）。管理端「准备开始考试」用它预填，老师可改；真时间在 run.json */
+  durationMin: number
   /** 考试级策略；缺省用内置默认 */
   policy?: Partial<ExamPolicy>
   /** 附件清单（一期未实现，恒为空） */
@@ -505,7 +520,7 @@ export type AnswerKey = ChoiceKey | BlankKey | CodeKey
 
 /** 答案文件：只给判题器。学生程序在任何时刻都不应能读到它。 */
 export interface AnswerFile {
-  schema: typeof CONTRACT_SCHEMA
+  schema: typeof SCHEMA.answer
   contract: 'answer'
   examId: string
   /** 对应试卷的 sha256，防止拿错答案判错卷 */
@@ -564,7 +579,7 @@ export interface AuditEvent {
 
 /** 交卷包（`submission.json`，在提交 zip 里面）。 */
 export interface SubmissionPackage {
-  schema: typeof CONTRACT_SCHEMA
+  schema: typeof SCHEMA.submission
   contract: 'submission'
   examId: string
   /** 学生作答时所用试卷的哈希 */
@@ -598,7 +613,7 @@ export interface SubmitReceipt {
 
 /** 批次包的 meta。 */
 export interface BatchMeta {
-  schema: typeof CONTRACT_SCHEMA
+  schema: typeof SCHEMA.batch
   contract: 'batch'
   batchId: string
   examId: string
@@ -716,7 +731,7 @@ export interface StudentResult {
 
 /** 判题结果：一次判题的完整快照。 */
 export interface ResultsFile {
-  schema: typeof CONTRACT_SCHEMA
+  schema: typeof SCHEMA.results
   contract: 'results'
   examId: string
   examTitle?: string
@@ -886,6 +901,15 @@ export type ApiErrorCode =
 /** `run.json`：场次定义与状态。**权威**——一个数据根 = 一场考试（ADR-033）*/
 export interface RunConfig {
   examId: string
+  /**
+   * 场次标题。
+   *
+   * **权威在试卷**（`paper.title`）：这是「准备开始考试」那一刻抄过来的**副本**，
+   * 为什么要抄：老师之后重新导出同一份卷、改了标题，本次场次不该跟着变
+   * （已经在考的场次"标题突然换了"比"标题旧一点"糟得多）。
+   * 老 `run.json` 没有这个字段 → 回落读 `paper.title`。
+   */
+  title?: string
   status: RunStatus
   startAt: string
   endAt: string

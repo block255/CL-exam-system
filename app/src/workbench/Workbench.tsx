@@ -25,6 +25,8 @@ const DEFAULT_PANEL_RATIO = 0.382
 export interface WorkbenchProps {
   paper: Paper
   student: Student
+  /** 场次的结束时刻（ISO 8601）：剩余时间按它算，**不读卷**（卷里没有时间轴） */
+  endAt: string
   /** 服务端时刻 = 本地时刻 + offsetMs（倒计时与开考判断都用它） */
   offsetMs: number
   /** 交卷中：遮罩 + 锁 UI */
@@ -40,6 +42,7 @@ export interface WorkbenchProps {
 export default function Workbench({
   paper,
   student,
+  endAt,
   offsetMs,
   submitting,
   notice,
@@ -86,12 +89,13 @@ export default function Workbench({
   const presets = codeFound?.answer.presets ?? []
 
   // 计时：每秒重算一次，绝不用"每秒减一"（会累积漂移）
+  // 结束时刻来自**场次**（心跳会写回，老师改时间也跟得上），卷里没有时间轴（ADR-030）
   const [beat, setBeat] = useState(0)
   useEffect(() => {
     const id = window.setInterval(() => setBeat((n) => n + 1), 1000)
     return () => window.clearInterval(id)
   }, [])
-  const remaining = useMemo(() => remainingSec(paper.endAt, offsetMs), [paper.endAt, offsetMs, beat])
+  const remaining = useMemo(() => remainingSec(endAt, offsetMs), [endAt, offsetMs, beat])
 
   // 切题：停掉上一个运行，清空面板内容与波浪线
   useEffect(() => {

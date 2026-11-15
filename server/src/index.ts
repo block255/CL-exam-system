@@ -147,7 +147,8 @@ function meta(ctx: Context, res: ServerResponse): void {
       : {
           exam: {
             examId: run.examId,
-            title: paper.paper.title,
+            // 标题权威在试卷；run.json 里那份是「准备开始考试」抄下来的副本（改卷不影响在考的场次）
+            title: run.title ?? paper.paper.title,
             startAt: run.startAt,
             endAt: run.endAt,
             paperSha256: paper.sha256,
@@ -261,8 +262,10 @@ async function paperOf(ctx: Context, req: IncomingMessage, res: ServerResponse):
     return sendErr(res, 409, { code: 'already-submitted', message: '该学号已交卷', receipt })
   }
 
-  // **时间轴覆盖成场次的**：试卷文件里那两个值只是编辑器导出时的默认（ADR-030）
-  sendOk(res, { paper: { ...paper.paper, startAt: run.startAt, endAt: run.endAt } })
+  // 卷里**没有**时间轴（ADR-030）：时刻只从 `/api/meta` 与心跳来。
+  // 以前这里把 `run` 的两个时刻拼进 paper 再发，等于让同一件事有两个出处——
+  // 客户端于是"待考页看场次、考试页看卷"，全靠这一行维持一致。现在不拼了。
+  sendOk(res, { paper: paper.paper })
 }
 
 // ── POST /api/heartbeat ────────────────────────────────

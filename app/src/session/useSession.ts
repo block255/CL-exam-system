@@ -193,7 +193,9 @@ export function useSession(): Session {
         setState((s) => {
           const offsetMs = offset ?? s.offsetMs
           const next = { ...s, busy: false, student, paper: paper.data, error: null, offsetMs }
-          return isStarted(paper.data.startAt, offsetMs)
+          // 开考与否看**场次**的时刻（meta 与心跳写回），不看卷——卷里已经没有时间轴了（ADR-030）
+          const startAt = s.exam === null ? null : s.exam.startAt
+          return startAt !== null && isStarted(startAt, offsetMs)
             ? { ...next, phase: 'inExam' as const, startedAt: new Date().toISOString() }
             : { ...next, phase: 'waiting' as const }
         })

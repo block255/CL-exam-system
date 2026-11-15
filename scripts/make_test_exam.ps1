@@ -12,8 +12,8 @@
 # 默认写到 _cache\server-test（控制台「考试服务（预设数据）」那张卡读的就是它的 server.json）。
 # 改完必须**重启那张卡**：配置与场次都是服务端启动时读进内存的。
 #
-# ★ 时间轴与状态只认 `run.json`（ADR-030）：试卷里的 startAt/endAt 服务端不当真，
-#   本脚本照样写一份只为让试卷自带字段齐全。
+# ★ 时间轴与状态只认 `run.json`（ADR-030）：试卷里**没有** startAt/endAt，
+#   它只有题目、策略与 `durationMin`（默认时长）。`run.json` 里的 title 是从卷里抄的副本。
 param(
   [string]$OutDir = '',
   [int]$StartInMinutes = 2,
@@ -54,24 +54,26 @@ if (-not (Test-Path $template)) { throw "找不到样卷模板：$template" }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# ── 1) 试卷 ────────────────────────────────────────────
+# ── 1) 试卷（只有题目 + 策略 + 默认时长，**没有时间轴**）──────
 $paper = ConvertFrom-Json ([IO.File]::ReadAllText($template, [Text.Encoding]::UTF8))
 $start = (Get-Date).AddMinutes($StartInMinutes)
 $end = $start.AddMinutes($DurationMin)
 $startText = $start.ToString('yyyy-MM-ddTHH:mm:sszzz')
 $endText = $end.ToString('yyyy-MM-ddTHH:mm:sszzz')
 $paper.examId = $ExamId
-$paper.title = '开发场次 · {0} 开考 · {1} 分钟' -f $start.ToString('HH:mm'), $DurationMin
-$paper.startAt = $startText
-$paper.endAt = $endText
+$paper.title = '开发场次 · {0} 分钟' -f $DurationMin
+$paper.durationMin = $DurationMin
+$paper.PSObject.Properties.Remove('startAt')
+$paper.PSObject.Properties.Remove('endAt')
 $paperPath = Join-Path $OutDir ('{0}-paper.json' -f $ExamId)
 [IO.File]::WriteAllText($paperPath, ($paper | ConvertTo-Json -Depth 20), $enc)
 
-# ── 2) 场次 run.json（状态与时间轴 —— 服务端只认它）────────
+# ── 2) 场次 run.json（时间轴与状态 —— 服务端只认它）────────
 # ready = 现在就能登录（进待考页）；idle = 停在首页等老师开始。
 $now = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
 $run = [pscustomobject]@{
   examId      = $ExamId
+  title       = $paper.title
   status      = $Status
   startAt     = $startText
   endAt       = $endText

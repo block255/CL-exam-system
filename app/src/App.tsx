@@ -36,10 +36,11 @@ export default function App() {
   const inExamError = error !== null && error.scope === 'inExam' ? error.text : null
 
   const page =
-    inExam && !waitingLike && paper !== null && student !== null ? (
+    inExam && !waitingLike && paper !== null && student !== null && exam !== null ? (
       <Workbench
         paper={paper}
         student={student}
+        endAt={exam.endAt}
         offsetMs={offsetMs}
         submitting={phase === 'submitting'}
         notice={inExamError ?? notice}

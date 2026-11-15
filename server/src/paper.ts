@@ -27,8 +27,7 @@ function fail(message: string): never {
  * 加载并校验试卷。
  *
  * **时间轴不从这里来**：`startAt` / `endAt` 归场次（`run.json`，ADR-030）。
- * 发卷时会把这两个字段覆盖成场次的值再发给客户端，所以试卷文件里那两个值
- * 只是"编辑器导出时的默认"，服务端不当真。
+ * 试卷只有题目、策略与**默认时长**；发卷时把场次的时刻组装进去（`index.ts` 里那一行）。
  */
 export async function loadPaper(config: ServerConfig, examId: string, paperFile: string): Promise<LoadedPaper> {
   const path = paperPath(config, paperFile)
@@ -49,9 +48,21 @@ export async function loadPaper(config: ServerConfig, examId: string, paperFile:
   }
 
   if (paper.contract !== 'paper') fail(`contract 应为 "paper"，实际是 ${String(paper.contract)}`)
-  if (paper.schema !== 1) fail(`不认识的 schema：${String(paper.schema)}`)
+  // 磁盘上的文件不受类型约束：`Paper` 只描述"我们认为对的样子"，旧版照样得能认出来并说人话
+  const schema = (paper as { schema?: unknown }).schema
+  if (schema === 1) {
+    fail(
+      '这份卷是旧版（schema 1）：开考/结束时刻已改由场次（run.json）管，' +
+        '并新增了默认时长；请重新导出这份卷',
+    )
+  }
+  if (schema !== 2) fail(`不认识的 schema：${String(schema)}`)
   if (paper.examId !== examId) {
     fail(`试卷里的 examId（${paper.examId}）与场次里的（${examId}）不一致`)
+  }
+  const durationMin = Number(paper.durationMin)
+  if (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 600) {
+    fail(`默认时长 durationMin 应是 1~600 的整数，实际是 ${String(paper.durationMin)}`)
   }
   if (!Array.isArray(paper.sections) || paper.sections.length === 0) fail('没有区段')
 

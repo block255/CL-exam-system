@@ -31,7 +31,8 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
   const [startAt, setStartAt] = useState('')
   const [minutes, setMinutes] = useState('20')
 
-  // 时间输入框不能空着：有 run.json 就对齐它，没有就给「现在 + 10 分钟、20 分钟」
+  // 时间输入框不能空着：有 run.json 就对齐它；没有就给「现在 + 10 分钟」，
+  // 时长取**卷里的默认时长**（`paper.durationMin`，出卷时定的），卷还没选才退回 20。
   useEffect(() => {
     if (startAt !== '') return
     const run = snap.run
@@ -41,10 +42,11 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       if (Number.isFinite(diff) && diff > 0) setMinutes(String(diff))
       return
     }
+    if (snap.paper !== null) setMinutes(String(snap.paper.durationMin))
     const start = new Date(Date.now() + 10 * 60_000)
     start.setSeconds(0, 0)
     setStartAt(toLocalInput(start.toISOString()))
-  }, [snap.run, startAt])
+  }, [snap.run, snap.paper, startAt])
 
   const roster = snap.roster
   const ledger = snap.ledger

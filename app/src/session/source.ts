@@ -146,14 +146,18 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
         ? null
         : Number(revokeRaw)
 
+  // 场次的时刻由 mock 自己算（卷里没有时间轴，ADR-030）。
+  // 默认模拟"30 分钟前已开考、还剩 90 分钟"，这样示例永远处在可考状态。
   const startMs = Date.now() + startDelaySec * 1000
   const endMs =
     remainMin !== null
       ? Date.now() + remainMin * 60_000
       : startDelaySec > 0
         ? startMs + durationMin * 60_000
-        : Date.parse(mockPaper.endAt)
-  const startAt = new Date(startDelaySec > 0 ? startMs : Date.parse(mockPaper.startAt)).toISOString()
+        : Date.now() + 90 * 60_000
+  const startAt = new Date(
+    startDelaySec > 0 ? startMs : Date.now() - 30 * 60_000,
+  ).toISOString()
   const endAt = new Date(endMs).toISOString()
 
   // 模拟老师按「强制开始考试」：到点把 startAt 改成本刻（只改这一个值，endAt 不动）
@@ -234,8 +238,8 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
     async fetchPaper() {
       await delay(300)
       if (statusNow() === 'ended') throw new ApiFailure('exam-ended', '本场考试已结束')
-      const exam = examInfo()
-      return sampled({ ...mockPaper, startAt: exam.startAt, endAt: exam.endAt }, 8)
+      // 卷里没有时间轴：时刻只从 meta / 心跳来（ADR-030）
+      return sampled({ ...mockPaper }, 8)
     },
 
     async submit(_token, payload) {

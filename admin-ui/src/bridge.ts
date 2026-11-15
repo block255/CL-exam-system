@@ -31,6 +31,8 @@ export interface PaperView {
   fileName: string
   examId: string
   title: string
+  /** 卷里的默认时长（分钟），准备时给时长输入框当默认值 */
+  durationMin: number
   questionCount: number
   sectionCount: number
   maxTotal: number

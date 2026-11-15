@@ -1,10 +1,9 @@
 {
-  "schema": 1,
+  "schema": 2,
   "contract": "paper",
   "examId": "sample-always-open",
   "title": "样卷 · 随时可进（测试用）",
-  "startAt": "2020-01-01T00:00:00+08:00",
-  "endAt": "2099-12-31T23:59:59+08:00",
+  "durationMin": 120,
   "policy": {
     "compile": true,
     "run": true,
@@ -16,7 +15,9 @@
     "drawer": false,
     "diagnostics": "all",
     "diff": "detail",
-    "languages": ["c"]
+    "languages": [
+      "c"
+    ]
   },
   "assets": [],
   "sections": [
@@ -31,7 +32,10 @@
           "score": 2,
           "editor": "off",
           "content": [
-            { "kind": "text", "md": "下列程序的输出是：" },
+            {
+              "kind": "text",
+              "md": "下列程序的输出是："
+            },
             {
               "kind": "code",
               "language": "c",
@@ -44,7 +48,16 @@
               "id": "q1-1",
               "prompt": "输出是？",
               "score": 2,
-              "answer": { "kind": "choice", "multiple": false, "options": ["34", "7", "12", "编译错误"] }
+              "answer": {
+                "kind": "choice",
+                "multiple": false,
+                "options": [
+                  "34",
+                  "7",
+                  "12",
+                  "编译错误"
+                ]
+              }
             }
           ]
         },
@@ -54,7 +67,10 @@
           "score": 4,
           "editor": "off",
           "content": [
-            { "kind": "text", "md": "阅读下面的程序，填写运行结果（两个空）。" },
+            {
+              "kind": "text",
+              "md": "阅读下面的程序，填写运行结果（两个空）。"
+            },
             {
               "kind": "code",
               "language": "c",
@@ -67,7 +83,11 @@
               "id": "q2-1",
               "prompt": "循环结束后 i 与 s 的值（按顺序填两个空）",
               "score": 4,
-              "answer": { "kind": "blank", "blanks": 2, "maxLength": 16 }
+              "answer": {
+                "kind": "blank",
+                "blanks": 2,
+                "maxLength": 16
+              }
             }
           ]
         }
@@ -88,7 +108,10 @@
               "kind": "text",
               "md": "实现函数 `int count_upper(const char *s)`，返回字符串中大写字母的个数，并在 `main` 中读入一行文本后输出结果。"
             },
-            { "kind": "text", "md": "样例输入：`AbC123dE`，样例输出：`3`。" }
+            {
+              "kind": "text",
+              "md": "样例输入：`AbC123dE`，样例输出：`3`。"
+            }
           ],
           "subs": [
             {
@@ -99,7 +122,10 @@
                 "kind": "code",
                 "language": "c",
                 "entryFile": "main.c",
-                "compileArgs": ["-std=c11", "-Wall"],
+                "compileArgs": [
+                  "-std=c11",
+                  "-Wall"
+                ],
                 "timeLimitMs": 10000,
                 "files": [
                   {
@@ -119,8 +145,16 @@
                   }
                 ],
                 "presets": [
-                  { "name": "样例 1", "stdin": "AbC123dE\n", "expectedStdout": "3\n" },
-                  { "name": "样例 2", "stdin": "hello\n", "expectedStdout": "0\n" }
+                  {
+                    "name": "样例 1",
+                    "stdin": "AbC123dE\n",
+                    "expectedStdout": "3\n"
+                  },
+                  {
+                    "name": "样例 2",
+                    "stdin": "hello\n",
+                    "expectedStdout": "0\n"
+                  }
                 ]
               }
             }
