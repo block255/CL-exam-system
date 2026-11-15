@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Paper, SourceFile, Student } from '@hust-exam/shared'
 import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam, type ExamState } from '../state/exam'
 import { remainingSec } from '../session/clock'
+import { registerFlush } from '../session/flush'
 import { loadQuestion, saveQuestion, snapshotOf } from '../session/persist'
 import SaveBadge, { type SaveState } from './SaveBadge'
 import { useRun, type RunRequest } from '../engine/useRun'
@@ -138,6 +139,9 @@ export default function Workbench({
       return false
     }
   }, [paper.examId, markSaved])
+
+  // 让会话层能在"赶人"之前先存一次（被踢下线 / 学号在别处登录 → 回登录页）
+  useEffect(() => registerFlush(flushSave), [flushSave])
 
   // 停笔 2 秒后存一次
   useEffect(() => {

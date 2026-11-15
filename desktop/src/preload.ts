@@ -2,7 +2,7 @@
  * 预加载脚本：渲染进程唯一的对外通道。
  *
  * 安全基线：`contextIsolation` + `sandbox`，**不暴露通配接口**（没有 `invoke(method, ...)` 这种东西）。
- * 只给四样只读信息 + 一个状态订阅，见 `app/src/shell.ts` 的 ShellBridge —— 两边必须对得上。
+ * 只给五样只读信息 + 一个状态订阅，见 `app/src/shell.ts` 的 ShellBridge —— 两边必须对得上。
  *
  * 注意：这里**不要** import 主进程的模块（会把 node:child_process 之类带进渲染进程的 bundle）。
  * 状态类型在两处各写一份，是很小的重复，换的是"预加载脚本不依赖主进程代码"。
@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('hustExam', {
   logPath: argValue('--hust-log-dir=', ''),
   /** false = 本次以 --no-sandbox 运行（Chromium 沙箱被拦），界面要提示 */
   sandboxEnabled: argValue('--hust-sandbox=', '1') === '1',
+  /** 主机名：心跳上报给服务端，监考页靠它显示"哪一台机器" */
+  machineName: argValue('--hust-machine=', ''),
   /** 同步取当前快照：页面可能在壳就绪之后才加载，只靠订阅会漏掉那一次 */
   getEngineStatus: (): EngineStatus => last,
   /** 订阅后续变化；返回取消订阅函数 */

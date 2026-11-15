@@ -201,6 +201,64 @@
 .pg-inline-btn:hover {
   background: rgba(255, 255, 255, 0.08);
 }
+
+/* ── 首页的两态 ─────────────────────────────────────────────
+ * 「● 未连接到服务端」/「● 已连接到服务端  19:47:12」
+ * 第一行只报状态，地址与失败原因退到下面的小字里（不弹窗、不打扰）。
+ */
+.pg-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 14px;
+}
+
+.pg-status .pg-dot {
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  color: #7a7a7a;
+}
+
+.pg-status.is-on {
+  color: var(--fg, #d4d4d4);
+}
+
+.pg-status.is-on .pg-dot {
+  color: #4ec9b0;
+}
+
+.pg-status.is-dim {
+  font-size: 13px;
+  color: var(--fg-dim, #9d9d9d);
+}
+
+/* 状态行右边的时间：往后退一档，数字对齐 */
+.pg-aside {
+  margin-left: auto;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 地址与最近一次失败原因 */
+.pg-note {
+  margin: 0 0 8px;
+  color: #7e7e7e;
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-all;
+}
+
+/* 右下角的版本号 */
+.pg-version {
+  margin: 28px 0 0;
+  color: #6a6a6a;
+  font-size: 12px;
+  text-align: right;
+}
 /* ── 壳状态条 ───────────────────────────────────────────────
  * 只在桌面壳里出现（浏览器里 isDesktop === false，组件不渲染）。
  * 固定在底部居中：避开工作台顶栏，也不会盖住题面；多条时竖着叠。

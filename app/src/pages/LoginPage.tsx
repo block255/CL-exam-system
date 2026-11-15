@@ -1,17 +1,18 @@
 /** 登录页：**锁定的起点**（全屏、置顶、切屏记录从这里开始）。 */
 import { useState } from 'react'
+import type { ExamInfo } from '@hust-exam/shared'
 import type { Session } from '../session/useSession'
 
-export default function LoginPage({ session }: { session: Session }) {
+export default function LoginPage({ session, exam }: { session: Session; exam: ExamInfo }) {
   const { state, login, discardStale } = session
   const [studentId, setStudentId] = useState('')
   const [password, setPassword] = useState('')
 
-  const examId = state.meta?.exam.examId ?? ''
   /** 本场考试崩过：登录后会从存档接着作答 */
-  const sameExam = state.stale.find((s) => s.examId === examId) ?? null
+  const sameExam = state.stale.find((s) => s.examId === exam.examId) ?? null
   /** 别的场次留下的：本场用不上，提示学生清掉 */
-  const others = state.stale.filter((s) => s.examId !== examId)
+  const others = state.stale.filter((s) => s.examId !== exam.examId)
+  const error = state.error !== null && state.error.scope === 'login' ? state.error.text : null
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -23,7 +24,7 @@ export default function LoginPage({ session }: { session: Session }) {
     <div className="pg-center">
       <form className="pg-card pg-narrow" onSubmit={submit}>
         <h1 className="pg-brand">HUST 上机考试客户端</h1>
-        <p className="pg-sub">{state.meta?.exam.title ?? ''}</p>
+        <p className="pg-sub">{exam.title}</p>
 
         {sameExam !== null && (
           <p className="pg-info">
@@ -63,7 +64,7 @@ export default function LoginPage({ session }: { session: Session }) {
           />
         </label>
 
-        {state.error !== null && <p className="pg-error">{state.error}</p>}
+        {error !== null && <p className="pg-error">{error}</p>}
 
         <button type="submit" className="pg-btn" disabled={state.busy}>
           {state.busy ? '正在登录…' : '登 录'}

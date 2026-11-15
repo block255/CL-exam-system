@@ -63,3 +63,17 @@ export function formatRemaining(totalSec: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`
 }
+
+/**
+ * 钟点格式（`19:47:12`）。
+ *
+ * 首页的"连上时刻"与结束页的"考试时段"都用它——**显示的是本地钟点**，
+ * 而机房里的机器时间本来就该被校时过，所以不比服务端时刻差。
+ */
+export function clockTime(iso: string): string {
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return '--:--'
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

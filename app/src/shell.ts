@@ -25,6 +25,8 @@ interface ShellBridge {
   appVersion: string
   /** 日志目录（老师/学生机器出问题要能取） */
   logPath: string
+  /** 主机名。心跳上报给服务端，管理端监考页靠它区分"哪一台机器" */
+  machineName: string
   /** false = Chromium 沙箱被拦、壳以 `--no-sandbox` 降级运行 */
   sandboxEnabled: boolean
   /** 当前引擎状态快照：壳可能在页面加载前就已就绪，订阅只能拿到之后的变化 */
@@ -56,6 +58,13 @@ export function engineWsUrl(): string {
 
 export function appVersion(): string {
   return bridge?.appVersion ?? '0.1.0'
+}
+
+/**
+ * 主机名。浏览器形态拿不到，返回空串——服务端会把空串记成"未知机器"，不影响考试。
+ */
+export function machineName(): string {
+  return bridge?.machineName ?? ''
 }
 
 export function logPath(): string {

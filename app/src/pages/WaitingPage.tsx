@@ -1,11 +1,16 @@
-/** 待考页：倒计时到开考时刻自动进考试，不需要学生点任何东西。 */
+/**
+ * 待考页：倒计时到开考时刻自动进考试，不需要学生点任何东西。
+ *
+ * 场次时刻来自**心跳写回**的 `startAt`（老师「强制开始考试」只改这一个值），
+ * 所以这里不用自己轮询——心跳一改，`isStarted` 就成立，页面自然翻过去。
+ */
 import { useEffect, useState } from 'react'
+import type { ExamInfo } from '@hust-exam/shared'
 import { formatRemaining, isStarted } from '../session/clock'
 import type { Session } from '../session/useSession'
 
-export default function WaitingPage({ session }: { session: Session }) {
+export default function WaitingPage({ session, exam }: { session: Session; exam: ExamInfo }) {
   const { state, enterExam, resumePaper } = session
-  const meta = state.meta
   const [, setBeat] = useState(0)
 
   useEffect(() => {
@@ -16,9 +21,8 @@ export default function WaitingPage({ session }: { session: Session }) {
   // 已经到了开考时刻就进考试；卷子还没到（被 403 too-early 挡过）就等下面的轮询补拉，
   // 没有卷子不许翻页 —— 否则会掉回首页并卸载本页，连轮询都没了（见 useSession.enterExam）
   useEffect(() => {
-    if (meta === null) return
     if (state.paper === null) return
-    if (isStarted(meta.exam.startAt, state.offsetMs)) enterExam()
+    if (isStarted(exam.startAt, state.offsetMs)) enterExam()
   })
 
   // 每 3 秒试一次拉卷：窗口一开就能进，不用学生动手
@@ -28,8 +32,6 @@ export default function WaitingPage({ session }: { session: Session }) {
     return () => window.clearInterval(id)
   }, [state.paper, resumePaper])
 
-  if (meta === null) return null
-  const { exam } = meta
   const toStart = Math.max(0, Math.floor((Date.parse(exam.startAt) - (Date.now() + state.offsetMs)) / 1000))
 
   return (
@@ -50,7 +52,9 @@ export default function WaitingPage({ session }: { session: Session }) {
           </div>
           <div>
             <dt>开考时刻</dt>
-            <dd>{new Date(exam.startAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</dd>
+            <dd>
+              {new Date(exam.startAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+            </dd>
           </div>
         </dl>
 

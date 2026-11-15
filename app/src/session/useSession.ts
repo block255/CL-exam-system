@@ -3,38 +3,74 @@
  *
  * 状态与转移见 notes/design/客户端/流程与状态.md §2：
  *   home → login → waiting → inExam → submitting → submitted
+ *   任何一屏都可能被服务端的场次状态打进 ended（老师收卷 / 时间到）
  *
  * **锁定从进入登录页开始**（不是开考）——首页阶段不锁，否则连不上服务器就退不出来。
+ *
+ * 三件"信息同步"的事都在这里，别散到页面里：
+ *   1. 首页每 3 秒静默探一次服务端（只有两态，没有"连接中"）
+ *   2. 登录页每 5 秒看一次场次状态（老师可能收卷）
+ *   3. 待考/考试期每 10 秒一次心跳：校时 + 收指令 + 报位置 + 拿最新时间轴
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mergePolicy } from '@hust-exam/shared'
 import type {
+  ExamInfo,
   ExamMeta,
   ExamPolicy,
   Paper,
+  RunStatus,
   StaleSession,
   Student,
-  SubmissionPackage,
   SubmitReceipt,
 } from '@hust-exam/shared'
-import { bestSample, isStarted, offsetOf } from './clock'
+import { bestSample, isStarted, offsetOf, type TimeSample } from './clock'
+import { flushBeforeLeaving } from './flush'
 import { ApiFailure } from './httpSource'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
 import { createSource, type PaperSource } from './source'
 import { buildSubmission } from '../submission/build'
 import { packSubmission } from '../submission/package'
+import { machineName } from '../shell'
 import type { ExamState } from '../state/exam'
 
-export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted'
+export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted' | 'ended'
+
+/**
+ * 错误属于哪一屏。
+ *
+ * 以前只有一个 `error: string`，于是"交卷失败"会跑到公告横幅里去（App 里 `error ?? notice`），
+ * 甩到不属于它的页面上。现在带上归属，页面各看各的。
+ */
+export interface ScopedError {
+  scope: Phase
+  text: string
+}
+
+/** 服务端在场次层面的状态（连上才有） */
+export interface ServerState {
+  name: string
+  protocol: number
+  status: RunStatus
+}
 
 export interface SessionState {
   phase: Phase
   /** 连接中 / 登录中 / 交卷中 */
   busy: boolean
-  /** 给用户看的一次性错误 */
-  error: string | null
+  /** 给用户看的一次性错误，**带归属** */
+  error: ScopedError | null
+  /** 服务端地址/名字，没连上时首页显示它 */
   sourceLabel: string
-  meta: ExamMeta | null
+  /** 连上了才有。`null` = 当前连不上 */
+  server: ServerState | null
+  /** 第一次连上的时刻（首页显示） */
+  connectedAt: string | null
+  /** 最近一次连接失败（首页小字；不弹窗、不打扰） */
+  lastError: string | null
+  lastErrorAt: string | null
+  /** 场次信息。`idle` 时服务端不给，这里就是 null */
+  exam: ExamInfo | null
   student: Student | null
   /** 还没拉到卷时为 null（例如被 403 too-early 挡回来） */
   paper: Paper | null
@@ -45,7 +81,7 @@ export interface SessionState {
   stale: StaleSession[]
   /** 进入考试页的时刻（交卷包里的 startedAt） */
   startedAt: string | null
-  /** 服务端要求立刻交卷（应急提前收卷）；每次下发一个新时刻 */
+  /** 服务端要求立刻交卷（应急提前收卷 / 场次已结束）；每次下发一个新时刻 */
   forceSubmitAt: string | null
   /** 服务端广播的一句话（如"还有 10 分钟"） */
   notice: string | null
@@ -53,8 +89,6 @@ export interface SessionState {
 
 export interface Session {
   state: SessionState
-  /** 首页：连接服务端（拿元信息 + 校时 + 扫残留 + 裁回执） */
-  connect(): Promise<void>
   /** 登录；之后拉卷，按时间决定去待考还是考试 */
   login(studentId: string, password: string): Promise<void>
   /** 待考页：到点了进考试（由页面定时调用） */
@@ -69,22 +103,54 @@ export interface Session {
   backToExam(): void
 }
 
-/** 校时采样几次；取 rtt 最小的那一次 */
+/** 精校时采样几次；取 rtt 最小的那一次 */
 const TIME_SAMPLES = 5
 
 /** 心跳间隔：10 秒（契约约定）。太密会给服务端添压力，太疏指令下发不及时 */
 const HEARTBEAT_MS = 10_000
 
+/** 首页静默重试间隔：考前服务端大概率还没起，"等"是常态 */
+const HOME_POLL_MS = 3_000
+
+/** 登录页看场次状态的间隔：老师可能收卷，这一屏没有心跳 */
+const LOGIN_POLL_MS = 5_000
+
+/** 把一次 meta 响应并进状态：服务端、场次、校时一起更新 */
+function applyMeta(s: SessionState, meta: ExamMeta, sample: TimeSample): SessionState {
+  const nextOffset = offsetOf(sample)
+  return {
+    ...s,
+    server: { name: meta.serverName, protocol: meta.protocol, status: meta.status ?? 'ready' },
+    exam: meta.exam ?? null,
+    // 偏差不明显就不动它，否则倒计时会跟着网络抖动跳
+    offsetMs: s.server === null || Math.abs(nextOffset - s.offsetMs) > 500 ? nextOffset : s.offsetMs,
+  }
+}
+
+/** 心跳没带 `status` 时，用按时间算出来的 `phase` 顶（老服务端兼容） */
+function statusOfHeartbeat(data: { status?: RunStatus; phase: 'before-start' | 'in-exam' | 'ended' }): RunStatus {
+  if (data.status !== undefined) return data.status
+  return data.phase === 'ended' ? 'ended' : data.phase === 'in-exam' ? 'running' : 'ready'
+}
+
 export function useSession(): Session {
+  // 卷源整个会话只建一次：`createSource()` 会读 `?source=` / `?server=`，重复建没意义
   const sourceRef = useRef<PaperSource | null>(null)
+  if (sourceRef.current === null) sourceRef.current = createSource()
+  const source = sourceRef.current
+
   const tokenRef = useRef<string | null>(null)
 
   const [state, setState] = useState<SessionState>(() => ({
     phase: 'home',
     busy: false,
     error: null,
-    sourceLabel: '机房考试服务器',
-    meta: null,
+    sourceLabel: source.label,
+    server: null,
+    connectedAt: null,
+    lastError: null,
+    lastErrorAt: null,
+    exam: null,
     student: null,
     paper: null,
     receipt: null,
@@ -95,61 +161,41 @@ export function useSession(): Session {
     notice: null,
   }))
 
-  const source = useCallback((): PaperSource => {
-    if (sourceRef.current === null) sourceRef.current = createSource()
-    return sourceRef.current
-  }, [])
-
-  /** 连采几次，取 rtt 最小的一次（抖动样本会污染平均） */
-  const connect = useCallback(async () => {
-    setState((s) => ({ ...s, busy: true, error: null }))
-    const src = source()
-    try {
-      const samples = []
-      let meta: ExamMeta | null = null
-      for (let i = 0; i < TIME_SAMPLES; i += 1) {
-        const res = await src.fetchMeta()
-        meta = res.data
-        samples.push(res.sample)
+  // ── 精校时 ────────────────────────────────────────────
+  //
+  // 首页那 3 秒轮询只采单样本（够判断"连上了"，不值得为它连打 5 个请求）。
+  // 真正要用的精度在**登录之后**补一次（契约 §9）。
+  const preciseOffset = useCallback(async (): Promise<number | null> => {
+    const samples: TimeSample[] = []
+    for (let i = 0; i < TIME_SAMPLES; i += 1) {
+      try {
+        samples.push((await source.fetchMeta()).sample)
+      } catch {
+        break
       }
-      const best = bestSample(samples)
-      if (meta === null || best === null) throw new Error('服务端没有返回元信息')
-
-      // 启动时的家务事：扫残留、裁回执。两件事失败都不影响考试。
-      const stale = await scanSessions().catch(() => [] as StaleSession[])
-      void pruneReceipts(20).catch(() => undefined)
-
-      setState((s) => ({
-        ...s,
-        busy: false,
-        meta,
-        stale,
-        offsetMs: offsetOf(best),
-        sourceLabel: meta.serverName,
-        phase: 'login',
-      }))
-    } catch (err) {
-      setState((s) => ({ ...s, busy: false, error: (err as Error).message }))
     }
+    const best = bestSample(samples)
+    return best === null ? null : offsetOf(best)
   }, [source])
 
   /**
    * 拉卷。
    *
-   * 被 403 `too-early` 挡回来时进待考页（不是报错）——待考页只需要元信息就能画，
+   * 被 403 `too-early` 挡回来时进待考页（不是报错）——待考页只需要场次信息就能画，
    * 等窗口开了再由 `resumePaper()` 补拉。
    */
   const pullPaper = useCallback(
-    async (token: string, student: Student): Promise<void> => {
+    async (token: string, student: Student, offset?: number | null): Promise<void> => {
       try {
-        const paper = await source().fetchPaper(token)
+        const paper = await source.fetchPaper(token)
         // 试卷落盘：崩溃后还能恢复
         void cachePaper(paper.data.examId, paper.data).catch(() => undefined)
         setState((s) => {
-          const next = { ...s, busy: false, student, paper: paper.data, error: null }
-          return isStarted(paper.data.startAt, s.offsetMs)
-            ? { ...next, phase: 'inExam', startedAt: new Date().toISOString() }
-            : { ...next, phase: 'waiting' }
+          const offsetMs = offset ?? s.offsetMs
+          const next = { ...s, busy: false, student, paper: paper.data, error: null, offsetMs }
+          return isStarted(paper.data.startAt, offsetMs)
+            ? { ...next, phase: 'inExam' as const, startedAt: new Date().toISOString() }
+            : { ...next, phase: 'waiting' as const }
         })
       } catch (err) {
         const failure = err as ApiFailure
@@ -167,7 +213,11 @@ export function useSession(): Session {
           }))
           return
         }
-        setState((s) => ({ ...s, busy: false, error: failure.message }))
+        if (failure.code === 'exam-ended') {
+          setState((s) => ({ ...s, busy: false, student, phase: 'ended', error: null }))
+          return
+        }
+        setState((s) => ({ ...s, busy: false, error: { scope: s.phase, text: failure.message } }))
       }
     },
     [source],
@@ -175,14 +225,9 @@ export function useSession(): Session {
 
   const login = useCallback(
     async (studentId: string, password: string) => {
-      if (state.meta === null) {
-        setState((s) => ({ ...s, error: '还没连上服务器' }))
-        return
-      }
       setState((s) => ({ ...s, busy: true, error: null }))
-      const src = source()
       try {
-        const res = await src.login(studentId, password)
+        const res = await source.login({ studentId, password, machineName: machineName() })
         const { result, student } = res.data
         tokenRef.current = result.token
 
@@ -198,12 +243,29 @@ export function useSession(): Session {
           return
         }
 
-        await pullPaper(result.token, student)
+        await pullPaper(result.token, student, await preciseOffset())
       } catch (err) {
-        setState((s) => ({ ...s, busy: false, error: (err as Error).message }))
+        const failure = err as ApiFailure
+        // 服务端说"还没发布"：退回首页等着（登录框不该在这里）
+        if (failure.code === 'not-ready') {
+          setState((s) => ({
+            ...s,
+            busy: false,
+            phase: 'home',
+            server: null,
+            lastError: failure.message,
+            lastErrorAt: new Date().toISOString(),
+          }))
+          return
+        }
+        if (failure.code === 'exam-ended') {
+          setState((s) => ({ ...s, busy: false, phase: 'ended' }))
+          return
+        }
+        setState((s) => ({ ...s, busy: false, error: { scope: 'login', text: failure.message } }))
       }
     },
-    [pullPaper, source, state.meta],
+    [preciseOffset, pullPaper, source],
   )
 
   const resumePaper = useCallback(async () => {
@@ -222,11 +284,28 @@ export function useSession(): Session {
     )
   }, [])
 
+  /** 被服务端吊销了会话：先落盘，再回登录页。老师踢人和"在别处登录"都走这条。 */
+  const kickToLogin = useCallback(async (text: string) => {
+    await flushBeforeLeaving()
+    tokenRef.current = null
+    setState((s) => ({
+      ...s,
+      phase: 'login',
+      busy: false,
+      student: null,
+      paper: null,
+      receipt: null,
+      forceSubmitAt: null,
+      notice: null,
+      error: { scope: 'login', text },
+    }))
+  }, [])
+
   const submit = useCallback(
     async (examState: ExamState, reason: 'manual' | 'timeup') => {
-      const { paper, student, meta } = state
-      if (paper === null || student === null || meta === null) {
-        setState((s) => ({ ...s, error: '交卷失败：会话信息不全' }))
+      const { paper, student, exam } = state
+      if (paper === null || student === null || exam === null) {
+        setState((s) => ({ ...s, error: { scope: 'inExam', text: '交卷失败：会话信息不全' } }))
         return
       }
       setState((s) => ({ ...s, phase: 'submitting', busy: true, error: null }))
@@ -234,7 +313,7 @@ export function useSession(): Session {
         // 交卷包从**内存**构建（内存是真相）；存档失败不影响这里
         const built = await buildSubmission({
           paper,
-          paperSha256: meta.exam.paperSha256,
+          paperSha256: exam.paperSha256,
           studentId: student.studentId,
           name: student.name,
           state: examState,
@@ -243,17 +322,22 @@ export function useSession(): Session {
           policy: policyOf(paper),
         })
         const packed = packSubmission(built.pkg, built.contents)
-        const res = await source().submit(tokenRef.current ?? '', packed)
+        const res = await source.submit(tokenRef.current ?? '', packed)
         // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
         void saveReceipt(built.pkg.examId, res.data).catch(() => undefined)
         void clearExam(built.pkg.examId).catch(() => undefined)
         setState((s) => ({ ...s, busy: false, receipt: res.data, phase: 'submitted' }))
       } catch (err) {
+        // 401 和心跳同一套处理：不能只显示"交卷失败"然后把学生晾在考试页
+        if (err instanceof ApiFailure && err.code === 'token-revoked') {
+          await kickToLogin('该学号已在另一处登录，请重新登录后继续')
+          return
+        }
         const message = err instanceof ApiFailure ? `交卷失败：${err.message}` : `交卷失败：${(err as Error).message}`
-        setState((s) => ({ ...s, busy: false, phase: 'inExam', error: message }))
+        setState((s) => ({ ...s, busy: false, phase: 'inExam', error: { scope: 'inExam', text: message } }))
       }
     },
-    [source, state],
+    [kickToLogin, source, state],
   )
 
   const discardStale = useCallback(async (examId: string) => {
@@ -269,36 +353,125 @@ export function useSession(): Session {
     setState((s) => ({ ...s, phase: 'inExam' }))
   }, [])
 
-  /**
-   * 心跳：考中/待考前每 10 秒问一次服务端。
-   *
-   * 三件事：反复校时（防长时间漂移）、收指令（提前收卷 / 公告）、
-   * 将来还能查"服务端收到我的卷没有"（ACK 丢了时的补救）。
-   *
-   * **失败不打扰学生**：网络抖一下很正常，下一轮再看；真正要紧的是时间到自动交卷，
-   * 那条路不依赖心跳。
-   */
+  // ── 首页：静默轮询，只有两态（界面规格 §12）───────────────
+  useEffect(() => {
+    if (state.phase !== 'home') return
+    let stopped = false
+
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await source.fetchMeta()
+        if (stopped) return
+        setState((s) => {
+          if (s.phase !== 'home') return s
+          const next = applyMeta(s, res.data, res.sample)
+          const status = next.server?.status ?? 'idle'
+          const connectedAt = next.connectedAt ?? new Date().toISOString()
+          if (status === 'ended') return { ...next, connectedAt, phase: 'ended' as const, lastError: null }
+          // 连上了但还没发布（或服务端没给场次）：停在这里等老师
+          if (status === 'idle' || next.exam === null) return { ...next, connectedAt, lastError: null }
+          return { ...next, connectedAt, phase: 'login' as const, lastError: null }
+        })
+      } catch (err) {
+        if (stopped) return
+        setState((s) =>
+          s.phase !== 'home'
+            ? s
+            : { ...s, server: null, lastError: (err as Error).message, lastErrorAt: new Date().toISOString() },
+        )
+      }
+    }
+
+    void tick()
+    const timer = window.setInterval(() => void tick(), HOME_POLL_MS)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [source, state.phase])
+
+  // ── 登录页：每 5 秒看一次场次状态 ──────────────────────
+  //
+  // 站在登录页的学生还没登录，心跳没起来，没有别的通路能知道老师已经收卷了。
+  useEffect(() => {
+    if (state.phase !== 'login') return
+    let stopped = false
+
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await source.fetchMeta()
+        if (stopped) return
+        setState((s) => {
+          if (s.phase !== 'login') return s
+          const next = applyMeta(s, res.data, res.sample)
+          const status = next.server?.status ?? 'idle'
+          if (status === 'ended') return { ...next, phase: 'ended' as const }
+          // 被"撤销发布"打回未就绪：退回首页等老师，别把登录框留在那儿
+          if (status === 'idle' || next.exam === null) return { ...next, phase: 'home' as const }
+          return next
+        })
+      } catch {
+        // 静默：一次探测失败不该把人从登录页赶走
+      }
+    }
+
+    const timer = window.setInterval(() => void tick(), LOGIN_POLL_MS)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [source, state.phase])
+
+  // ── 心跳：待考/考试期每 10 秒 ──────────────────────────
+  //
+  // 四件事：校时（防长时间漂移）、收指令（提前收卷 / 公告）、报位置（进没进答题页）、
+  // 拿最新时间轴（老师"强制开始"只改 startAt，靠这条通路传下来）。
+  //
+  // **网络失败不打扰学生**：抖一下很正常，下一轮再看。
+  // 唯一必须让人知道的是 401 `token-revoked`——会话没了，继续答也没意义。
   useEffect(() => {
     if (state.phase !== 'inExam' && state.phase !== 'waiting') return
     const token = tokenRef.current
     if (token === null) return
 
+    // 效果随 phase 重建，所以这里取到的就是当前值
+    const entered = state.phase === 'inExam'
     let stopped = false
     let lastNotice: string | null = null
 
     const tick = async (): Promise<void> => {
       try {
-        const res = await source().heartbeat(token)
+        const res = await source.heartbeat(token, { entered, machineName: machineName() })
         if (stopped) return
-
+        const data = res.data
+        const status = statusOfHeartbeat(data)
         const nextOffset = offsetOf(res.sample)
-        setState((s) => ({
-          ...s,
-          // 只在偏差明显时才改，否则倒计时会跟着网络抖动每 10 秒跳一下
-          offsetMs: Math.abs(nextOffset - s.offsetMs) > 500 ? nextOffset : s.offsetMs,
-        }))
 
-        for (const command of res.data.commands) {
+        setState((s) => {
+          if (s.phase !== 'inExam' && s.phase !== 'waiting') return s
+          const next: SessionState = {
+            ...s,
+            server: s.server === null ? null : { ...s.server, status },
+            exam:
+              s.exam === null
+                ? null
+                : {
+                    ...s.exam,
+                    startAt: data.startAt ?? s.exam.startAt,
+                    endAt: data.endAt ?? s.exam.endAt,
+                  },
+            offsetMs: Math.abs(nextOffset - s.offsetMs) > 500 ? nextOffset : s.offsetMs,
+          }
+
+          if (status !== 'ended') return next
+          // 考试中：复用"立刻交卷"那条路（锁 UI + 从内存打包上传）
+          if (next.phase === 'inExam') {
+            return { ...next, forceSubmitAt: next.forceSubmitAt ?? new Date().toISOString() }
+          }
+          return { ...next, phase: 'ended' }
+        })
+
+        for (const command of data.commands) {
           if (command.type === 'force-submit') {
             setState((s) => (s.phase === 'inExam' ? { ...s, forceSubmitAt: new Date().toISOString() } : s))
           } else if (command.type === 'notice' && command.text !== lastNotice) {
@@ -306,8 +479,12 @@ export function useSession(): Session {
             setState((s) => ({ ...s, notice: command.text }))
           }
         }
-      } catch {
-        // 心跳失败静默：下一轮再说
+      } catch (err) {
+        if (stopped) return
+        if (err instanceof ApiFailure && err.code === 'token-revoked') {
+          await kickToLogin('该学号已在另一处登录，请重新登录后继续')
+        }
+        // 其它失败静默：下一轮再说
       }
     }
 
@@ -317,11 +494,22 @@ export function useSession(): Session {
       stopped = true
       window.clearInterval(timer)
     }
-  }, [source, state.phase])
+  }, [kickToLogin, source, state.phase])
+
+  // 连上之后做一次启动家务：扫残留、裁回执。两件事失败都不影响考试。
+  const housekeeping = useRef(false)
+  useEffect(() => {
+    if (state.server === null || housekeeping.current) return
+    housekeeping.current = true
+    void scanSessions()
+      .then((stale) => setState((s) => ({ ...s, stale })))
+      .catch(() => undefined)
+    void pruneReceipts(20).catch(() => undefined)
+  }, [state.server])
 
   return useMemo(
-    () => ({ state, connect, login, enterExam, resumePaper, submit, discardStale, backToExam }),
-    [state, connect, login, enterExam, resumePaper, submit, discardStale, backToExam],
+    () => ({ state, login, enterExam, resumePaper, submit, discardStale, backToExam }),
+    [state, login, enterExam, resumePaper, submit, discardStale, backToExam],
   )
 }
 

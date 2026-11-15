@@ -760,29 +760,47 @@ export interface ApiError {
 
 export type ApiResponse<T> = ApiOk<T> | ApiError
 
+/**
+ * 场次状态（见 `服务端/管理端.md` §2）。
+ *
+ * `running` 指**考试进行中**，与服务进程在不在跑无关（服务进程由管理端管）。
+ */
+export type RunStatus = 'idle' | 'ready' | 'running' | 'ended'
+
+/** 一场考试的基本信息。时间轴归场次（`run.json`），不归试卷（ADR-030）。 */
+export interface ExamInfo {
+  examId: string
+  title: string
+  startAt: string
+  endAt: string
+  /**
+   * 本次试卷文件的 sha256。
+   *
+   * 客户端**算不出来**（哈希针对文件字节，客户端拿到的是解析后的 JSON），
+   * 所以由服务端在元信息里给出，交卷时原样带回，判题器据此核对"答的和我判的是同一份卷"。
+   */
+  paperSha256: string
+  questionCount: number
+  sectionCount: number
+  /** 给首页显示"本场允许编译运行"这类提示，完整策略在 paper 里 */
+  policySummary: Pick<ExamPolicy, 'compile' | 'run' | 'test' | 'hint' | 'paste' | 'debug'>
+  /** 时间到自动交卷的错峰窗口（秒） */
+  autosubmitJitterSec: number
+}
+
 /** `GET /api/meta` 的 data：登录前只给元信息，**不含题目**。 */
 export interface ExamMeta {
   serverName: string
   protocol: number
-  exam: {
-    examId: string
-    title: string
-    startAt: string
-    endAt: string
-    /**
-     * 本次试卷文件的 sha256。
-     *
-     * 客户端**算不出来**（哈希针对文件字节，客户端拿到的是解析后的 JSON），
-     * 所以由服务端在元信息里给出，交卷时原样带回，判题器据此核对"答的和我判的是同一份卷"。
-     */
-    paperSha256: string
-    questionCount: number
-    sectionCount: number
-    /** 给首页显示"本场允许编译运行"这类提示，完整策略在 paper 里 */
-    policySummary: Pick<ExamPolicy, 'compile' | 'run' | 'test' | 'hint' | 'paste' | 'debug'>
-    /** 时间到自动交卷的错峰窗口（秒） */
-    autosubmitJitterSec: number
-  }
+  /**
+   * 场次状态。
+   *
+   * 可选是为了兼容**还没实现状态机**的服务端：缺省时客户端按 `ready` 处理，
+   * 行为与老版本一致（有 `exam` 就进登录页）。服务端落地后可删这条回落。
+   */
+  status?: RunStatus
+  /** **`idle` 时不存在**——没有场次就没有卷信息。其余状态必在。 */
+  exam?: ExamInfo
 }
 
 export interface Student {
@@ -805,8 +823,25 @@ export type HeartbeatCommand =
   | { type: 'force-submit'; reason: 'timeup' }
   | { type: 'notice'; text: string }
 
+/**
+ * 心跳请求体。
+ *
+ * 只带**客户端才知道的两件事**（在哪台机器、进没进答题页），不是权威状态——
+ * 客户端报的时间与考试状态服务端一律不信（见 `契约/通信协议.md` §7）。
+ */
+export interface HeartbeatPush {
+  /** 已经进了答题页（区别于"登录了还停在待考页"） */
+  entered?: boolean
+  /** 主机名，管理端监考页显示 */
+  machineName?: string
+}
+
 /** `POST /api/heartbeat` 的 data。 */
 export interface HeartbeatResult {
+  /** 场次状态。老师「强制开始考试」只改 `startAt`，靠这条通路传下来 */
+  status?: RunStatus
+  /** 当前开考时刻。客户端要**写回本地 meta**，`isStarted(startAt)` 自然就翻页了 */
+  startAt?: string
   phase: 'before-start' | 'in-exam' | 'ended'
   endAt: string
   /** 服务端是否已收到该生提交（用于"交了但没收到 ACK"的补救） */
@@ -819,6 +854,10 @@ export interface HeartbeatResult {
 export type ApiErrorCode =
   | 'bad-request'
   | 'unauth'
+  /** 该学号的会话被吊销：老师踢人，或在别处登录被顶掉 → 回登录页 */
+  | 'token-revoked'
+  /** 场次还没发布（`idle`），不该登录 */
+  | 'not-ready'
   | 'too-early'
   | 'exam-ended'
   | 'forbidden'

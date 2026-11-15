@@ -12,6 +12,7 @@
  */
 import { app, BrowserWindow, ipcMain, Menu } from 'electron'
 import { appendFileSync, mkdirSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
 import { initLogs, logEngine, logInfo } from './log'
@@ -131,16 +132,24 @@ function createWindow(): void {
       sandbox: true,
       // 考试机上不许开 DevTools（菜单已经没了，但 Ctrl+Shift+I / F12 走的是这条路）
       devTools: false,
-      // 桥里需要的两个静态值，走启动参数最省事（同步、无需 IPC 往返）
+      // 桥里需要的几个静态值，走启动参数最省事（同步、无需 IPC 往返）
       additionalArguments: [
         `--hust-log-dir=${paths.logDir}`,
         `--hust-version=${app.getVersion()}`,
         `--hust-sandbox=${sandbox.enabled ? '1' : '0'}`,
+        // 主机名：管理端监考页靠它显示"哪一台机器"。渲染进程自己拿不到
+        `--hust-machine=${hostname()}`,
       ],
     },
   })
 
-  win.once('ready-to-show', () => win?.show())
+  // 先 restore 再 show：从最小化的上下文（控制台、计划任务）启动时，窗口会继承最小化，
+  // 而最小化窗口会被 Chromium 节流——页面定时器停走，倒计时和心跳一起卡住（考试中很致命）
+  win.once('ready-to-show', () => {
+    if (win === null) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+  })
 
   // 页面加载完再补发一次当前状态：否则"壳已经 ready、页面才加载"时界面会停在启动中
   win.webContents.on('did-finish-load', () => {

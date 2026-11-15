@@ -1,21 +1,23 @@
 /**
  * 卷源：客户端从哪拿试卷、往哪交卷。
  *
- * 现在只有一个实现（`mock`）：服务端还没写。
- * 接口是照 `契约/通信协议.md` 定的，等 `server/` 做出来后只要补一个 `httpSource`，
- * 状态机与页面都不用动。
+ * 两个实现：`httpSource`（真服务端）与 `mock`（本地假卷，只在开发模式）。
+ * 接口照 `契约/通信协议.md` 定，状态机与页面只认这个接口。
  */
 import type {
+  ExamInfo,
   ExamMeta,
+  HeartbeatPush,
   HeartbeatResult,
   LoginResult,
   Paper,
+  RunStatus,
   Student,
   SubmitReceipt,
 } from '@hust-exam/shared'
 import { mockPaper, mockStudent } from '../mock/paper'
 import type { TimeSample } from './clock'
-import { createHttpSource } from './httpSource'
+import { ApiFailure, createHttpSource } from './httpSource'
 
 /** 一次请求的结果：数据 + 校时样本 */
 export interface Fetched<T> {
@@ -30,19 +32,26 @@ export interface SubmitPayload {
   submissionId: string
 }
 
+/** 登录要带的东西。`machineName` 只有桌面壳里才有（浏览器拿不到主机名）。 */
+export interface LoginInput {
+  studentId: string
+  password: string
+  machineName?: string
+}
+
 export interface PaperSource {
   /** 给人看的名字，首页显示 */
   readonly label: string
   /** 只给元信息，**不含题目** */
   fetchMeta(): Promise<Fetched<ExamMeta>>
-  login(studentId: string, password: string): Promise<Fetched<{ result: LoginResult; student: Student }>>
+  login(input: LoginInput): Promise<Fetched<{ result: LoginResult; student: Student }>>
   fetchPaper(token: string): Promise<Fetched<Paper>>
   submit(token: string, payload: SubmitPayload): Promise<Fetched<SubmitReceipt>>
   /**
-   * 心跳：校时 + 取服务端指令（提前收卷 / 公告）+ 查"服务端收到我的卷没有"。
-   * 考试期每 10 秒一次（见 客户端/流程与状态.md）。
+   * 心跳：校时 + 取服务端指令（提前收卷 / 公告）+ 报位置 + 拿最新时间轴。
+   * 待考期与考试期每 10 秒一次（见 客户端/流程与状态.md §4.3）。
    */
-  heartbeat(token: string): Promise<Fetched<HeartbeatResult>>
+  heartbeat(token: string, push?: HeartbeatPush): Promise<Fetched<HeartbeatResult>>
 }
 
 function delay(ms: number): Promise<void> {
@@ -92,12 +101,29 @@ export interface MockSourceOptions {
   durationMin?: number
   /** 模拟一次连接失败，用来验"连不上怎么办" */
   failFirstConnect?: boolean
+  /** 起始场次状态，默认 `ready`（到点自然转 `running`）。`idle` 时连 `exam` 都不给 */
+  status?: RunStatus
+  /** 第 N 次心跳起返回 401 `token-revoked`；给 `'submit'` 则交卷时返回 */
+  revoke?: number | 'submit'
 }
 
 /**
  * 开发用的卷源：不联网，读 `mock/paper.ts`。
  *
  * **它不会进分发版**：真机上卷源是 http，这段只有开发模式才 import。
+ *
+ * 验状态机用的查询参数（都能叠加）：
+ *
+ * ```
+ * ?wait=20           20 秒后才开考 → 看得到待考页
+ * ?remain=1.5        还剩 1.5 分钟结束 → 验时间到自动交卷
+ * ?status=idle       场次未发布 → 首页停在"尚未收到考试信息"
+ * ?status=ended      场次已结束 → 结束页
+ * ?status=running    一上来就是"已开考"（不等 startAt）
+ * ?jump=10           10 秒后把 startAt 提前到此刻 → 验"强制开始考试"靠心跳传下来
+ * ?revoke=3          第 3 次心跳起 401 token-revoked → 验被顶下线
+ * ?revoke=submit     交卷时 401 token-revoked → 验交卷遇 401
+ * ```
  */
 export function createMockSource(options: MockSourceOptions = {}): PaperSource {
   const query = new URLSearchParams(window.location.search)
@@ -108,6 +134,18 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
   const remainParam = Number(query.get('remain') ?? '')
   const remainMin = query.has('remain') && Number.isFinite(remainParam) ? remainParam : null
 
+  const statusRaw = query.get('status') ?? options.status ?? 'ready'
+  const initialStatus: RunStatus =
+    statusRaw === 'idle' || statusRaw === 'running' || statusRaw === 'ended' ? statusRaw : 'ready'
+
+  const revokeRaw = query.get('revoke') ?? options.revoke
+  const revoke: number | 'submit' | null =
+    revokeRaw === 'submit'
+      ? 'submit'
+      : revokeRaw === undefined || !(Number(revokeRaw) > 0)
+        ? null
+        : Number(revokeRaw)
+
   const startMs = Date.now() + startDelaySec * 1000
   const endMs =
     remainMin !== null
@@ -115,48 +153,79 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
       : startDelaySec > 0
         ? startMs + durationMin * 60_000
         : Date.parse(mockPaper.endAt)
-  const meta: ExamMeta = {
-    serverName: '开发用模拟服务端',
-    protocol: 1,
-    exam: {
-      examId: mockPaper.examId,
-      title: mockPaper.title,
-      startAt: new Date(startDelaySec > 0 ? startMs : Date.parse(mockPaper.startAt)).toISOString(),
-      endAt: new Date(endMs).toISOString(),
-      // mock 的试卷没有真实文件字节，给个固定占位；真服务端会给真哈希
-      paperSha256: 'mock-paper-sha256',
-      questionCount: mockPaper.sections.reduce((n, s) => n + s.questions.length, 0),
-      sectionCount: mockPaper.sections.length,
-      policySummary: {
-        compile: true,
-        run: true,
-        test: true,
-        hint: false,
-        paste: false,
-        debug: false,
-      },
-      autosubmitJitterSec: 0,
+  const startAt = new Date(startDelaySec > 0 ? startMs : Date.parse(mockPaper.startAt)).toISOString()
+  const endAt = new Date(endMs).toISOString()
+
+  // 模拟老师按「强制开始考试」：到点把 startAt 改成本刻（只改这一个值，endAt 不动）
+  const jumpParam = Number(query.get('jump') ?? '')
+  const jumpAt = query.has('jump') && Number.isFinite(jumpParam) ? Date.now() + jumpParam * 1000 : null
+  const hasJumped = (): boolean => jumpAt !== null && Date.now() >= jumpAt
+  let forcedStartAt: string | null = null
+  const currentStartAt = (): string => {
+    if (!hasJumped()) return startAt
+    if (forcedStartAt === null) forcedStartAt = new Date().toISOString()
+    return forcedStartAt
+  }
+
+  /** 场次状态：`idle` / 手工 `ended` / 手工 `running` 不受时间影响，其余按时间推进 */
+  const statusNow = (): RunStatus => {
+    if (initialStatus !== 'ready') return initialStatus
+    if (hasJumped()) return 'running'
+    const now = Date.now()
+    if (now > endMs) return 'ended'
+    return now >= startMs ? 'running' : 'ready'
+  }
+
+  const examInfo = (): ExamInfo => ({
+    examId: mockPaper.examId,
+    title: mockPaper.title,
+    startAt: currentStartAt(),
+    endAt,
+    // mock 的试卷没有真实文件字节，给个固定占位；真服务端会给真哈希
+    paperSha256: 'mock-paper-sha256',
+    questionCount: mockPaper.sections.reduce((n, s) => n + s.questions.length, 0),
+    sectionCount: mockPaper.sections.length,
+    policySummary: {
+      compile: true,
+      run: true,
+      test: true,
+      hint: false,
+      paste: false,
+      debug: false,
     },
+    autosubmitJitterSec: 0,
+  })
+
+  const label = '开发用模拟服务端'
+
+  /** 服务端在 `idle` 时不发 `exam` 块——mock 也照这个来，否则测不出首页那段文案 */
+  const metaNow = (): ExamMeta => {
+    const status = statusNow()
+    return { serverName: label, protocol: 1, status, ...(status === 'idle' ? {} : { exam: examInfo() }) }
   }
 
   let connectAttempts = 0
+  let heartbeats = 0
 
   return {
-    label: meta.serverName,
+    label,
 
     async fetchMeta() {
       await delay(600)
       connectAttempts += 1
       if (options.failFirstConnect === true && connectAttempts === 1) {
-        throw new Error('连接被拒绝（模拟）')
+        throw new ApiFailure('network', '连接被拒绝（ECONNREFUSED，模拟）')
       }
-      return sampled(meta, 12)
+      return sampled(metaNow(), 12)
     },
 
-    async login(studentId, password) {
+    async login({ studentId, password }) {
       await delay(400)
-      if (studentId.trim() === '') throw new Error('学号不能为空')
-      if (password.trim() === '') throw new Error('密码不能为空')
+      if (studentId.trim() === '') throw new ApiFailure('bad-request', '学号不能为空')
+      if (password.trim() === '') throw new ApiFailure('bad-request', '密码不能为空')
+      const status = statusNow()
+      if (status === 'idle') throw new ApiFailure('not-ready', '本场考试尚未安排')
+      if (status === 'ended') throw new ApiFailure('exam-ended', '本场考试已结束')
       const student: Student = { studentId: studentId.trim(), name: mockStudent.name }
       const result: LoginResult = { token: 'mock-token', student, alreadySubmitted: false }
       return sampled({ result, student }, 10)
@@ -164,35 +233,43 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
 
     async fetchPaper() {
       await delay(300)
-      return sampled({ ...mockPaper, startAt: meta.exam.startAt, endAt: meta.exam.endAt }, 8)
+      if (statusNow() === 'ended') throw new ApiFailure('exam-ended', '本场考试已结束')
+      const exam = examInfo()
+      return sampled({ ...mockPaper, startAt: exam.startAt, endAt: exam.endAt }, 8)
     },
 
     async submit(_token, payload) {
       await delay(900)
-      const now = new Date().toISOString()
+      if (revoke === 'submit') throw new ApiFailure('token-revoked', '该学号已在另一处登录')
       const receipt: SubmitReceipt = {
         receiptId: `r-${payload.submissionId.slice(0, 8)}`,
         submissionId: payload.submissionId,
-        receivedAt: now,
+        receivedAt: new Date().toISOString(),
         late: false,
       }
       return sampled(receipt, 14)
     },
 
-    /** mock 没有"老师"在投文件，所以永远没有指令 */
-    async heartbeat() {
+    /** mock 没有"老师"在投文件，所以永远没有指令；但状态与时间轴照发，验状态机用 */
+    async heartbeat(_token, _push) {
       await delay(20)
-      const now = Date.now()
-      const startMs = Date.parse(meta.exam.startAt)
-      const endMs = Date.parse(meta.exam.endAt)
-      const result: HeartbeatResult = {
-        phase: now < startMs ? 'before-start' : now > endMs ? 'ended' : 'in-exam',
-        endAt: meta.exam.endAt,
-        received: false,
-        commands: [],
-        autosubmitJitterSec: 0,
+      heartbeats += 1
+      if (typeof revoke === 'number' && heartbeats >= revoke) {
+        throw new ApiFailure('token-revoked', '该学号已在另一处登录（模拟）')
       }
-      return sampled(result, 6)
+      const status = statusNow()
+      return sampled<HeartbeatResult>(
+        {
+          status,
+          startAt: currentStartAt(),
+          phase: status === 'ready' ? 'before-start' : status === 'ended' ? 'ended' : 'in-exam',
+          endAt,
+          received: false,
+          commands: [],
+          autosubmitJitterSec: 0,
+        },
+        6,
+      )
     },
   }
 }

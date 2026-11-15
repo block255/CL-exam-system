@@ -7,11 +7,11 @@
 import type {
   ApiResponse,
   ExamMeta,
+  HeartbeatPush,
   HeartbeatResult,
   LoginResult,
   Paper,
   Student,
-  SubmissionPackage,
   SubmitReceipt,
 } from '@hust-exam/shared'
 import type { Fetched, PaperSource } from './source'
@@ -74,10 +74,10 @@ export function createHttpSource(baseUrl: string): PaperSource {
       return request<ExamMeta>('/api/meta')
     },
 
-    async login(studentId, password) {
+    async login({ studentId, password, machineName }) {
       const res = await request<LoginResult>('/api/login', {
         method: 'POST',
-        body: { studentId, password },
+        body: { studentId, password, ...(machineName === undefined || machineName === '' ? {} : { machineName }) },
       })
       const result = res.data
       const student: Student = result.student
@@ -89,8 +89,16 @@ export function createHttpSource(baseUrl: string): PaperSource {
       return { data: res.data.paper, sample: res.sample }
     },
 
-    heartbeat(token) {
-      return request<HeartbeatResult>('/api/heartbeat', { method: 'POST', token })
+    heartbeat(token, push) {
+      // `machineName` 空串不发（浏览器里拿不到主机名）；body 空了就干脆不带
+      const body: HeartbeatPush = {}
+      if (push?.entered !== undefined) body.entered = push.entered
+      if (push?.machineName !== undefined && push.machineName !== '') body.machineName = push.machineName
+      return request<HeartbeatResult>('/api/heartbeat', {
+        method: 'POST',
+        token,
+        body: Object.keys(body).length === 0 ? undefined : body,
+      })
     },
 
     async submit(token, payload) {
