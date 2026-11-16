@@ -111,6 +111,14 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         </section>
       )}
 
+      {snap.importedFrom !== null && (
+        <section className="row">
+          <span className="label">复用自</span>
+          <span className="value mono small grow">{snap.importedFrom}</span>
+          <span className="hintInline">只抄了卷 / 名单 / 批次包位置；准备开始考试时另建新场次目录</span>
+        </section>
+      )}
+
       <section className="row">
         <span className="label">试卷</span>
         <button
