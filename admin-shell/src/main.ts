@@ -393,13 +393,15 @@ function registerIpc(): void {
   })
 
   /**
-   * 「打开已有场次」：选一个目录，**把它里面的东西读出来填进表单**。
+   * 「打开已有场次」：选一个目录，**把这一场接回来**。
    *
-   * 表单是唯一真相：选了目录就等于把 试卷 / 名单 / 时间 都填好，
-   * 老师接着按「准备开始考试」就行（那条路只看表单齐不齐，不看目录）。
+   * 表单是唯一真相：选了目录就等于把 试卷 / 名单 / 时间 / 批次包位置 都填好；
+   * `idle` / `ready` 时老师接着按「准备开始考试」或「撤销发布」。
    *
-   * 目录里没有 `run.json` 时只记住目录、不填表单——那是一个空目录，
-   * 老师要自己选卷选名单（准备时会写进这个目录）。
+   * **服务要跟着起来**：`ready` / `running` / `ended` 的场次，页面上的东西（监考表、
+   * 收卷账本、批次包）全来自 `/admin/*`。早先这里只读文件、不起服务，于是打开一场
+   * 已结束的考试会停在"已结束但不显示任何数据、回到首页也点不动"的死页
+   * （2026-11-16 手动测出来）。`idle` 的场次不拉服务——那种场次还没发布。
    */
   ipcMain.handle('admin:openSession', async () => {
     const picked = await dialog.showOpenDialog({
@@ -429,6 +431,24 @@ function registerIpc(): void {
       state.paper = await tryReadPaperBrief(join(dir, run.paperFile))
       state.roster = await tryImportRoster(join(dir, run.rosterFile))
       state.batchDir = run.batchDir ?? null
+
+      // 已发布的场次：把服务接回来（没起就拉起，别人的就报错不接管）
+      if (run.status !== 'idle') {
+        try {
+          const token = await ensureAdminToken(dir)
+          const launch = await serverLaunch()
+          const ensured = await server.ensure({ dataRoot: dir, token, launch })
+          if (!ensured.ok) {
+            saveSession()
+            return { ok: false, error: ensured.reason }
+          }
+          shellLog(ensured.adopted ? `[shell] 接上已在跑的服务（${dir}）` : `[shell] 为这一场拉起服务（${dir}）`)
+        } catch (err) {
+          saveSession()
+          return { ok: false, error: `服务起不来：${(err as Error).message}` }
+        }
+      }
+
       const rosterText = state.roster === null ? '缺' : `${state.roster.students.length} 人`
       shellLog(`[shell] 打开场次 ${dir}（${run.examId} · ${run.status}；卷 ${state.paper === null ? '缺' : '有'}，名单 ${rosterText}）`)
     } else {
