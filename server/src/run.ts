@@ -134,6 +134,9 @@ export function advanceByClock(run: RunConfig, now: Date): RunConfig {
 //
 // 全部**只接受合法前置状态**：已经开始考试还想换卷/重新发布，一律拒绝
 // （界面上是灰按钮，这里是最后一道闸）。
+//
+// 守卫**逐行对着 `管理端界面.md` §6「状态 × 元素可用性」那张表**写，
+// 别按"相邻状态顺手放行"来推：`server/test/transitions.test.ts` 就是那张表。
 
 export function canPublish(run: RunConfig): boolean {
   return run.status === 'idle' || run.status === 'ready'
@@ -143,8 +146,9 @@ export function markedPublished(run: RunConfig, now: Date): RunConfig {
   return { ...run, status: 'ready', publishedAt: now.toISOString() }
 }
 
+/** 强制开始：只有已发布、还没开考时能用（running 再调会把 `startAt` 改成此刻）*/
 export function canForceStart(run: RunConfig): boolean {
-  return run.status === 'ready' || run.status === 'running'
+  return run.status === 'ready'
 }
 
 /** 强制开始**只改 `startAt`**（= 此刻），`endAt` 不动（§3.1）*/
@@ -153,16 +157,18 @@ export function markedStarted(run: RunConfig, now: Date): RunConfig {
   return { ...run, status: 'running', startAt: iso, startedAt: iso }
 }
 
+/** 强制收卷：只有开考之后才能用（ready 时收卷等于把没考过的场次标成 ended）*/
 export function canForceSubmit(run: RunConfig): boolean {
-  return run.status === 'running' || run.status === 'ready'
+  return run.status === 'running'
 }
 
 export function markedEnded(run: RunConfig, now: Date): RunConfig {
   return { ...run, status: 'ended', endedAt: now.toISOString() }
 }
 
+/** 撤销发布：只有已发布、还没开考时能用（running 撤销会吊销全部 token，学生被踢）*/
 export function canUnpublish(run: RunConfig): boolean {
-  return run.status === 'ready' || run.status === 'running'
+  return run.status === 'ready'
 }
 
 /**
