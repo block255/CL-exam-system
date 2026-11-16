@@ -25,6 +25,7 @@ import type {
   SubmitReceipt,
 } from '@hust-exam/shared'
 import { bestSample, isStarted, offsetOf, type TimeSample } from './clock'
+import { PROBE_MS, shouldDropToHome } from './connectivity'
 import { flushBeforeLeaving } from './flush'
 import { ApiFailure } from './httpSource'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
@@ -140,6 +141,8 @@ export function useSession(): Session {
   const source = sourceRef.current
 
   const tokenRef = useRef<string | null>(null)
+  /** 最近一次"服务还在"的时刻（连接探测成功）：算断了多久用 */
+  const lastOkAtRef = useRef<number>(Date.now())
 
   const [state, setState] = useState<SessionState>(() => ({
     phase: 'home',
@@ -300,6 +303,34 @@ export function useSession(): Session {
       forceSubmitAt: null,
       notice: null,
       error: { scope: 'login', text },
+    }))
+  }, [])
+
+  /**
+   * 回首页（把整场会话清掉）。
+   *
+   * 用在"服务没了"：待考 5 秒、考试 30 秒、成功页/结束页 10 秒（见 `connectivity.ts`）。
+   * 答案每 2 秒已落盘，学生重新登录可以恢复；机房同一台机器要留给下一班。
+   */
+  const backHome = useCallback(() => {
+    tokenRef.current = null
+    lastOkAtRef.current = Date.now()
+    setState((s) => ({
+      ...s,
+      phase: 'home',
+      busy: false,
+      error: null,
+      server: null,
+      connectedAt: null,
+      lastError: null,
+      lastErrorAt: null,
+      exam: null,
+      student: null,
+      paper: null,
+      receipt: null,
+      startedAt: null,
+      forceSubmitAt: null,
+      notice: null,
     }))
   }, [])
 
@@ -505,6 +536,43 @@ export function useSession(): Session {
       window.clearInterval(timer)
     }
   }, [kickToLogin, source, state.phase])
+
+  // ── 连接感知：所有阶段共用一套"服务还在不在" ──────────────
+  //
+  // 探测打 `/api/meta`（**不碰 presence**）；心跳继续管校时/指令/位置/时间轴。
+  // 断了怎么办按阶段查表（`connectivity.ts`），不许再在页面里各写一个定时器。
+  const currentExamId = state.exam?.examId ?? null
+  useEffect(() => {
+    const phase = state.phase
+    const probeMs = PROBE_MS[phase]
+    if (probeMs === null) return
+
+    let stopped = false
+    lastOkAtRef.current = Date.now()
+
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await source.fetchMeta()
+        if (stopped) return
+        lastOkAtRef.current = Date.now()
+        // 终局页：服务回到 idle / 换了场次 → 立刻回首页，别让下一班同学看到上一班的回执
+        if (phase === 'submitted' || phase === 'ended') {
+          const next = res.data.exam?.examId ?? null
+          if (next === null || next !== currentExamId) backHome()
+        }
+      } catch {
+        if (stopped) return
+        if (shouldDropToHome(phase, Date.now() - lastOkAtRef.current)) backHome()
+      }
+    }
+
+    void tick()
+    const timer = window.setInterval(() => void tick(), probeMs)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [backHome, currentExamId, source, state.phase])
 
   // 连上之后做一次启动家务：扫残留、裁回执。两件事失败都不影响考试。
   const housekeeping = useRef(false)
