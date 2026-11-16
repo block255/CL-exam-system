@@ -222,8 +222,6 @@ export async function ensureAdminToken(dataRoot: string): Promise<string> {
 export interface LedgerProbe {
   /** `submissions\` 里的回执数 */
   receipts: number
-  /** `batches\` 里的包数 */
-  batches: number
   /** 账本为空 = 这个目录还能直接开新场次 */
   empty: boolean
 }
@@ -245,14 +243,7 @@ export async function probeLedger(dataRoot: string): Promise<LedgerProbe> {
     // 没有 submissions 目录
   }
 
-  let batches = 0
-  try {
-    batches = (await readdir(join(dataRoot, 'batches'))).length
-  } catch {
-    // 没有 batches 目录
-  }
-
-  return { receipts, batches, empty: receipts === 0 && batches === 0 }
+  return { receipts, empty: receipts === 0 }
 }
 
 /**
@@ -270,8 +261,7 @@ export async function assertPristine(dataRoot: string, examId: string): Promise<
   if (ledger.empty) return
   throw new Error(
     `这个数据目录里已有另一场（${run === null ? '没有 run.json' : run.examId}）的账本：` +
-      `${ledger.receipts} 个回执、${ledger.batches} 个批次包。` +
-      '换一个空目录，或先「清空并重建」。',
+      `${ledger.receipts} 个回执。换一个空目录，或先「清空并重建」。`,
   )
 }
 
@@ -348,6 +338,7 @@ export function defaultRun(
   paperFile: string,
   rosterFile: string,
   durationMin: number,
+  batchDir: string,
 ): RunConfig {
   const start = new Date(Date.now() + 10 * 60_000)
   const end = new Date(start.getTime() + durationMin * 60_000)
@@ -359,6 +350,7 @@ export function defaultRun(
     endAt: end.toISOString(),
     paperFile,
     rosterFile,
+    batchDir,
     publishedAt: null,
     startedAt: null,
     endedAt: null,

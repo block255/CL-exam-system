@@ -9,7 +9,7 @@
  * 服务端自己还会**按时间推进**两处：到 `startAt` 转 `running`、到 `endAt` 转 `ended`
  * ——那是"算出来的"，不是谁按了按钮，但一样要落盘（否则重启后状态会退回 ready）。
  */
-import type { RunConfig, RunStatus } from '@hust-exam/shared'
+import type { CollectionStatus, RunConfig, RunStatus } from '@hust-exam/shared'
 import { readTextFile, writeFileAtomic } from './file.ts'
 import { runPath, safeRelative, type ServerConfig } from './config.ts'
 
@@ -72,6 +72,9 @@ export async function loadRun(config: ServerConfig): Promise<RunConfig> {
 
   return {
     examId,
+    // 可选字段：**这里每加一个都要补一行**，否则 loadRun 会把它读丢
+    ...(typeof item.title === 'string' && item.title.trim() !== '' ? { title: item.title.trim() } : {}),
+    ...(typeof item.batchDir === 'string' && item.batchDir.trim() !== '' ? { batchDir: item.batchDir.trim() } : {}),
     status: item.status,
     startAt: new Date(startMs).toISOString(),
     endAt: new Date(endMs).toISOString(),
@@ -164,6 +167,28 @@ export function canForceSubmit(run: RunConfig): boolean {
 
 export function markedEnded(run: RunConfig, now: Date): RunConfig {
   return { ...run, status: 'ended', endedAt: now.toISOString() }
+}
+
+/**
+ * 收卷完成判定（`管理端.md` §6.7）。
+ *
+ * **`未交人数 === 0` 不能当判据**：缺考的人永远不会交，按那个判按钮会永远灰着。
+ * 所以看三件事：已经 `ended`、离真正结束满一个迟到余量（默认 60 秒 = 错峰 30 + 30）、
+ * **没有"考试中且心跳在线"的人**（还有人在答题页，或者正在重试交卷）。
+ */
+export function collectionOf(
+  run: RunConfig,
+  rows: readonly { phase: string; online: boolean }[],
+  now: Date,
+  graceSec: number,
+): CollectionStatus {
+  const onlineInExam = rows.filter((row) => row.phase === 'in-exam' && row.online).length
+  if (run.status !== 'ended') return { done: false, readyInSec: null, onlineInExam }
+
+  // 正常到点是 endAt；强制收卷提前结束时 endedAt 才是真的结束时刻
+  const endMs = Math.min(Date.parse(run.endAt), run.endedAt === null ? Number.POSITIVE_INFINITY : Date.parse(run.endedAt))
+  const readyInSec = Math.max(0, Math.ceil((endMs + graceSec * 1000 - now.getTime()) / 1000))
+  return { done: readyInSec === 0 && onlineInExam === 0, readyInSec, onlineInExam }
 }
 
 /** 撤销发布：只有已发布、还没开考时能用（running 撤销会吊销全部 token，学生被踢）*/

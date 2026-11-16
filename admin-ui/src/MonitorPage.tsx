@@ -17,7 +17,17 @@ const PHASE_TEXT: Record<StudentPhase, string> = {
   submitted: '已交卷',
 }
 
-type Filter = 'all' | StudentPhase
+type Filter = 'all' | StudentPhase | 'offline'
+
+/**
+ * 进过答题页、心跳超过 30 秒没来 = **离线**。
+ *
+ * 关机、拔网线、蓝屏、客户端被杀，在服务端眼里都是"心跳停了"——分不出来，也不需要分；
+ * 老师看到「离线」就该过去看一眼那台机器。阈值与服务端的在线窗口同一个（`presence.ts`）。
+ */
+const isOffline = (row: AdminStudentRow): boolean => row.phase === 'in-exam' && !row.online
+
+const phaseText = (row: AdminStudentRow): string => (isOffline(row) ? '离线' : PHASE_TEXT[row.phase])
 
 export interface MonitorProps {
   snap: Snapshot
@@ -64,15 +74,28 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
   }, [tick])
 
   const counts = useMemo(() => {
-    const out: Record<Filter, number> = { all: rows.length, absent: 0, 'not-started': 0, 'in-exam': 0, submitted: 0 }
-    for (const row of rows) out[row.phase] += 1
+    const out: Record<Filter, number> = {
+      all: rows.length,
+      absent: 0,
+      'not-started': 0,
+      'in-exam': 0,
+      submitted: 0,
+      offline: 0,
+    }
+    for (const row of rows) {
+      if (isOffline(row)) out.offline += 1
+      else out[row.phase] += 1
+    }
     return out
   }, [rows])
 
   // 只按学号排（服务端给的就是这个顺序）。**不做列头排序**：50 人的表一屏看得完，
   // 想只看未交的有上面的筛选条；换顺序反而让人找不到人。
   const shown = useMemo(
-    () => (filter === 'all' ? rows : rows.filter((row) => row.phase === filter)),
+    () =>
+      filter === 'all'
+        ? rows
+        : rows.filter((row) => (filter === 'offline' ? isOffline(row) : row.phase === filter)),
     [rows, filter],
   )
 
@@ -82,7 +105,16 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
   return (
     <>
       {status === 'ended' ? (
-        <EndedHead state={state} rows={rows} now={now} />
+        <EndedHead
+          state={state}
+          rows={rows}
+          now={now}
+          busy={busy}
+          api={api}
+          act={act}
+          online={online}
+          refresh={refresh}
+        />
       ) : (
         <>
           <section className="row monitorHead">
@@ -152,14 +184,14 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
 
       <section className="row filters">
         <span className="small muted">筛选</span>
-        {(['all', 'absent', 'not-started', 'in-exam', 'submitted'] as Filter[]).map((key) => (
+        {(['all', 'absent', 'not-started', 'in-exam', 'offline', 'submitted'] as Filter[]).map((key) => (
           <button
             key={key}
             type="button"
             className={filter === key ? 'chip chipOn' : 'chip'}
             onClick={() => setFilter(key)}
           >
-            {key === 'all' ? '全部' : PHASE_TEXT[key]} {counts[key]}
+            {key === 'all' ? '全部' : key === 'offline' ? '离线' : PHASE_TEXT[key]} {counts[key]}
           </button>
         ))}
         {!online && <span className="bad small">服务没在跑，数据是上一次的</span>}
@@ -193,7 +225,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
                   <tr key={row.studentId}>
                     <td className="mono">{row.studentId}</td>
                     <td>{row.name}</td>
-                    <td className={`phase-${row.phase}`}>{PHASE_TEXT[row.phase]}</td>
+                    <td className={isOffline(row) ? 'bad' : `phase-${row.phase}`}>{phaseText(row)}</td>
                     <td className="mono">{row.loginAt === null ? '—' : clockOf(row.loginAt)}</td>
                     <td className="mono">{row.machineName ?? '—'}</td>
                     <td className={ago !== null && ago > 30 ? 'bad mono' : 'mono'}>
@@ -258,27 +290,6 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
         >
           导出 CSV
         </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || !online || counts.submitted === 0}
-          onClick={() =>
-            void act(async () => {
-              const res = await api.admin('/admin/batch')
-              if (res.ok) {
-                const data = res.data as { path: string; bytes: number; submitted: number; roster: number }
-                setResult(
-                  `批次包 ${data.submitted} 份提交 / 名单 ${data.roster} 人：${data.path}（${(data.bytes / 1024).toFixed(0)} KB）`,
-                )
-              }
-              return res.ok
-                ? { ok: true as const, data: res.data }
-                : { ok: false as const, error: res.error ?? '失败' }
-            })
-          }
-        >
-          打批次包
-        </button>
       </section>
 
       {result !== null && <section className="row note mono small wrapAny">{result}</section>}
@@ -290,13 +301,32 @@ function EndedHead({
   state,
   rows,
   now,
+  busy,
+  api,
+  act,
+  online,
+  refresh,
 }: {
   state: AdminState | null
   rows: AdminStudentRow[]
   now: number
+  busy: boolean
+  api: Bridge
+  act: <T>(run: () => Promise<ActionResult<T>>) => Promise<T | null>
+  online: boolean
+  refresh: () => Promise<void>
 }): React.ReactElement {
   const run = state?.run ?? null
   const missing = rows.filter((row) => row.phase !== 'submitted')
+  const batch = state?.batch ?? null
+  const collection = state?.collection ?? null
+  const canLeave = collection?.done === true
+
+  const leaveHint = canLeave
+    ? '停掉这场服务，回场次页准备下一场（旧场次的数据原样留着）'
+    : (collection?.onlineInExam ?? 0) > 0
+      ? `还有 ${collection?.onlineInExam ?? 0} 人在考试中，等他们交完`
+      : `收卷完成还有 ${collection?.readyInSec ?? 0} 秒`
 
   return (
     <>
@@ -311,7 +341,23 @@ function EndedHead({
         <span className="small muted">缺考 {(state?.counts.roster ?? rows.length) - (state?.counts.submitted ?? 0)}</span>
         <span className="small muted">迟到 {state?.counts.late ?? 0}</span>
         <span className="spacer" />
-        <span className="small muted">{now > 0 ? '' : ''}</span>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !canLeave}
+          title={leaveHint}
+          onClick={() =>
+            void act(async () => {
+              const res = await api.backToHome()
+              if (res.ok) await refresh()
+              return res.ok
+                ? { ok: true as const, data: res.data }
+                : { ok: false as const, error: res.error ?? '失败' }
+            })
+          }
+        >
+          回到首页
+        </button>
       </section>
 
       {run !== null && (
@@ -322,9 +368,41 @@ function EndedHead({
         </section>
       )}
 
+      <section className="row">
+        <span className="label">批次包</span>
+        {batch === null ? (
+          <span className="small muted">
+            {canLeave ? '还没打包——下面点「重新打包」' : '收卷完成后会自动导出到批次包位置'}
+          </span>
+        ) : (
+          <span className="value mono small wrapAny ok">
+            {batch.path}（{batch.submitted} 份 / {(batch.bytes / 1024).toFixed(0)} KB
+            {batch.at === '' ? '' : ` · ${clockOf(batch.at)}`}）
+          </span>
+        )}
+        <span className="spacer" />
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !online || (state?.counts.submitted ?? 0) === 0}
+          title="导出到本场选的批次包位置（迟到卷后来又进来时用）"
+          onClick={() =>
+            void act(async () => {
+              const res = await api.admin('/admin/batch')
+              if (res.ok) await refresh()
+              return res.ok
+                ? { ok: true as const, data: res.data }
+                : { ok: false as const, error: res.error ?? '失败' }
+            })
+          }
+        >
+          重新打包
+        </button>
+      </section>
+
       <section className="row note small">
         缺考 {missing.length} 人
-        {missing.length > 0 && `：${missing.slice(0, 20).map((row) => `${row.studentId}（${PHASE_TEXT[row.phase]}）`).join('、')}`}
+        {missing.length > 0 && `：${missing.slice(0, 20).map((row) => `${row.studentId}（${phaseText(row)}）`).join('、')}`}
         {missing.length > 20 && ' …'}
       </section>
     </>

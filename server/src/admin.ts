@@ -21,7 +21,7 @@ import type {
 } from '@hust-exam/shared'
 import { appendAudit } from './audit.ts'
 import { revokeAll, revokeStudent, saveTokens } from './auth.ts'
-import { buildBatch } from './batch.ts'
+import { buildBatch, readLatestBatch } from './batch.ts'
 import { tickRun, type Context } from './context.ts'
 import { handlePreflight, readJsonBody, sendErr, sendOk } from './http.ts'
 import { Presence } from './presence.ts'
@@ -30,6 +30,7 @@ import {
   canForceSubmit,
   canPublish,
   canUnpublish,
+  collectionOf,
   markedEnded,
   markedPublished,
   markedStarted,
@@ -116,11 +117,14 @@ function requireToken(ctx: Context, req: IncomingMessage, res: ServerResponse): 
   return true
 }
 
-function stateOf(ctx: Context, res: ServerResponse): void {
-  const rows = ctx.presence.snapshot(ctx.roster, ctx.tokens, new Date())
+async function stateOf(ctx: Context, res: ServerResponse): Promise<void> {
+  const now = new Date()
+  const rows = ctx.presence.snapshot(ctx.roster, ctx.tokens, now)
   const state: AdminState = {
     run: ctx.run,
     counts: Presence.counts(rows),
+    batch: await readLatestBatch(ctx.config),
+    collection: collectionOf(ctx.run, rows, now, ctx.config.autosubmitJitterSec + 30),
     server: {
       port: ctx.config.port,
       adminPort: ctx.config.adminPort,
@@ -274,24 +278,34 @@ async function kick(ctx: Context, req: IncomingMessage, res: ServerResponse): Pr
 }
 
 async function batch(ctx: Context, res: ServerResponse): Promise<void> {
+  const outDir = (ctx.run.batchDir ?? '').trim()
+  if (outDir === '') {
+    return sendErr(res, 400, {
+      code: 'bad-request',
+      message: '这个场次没有批次包位置：回场次页选一个目录，再重打',
+    })
+  }
   try {
     const out = await buildBatch({
       dataRoot: ctx.config.dataRoot,
+      outDir,
       examId: ctx.run.examId,
       paperTitle: ctx.paper.paper.title,
       paperSha256: ctx.paper.sha256,
       roster: ctx.roster,
     })
-    await appendAudit(ctx.config, '打批次包', out.path)
+    await appendAudit(ctx.config, '打批次包', `${out.path}（${out.submitted} 份 / ${out.bytes} 字节）`)
     const data: AdminBatchResult = {
       path: out.path,
       bytes: out.bytes,
       submitted: out.submitted,
       roster: out.roster,
+      batchId: out.batchId,
+      at: out.at,
     }
     sendOk(res, data)
   } catch (err) {
-    // 一份都没交就点打包：这是正常操作失误，不是服务端故障
+    // 一份都没交、导出目录被拔掉：这是正常操作失误，不是服务端故障
     sendErr(res, 400, { code: 'bad-request', message: (err as Error).message })
   }
 }

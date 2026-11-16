@@ -46,6 +46,8 @@ export interface RunView {
   endAt: string
   paperFile: string
   rosterFile: string
+  /** 批次包导出到哪（老场次可能没有）*/
+  batchDir?: string
   publishedAt: string | null
   startedAt: string | null
   endedAt: string | null
@@ -70,8 +72,10 @@ export interface Snapshot {
   dataRootBase: string
   paper: PaperView | null
   roster: RosterView | null
+  /** 批次包导出到哪（场次页必填，准备时写进 run.json）*/
+  batchDir: string | null
   run: RunView | null
-  ledger: { receipts: number; batches: number; empty: boolean } | null
+  ledger: { receipts: number; empty: boolean } | null
   server: ServerView
 }
 
@@ -83,11 +87,15 @@ export interface Bridge {
   refresh(): Promise<Snapshot>
   pickPaper(): Promise<ActionResult<PaperView>>
   pickRoster(): Promise<ActionResult<RosterView>>
+  /** 选批次包导出到哪个目录 */
+  pickBatchDir(): Promise<ActionResult<Snapshot>>
   openSession(): Promise<ActionResult<Snapshot>>
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
   unpublish(): Promise<ActionResult<{ detail: string }>>
   shutdown(): Promise<ActionResult<{ detail: string }>>
   resetDataRoot(): Promise<ActionResult<{ removed: string[] }>>
+  /** 收卷页：结束本场，回场次页准备下一场 */
+  backToHome(): Promise<ActionResult<Snapshot>>
   poll(): Promise<{ state: unknown; students: unknown[]; server: ServerView }>
   admin(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: unknown; error?: string }>
 }

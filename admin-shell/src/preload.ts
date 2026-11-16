@@ -44,6 +44,8 @@ export interface Snapshot {
   sourceDir: string | null
   paper: PaperView | null
   roster: RosterView | null
+  /** 批次包导出到哪（场次页必填）*/
+  batchDir: string | null
   /** 数据根里 run.json 的内容（没有就是 null）*/
   run: {
     examId: string
@@ -52,11 +54,12 @@ export interface Snapshot {
     endAt: string
     paperFile: string
     rosterFile: string
+    batchDir?: string
     publishedAt: string | null
     startedAt: string | null
     endedAt: string | null
   } | null
-  ledger: { receipts: number; batches: number; empty: boolean } | null
+  ledger: { receipts: number; empty: boolean } | null
   /** 8080 / 8081 上的服务是什么状态（三态判定见 `管理端.md` §8.2）*/
   server: ServerView
 }
@@ -88,6 +91,8 @@ interface AdminBridge {
 
   pickPaper(): Promise<ActionResult<PaperView>>
   pickRoster(): Promise<ActionResult<RosterView>>
+  /** 选批次包导出到哪个目录 */
+  pickBatchDir(): Promise<ActionResult<Snapshot>>
   openSession(): Promise<ActionResult<Snapshot>>
 
   /** 改列映射后重算 */
@@ -102,6 +107,8 @@ interface AdminBridge {
   shutdown(): Promise<ActionResult<{ detail: string }>>
   /** 清空并重建数据根 */
   resetDataRoot(): Promise<ActionResult<{ removed: string[] }>>
+  /** 收卷页：结束本场，回场次页准备下一场 */
+  backToHome(): Promise<ActionResult<Snapshot>>
 
   /** 每秒拉一次：场次状态 + 名单状态 */
   poll(): Promise<PollResult>
@@ -115,11 +122,13 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   refresh: () => ipcRenderer.invoke('admin:refresh'),
   pickPaper: () => ipcRenderer.invoke('admin:pickPaper'),
   pickRoster: () => ipcRenderer.invoke('admin:pickRoster'),
+  pickBatchDir: () => ipcRenderer.invoke('admin:pickBatchDir'),
   openSession: () => ipcRenderer.invoke('admin:openSession'),
   prepare: (startAt: string, endAt: string) => ipcRenderer.invoke('admin:prepare', startAt, endAt),
   unpublish: () => ipcRenderer.invoke('admin:unpublish'),
   shutdown: () => ipcRenderer.invoke('admin:shutdownServer'),
   resetDataRoot: () => ipcRenderer.invoke('admin:resetDataRoot'),
+  backToHome: () => ipcRenderer.invoke('admin:backToHome'),
   poll: () => ipcRenderer.invoke('admin:poll'),
   admin: (path: string, body?: unknown) => ipcRenderer.invoke('admin:admin', path, body),
 } satisfies AdminBridge)

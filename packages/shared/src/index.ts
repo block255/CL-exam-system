@@ -916,6 +916,13 @@ export interface RunConfig {
   /** 相对数据根 */
   paperFile: string
   rosterFile: string
+  /**
+   * 批次包**导出到哪**（老师在场次页选的目录，绝对路径）。
+   *
+   * 包本身不在数据根里——数据根只留 `batches\batch-<batchId>.json` 一条记录，
+   * 因为包要拷走交给判题器（`数据落盘.md` §5）。老 `run.json` 没有这个字段。
+   */
+  batchDir?: string
   publishedAt: string | null
   startedAt: string | null
   endedAt: string | null
@@ -958,6 +965,10 @@ export interface AdminCounts {
 export interface AdminState {
   run: RunConfig
   counts: AdminCounts
+  /** 最近一次打出来的批次包（`batches\` 里最新那条记录）；没打过是 null */
+  batch: AdminBatchInfo | null
+  /** 收卷完成了没（判据见 `管理端.md` §6.7）*/
+  collection: CollectionStatus
   server: {
     port: number
     adminPort: number
@@ -969,15 +980,45 @@ export interface AdminState {
   }
 }
 
+/** 数据根里那一条批次**信息**（包本身导出到 `batchDir`）*/
+export interface AdminBatchInfo {
+  batchId: string
+  /** 打出来的时刻 */
+  at: string
+  /** 包在哪（绝对路径）*/
+  path: string
+  bytes: number
+  submitted: number
+  roster: number
+  sha256: string
+}
+
+/**
+ * 收卷完成判定。
+ *
+ * 三个条件同时成立才算完成：累计到 `ended`、离 `endedAt` 满一个迟到余量
+ * （`autosubmitJitterSec + 30` 秒）、**没有"考试中且在线"的人**。
+ * "未交人数 = 0" 不能当判据——缺考的人永远不会交。
+ */
+export interface CollectionStatus {
+  done: boolean
+  /** 离"可以结束"还差几秒；`null` = 考试还没结束 */
+  readyInSec: number | null
+  /** 还在考试中且心跳在线的人数（>0 时不能停服务）*/
+  onlineInExam: number
+}
+
 /** `POST /admin/batch` 的 data */
 export interface AdminBatchResult {
-  /** 产物绝对路径 */
+  /** 包在哪（导出到的目录）*/
   path: string
   bytes: number
   /** 打进去的提交份数 */
   submitted: number
   /** 名单人数（含缺考）*/
   roster: number
+  batchId?: string
+  at?: string
 }
 
 /** `POST /admin/export` 的 data */

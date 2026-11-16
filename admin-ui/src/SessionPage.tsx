@@ -179,6 +179,27 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       {expanded && roster !== null && <RosterPanel roster={roster} />}
 
       <section className="row">
+        <span className="label">批次包</span>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || frozen}
+          onClick={() =>
+            void act(async () => {
+              const result = await api.pickBatchDir()
+              if (result.ok) setSnap(result.data)
+              return result
+            })
+          }
+        >
+          选择目录…
+        </button>
+        <span className={`value mono small ${snap.batchDir === null ? '' : 'ok'}`}>
+          {snap.batchDir ?? '尚未选择（收卷完成后自动导到这里：U 盘 / 桌面都行）'}
+        </span>
+      </section>
+
+      <section className="row">
         <span className="label">时间</span>
         <span className="small">开始</span>
         <input
@@ -307,7 +328,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
 
       {ledger !== null && !ledger.empty && (
         <section className="row warnbar">
-          这个数据目录里已经有上一场的账本（{ledger.receipts} 个回执、{ledger.batches} 个批次包）。 换个空目录，或
+          这个数据目录里已经有上一场的账本（{ledger.receipts} 个回执）。 换个空目录，或
           <button
             type="button"
             className="linkBtn"
@@ -341,11 +362,12 @@ function endOf(startAt: string, minutes: string): string {
 }
 
 function readyToPrepare(snap: Snapshot, startAt: string, minutes: string): boolean {
-  // **只看表单齐不齐**：试卷 + 名单 + 时间。
+  // **只看表单齐不齐**：试卷 + 名单 + 时间 + 批次包位置。
   // 目录不是条件——新场次的目录是按下这个按钮之后才建的；
   // 账本也不是条件——对了要写进哪个目录、那目录有没有旧东西，由 prepare() 自己说清楚。
   if (snap.paper === null || snap.roster === null) return false
   if (snap.roster.errors.length > 0) return false
+  if (snap.batchDir === null || snap.batchDir === '') return false
   if (startAt === '' || endOf(startAt, minutes) === '') return false
   return true
 }
@@ -355,6 +377,7 @@ function Checks({ snap }: { snap: Snapshot }): React.ReactElement {
     const list = [
       { ok: snap.paper !== null, text: '试卷' },
       { ok: snap.roster !== null && snap.roster.errors.length === 0, text: '名单' },
+      { ok: snap.batchDir !== null && snap.batchDir !== '', text: '批次包位置' },
     ]
     // 「账本」只是信息：打开已有场次时顺便看看那个目录里有没有东西。
     // 它**不参与**"能不能开始"，只在你真要写进一个用过的目录时由 prepare 报出来。

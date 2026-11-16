@@ -25,7 +25,7 @@ import {
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
 import { importRosterFile, type RosterImport } from '@hust-exam/roster-import'
-import type { AdminState, AdminStudentRow } from '@hust-exam/shared'
+import type { AdminBatchResult, AdminState, AdminStudentRow } from '@hust-exam/shared'
 import { ExamServer, type ServerLaunch } from './backend'
 import {
   assertPristine,
@@ -87,9 +87,11 @@ interface ShellState {
   sourceDir: string | null
   paper: PaperBrief | null
   roster: RosterImport | null
+  /** 批次包导出到哪（场次页必填，写进 `run.json` 的 `batchDir`）*/
+  batchDir: string | null
 }
 
-const state: ShellState = { sourceDir: null, paper: null, roster: null }
+const state: ShellState = { sourceDir: null, paper: null, roster: null, batchDir: null }
 
 const server = new ExamServer((line) => logger.raw(line))
 
@@ -112,8 +114,8 @@ let busy = false
  * 临时导出的文件夹里，每次都要点半天。`dataRoot` 只在「打开已有场次」时用到，
  * 但也一样记着。
  */
-type PickKind = 'paper' | 'roster' | 'dir'
-const lastDirs: Record<PickKind, string> = { paper: '', roster: '', dir: '' }
+type PickKind = 'paper' | 'roster' | 'dir' | 'batch'
+const lastDirs: Record<PickKind, string> = { paper: '', roster: '', dir: '', batch: '' }
 
 function loadSession(): void {
   try {
@@ -122,7 +124,7 @@ function loadSession(): void {
       lastDirs?: Partial<Record<PickKind, unknown>>
     }
     // **启动不恢复目录**：恢复就等于替你选了昨天的场次。只记 lastDirs
-    for (const kind of ['paper', 'roster', 'dir'] as const) {
+    for (const kind of ['paper', 'roster', 'dir', 'batch'] as const) {
       const value = raw.lastDirs?.[kind]
       if (typeof value === 'string' && value !== '') lastDirs[kind] = value
     }
@@ -168,6 +170,7 @@ async function snapshot(): Promise<unknown> {
     dataRootBase: dataRootBase(),
     paper: state.paper,
     roster: state.roster,
+    batchDir: state.batchDir,
     run,
     ledger,
     server: {
@@ -201,6 +204,8 @@ async function bootstrap(): Promise<void> {
   loadSession()
   registerIpc()
   createWindow()
+  // 收卷完成后自动打一次批次包——判据在服务端（`/admin/state` 的 `collection`）
+  setInterval(() => void autoBatchTick(), 3000)
 }
 
 function createWindow(): void {
@@ -281,14 +286,22 @@ async function requestClose(): Promise<void> {
 
     // 已结束：服务停掉就行，批次包与导出随时能再打
     if (status === 'ended') {
+      // 还在收卷（有人考试中在线 / 还没过迟到余量）时说清"关掉会截断"
+      const token = await currentAdminToken()
+      const st = token === '' ? null : await adminCall('/admin/state')
+      const data = st?.data as AdminState | null
+      const collecting = data !== null && !data.collection.done
       const options: Electron.MessageBoxOptions = {
         type: 'question',
         buttons: ['停服务并关闭', '取消'],
         defaultId: 0,
         cancelId: 1,
-        title: '考试已结束',
-        message: '考试已结束，关闭管理端会停掉考试服务',
-        detail: '批次包与导出不会丢：重新打开管理端、选同一个数据根，就能再打一次。',
+        title: collecting ? '还在收卷' : '考试已结束',
+        message: collecting ? '还有人没交完，关掉会截断他们的提交' : '考试已结束，关闭管理端会停掉考试服务',
+        detail: collecting
+          ? `考试中且在线 ${data?.collection.onlineInExam ?? 0} 人；` +
+            `收卷完成还有 ${data?.collection.readyInSec ?? 0} 秒。\n关掉之后这些提交就交不上来了。`
+          : '批次包与导出不会丢：重新打开管理端，从场次列表里选回这一场就能再打一次。',
       }
       const { response } = win === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(win, options)
       if (response !== 0) return
@@ -359,6 +372,27 @@ function registerIpc(): void {
   })
 
   /**
+   * 批次包导出到哪。
+   *
+   * 这一次**确实**要一个目录选择器：它选的是"把这个导出物放到哪"（U 盘/桌面/共享盘），
+   * 不是"考试数据在哪"。选完写进 `run.json` 的 `batchDir`，收卷完成后自动打到那里。
+   */
+  ipcMain.handle('admin:pickBatchDir', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: '批次包导出到哪个目录（U 盘 / 桌面都行）',
+      properties: ['openDirectory', 'createDirectory'],
+      ...(lastDirs.batch === '' ? {} : { defaultPath: lastDirs.batch }),
+    })
+    const dir = picked.filePaths[0]
+    if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
+    state.batchDir = dir
+    lastDirs.batch = dir
+    saveSession()
+    shellLog(`[shell] 批次包位置 ${dir}`)
+    return { ok: true, data: await snapshot() }
+  })
+
+  /**
    * 「打开已有场次」：选一个目录，**把它里面的东西读出来填进表单**。
    *
    * 表单是唯一真相：选了目录就等于把 试卷 / 名单 / 时间 都填好，
@@ -388,10 +422,13 @@ function registerIpc(): void {
     lastDirs.dir = dirname(dir)
     state.paper = null
     state.roster = null
+    state.batchDir = null
+    autoBatchExamId = null
     const run = await readRun(dir)
     if (run !== null) {
       state.paper = await tryReadPaperBrief(join(dir, run.paperFile))
       state.roster = await tryImportRoster(join(dir, run.rosterFile))
+      state.batchDir = run.batchDir ?? null
       const rosterText = state.roster === null ? '缺' : `${state.roster.students.length} 人`
       shellLog(`[shell] 打开场次 ${dir}（${run.examId} · ${run.status}；卷 ${state.paper === null ? '缺' : '有'}，名单 ${rosterText}）`)
     } else {
@@ -421,6 +458,49 @@ function registerIpc(): void {
   ipcMain.handle('admin:shutdownServer', async () => {
     const result = await server.stop(await currentAdminToken())
     return { ok: true, data: { detail: result.detail } }
+  })
+
+  /**
+   * 收卷页的「回到首页」：**结束本场，回场次页准备下一场**。
+   *
+   * 不是「撤销发布」（那是 ready 时取消同一场）；这里**一个字节都不改旧场次**：
+   * `run.json` 仍是 ended，`submissions\` / `batches\` 原样留着。
+   * 门禁与服务端的收卷完成判据是同一条——没完成就不让停服务。
+   */
+  ipcMain.handle('admin:backToHome', async () => {
+    if (state.sourceDir === null) return { ok: false, error: '还没有打开场次' }
+    const token = await currentAdminToken()
+    if (token === '') return { ok: false, error: '管理口令不在（服务没起过？）' }
+
+    const st = await adminCall('/admin/state')
+    const data = st.data as AdminState | null
+    if (data === null) return { ok: false, error: st.error ?? '连不上管理接口' }
+    if (data.run.status !== 'ended') return { ok: false, error: '考试还没结束' }
+    if (!data.collection.done) {
+      return {
+        ok: false,
+        error:
+          data.collection.onlineInExam > 0
+            ? `还有 ${data.collection.onlineInExam} 人在考试中，等他们交完`
+            : `收卷还没结束，再等 ${data.collection.readyInSec ?? 0} 秒`,
+      }
+    }
+
+    // 自动轮询可能还没轮到：这里补打一次，绝不留下"结束了但没包"的场次
+    if (data.batch === null) {
+      const packed = await adminCall('/admin/batch')
+      if (!packed.ok) return { ok: false, error: `批次包没打成功：${packed.error ?? '未知原因'}` }
+    }
+
+    await server.stop(token)
+    autoBatchExamId = null
+    state.sourceDir = null
+    state.paper = null
+    state.roster = null
+    state.batchDir = null
+    saveSession()
+    shellLog('[shell] 已结束本场，回到场次页')
+    return { ok: true, data: await snapshot() }
   })
 
   ipcMain.handle('admin:resetDataRoot', async () => {
@@ -497,12 +577,60 @@ async function adminCall(
 }
 
 /**
+ * 收卷完成后**自动打一次**批次包。
+ *
+ * 判据在服务端算（`/admin/state` 的 `collection`）：已经 `ended`、过了一个迟到余量、
+ * 而且没有"考试中且心跳在线"的人。这里每 3 秒问一次——够用，也不吵。
+ *
+ * **只自动打一次**：`batches\` 里已经有记录就记下这一场；之后想重打靠收卷页的按钮。
+ * 打包位置来自 `run.json` 的 `batchDir`（场次页必填）。
+ */
+let autoBatchExamId: string | null = null
+let autoBatchBusy = false
+
+async function autoBatchTick(): Promise<void> {
+  if (busy || closing || autoBatchBusy || state.sourceDir === null) return
+  const run = await readRun(state.sourceDir)
+  if (run === null || run.status !== 'ended') return
+  if (autoBatchExamId === run.examId) return
+
+  const token = await currentAdminToken()
+  if (token === '') return
+
+  autoBatchBusy = true
+  try {
+    const st = await adminCall('/admin/state')
+    const data = st.data as AdminState | null
+    if (data === null) return
+    if (data.batch !== null) {
+      autoBatchExamId = run.examId
+      return
+    }
+    if (!data.collection.done) return
+
+    const result = await adminCall('/admin/batch')
+    if (!result.ok) {
+      shellLog(`[shell] 自动打包失败：${result.error ?? '未知原因'}（下一轮再试）`)
+      return
+    }
+    const info = result.data as AdminBatchResult
+    autoBatchExamId = run.examId
+    shellLog(`[shell] 收卷完成，批次包已导出 ${info.path}（${info.submitted} 份 / ${info.bytes} 字节）`)
+  } finally {
+    autoBatchBusy = false
+  }
+}
+
+/**
  * 「准备开始考试」：五步，任一步失败就退回 idle、不留半成品（`管理端.md` §6.1）。
  */
 async function prepare(startAt: string, endAt: string): Promise<void> {
   if (state.paper === null) throw new Error('先选试卷')
   if (state.roster === null) throw new Error('先选名单')
   if (state.roster.errors.length > 0) throw new Error('名单还有错误')
+  if (state.batchDir === null || state.batchDir.trim() === '') {
+    throw new Error('先选批次包导出位置')
+  }
 
   // **新场次由程序自己建目录**：老师不该理解"数据目录"这个概念。
   // 「打开已有场次」过的目录就用它；没打开过（新场次）就现建一个。`assertPristine` 只兜底。
@@ -528,7 +656,14 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   await copyPaperInto(dataRoot, state.paper)
   await writeServerConfig(dataRoot)
   await writeRoster(dataRoot, state.roster.students)
-  const run = defaultRun(state.paper.examId, state.paper.title, paperFile, 'students.json', state.paper.durationMin)
+  const run = defaultRun(
+    state.paper.examId,
+    state.paper.title,
+    paperFile,
+    'students.json',
+    state.paper.durationMin,
+    state.batchDir,
+  )
   await writeRun(dataRoot, {
     ...run,
     startAt: new Date(Date.parse(startAt)).toISOString(),
