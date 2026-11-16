@@ -63,7 +63,7 @@ export default function App(): React.ReactElement {
         <div className="card narrow">
           <h1 className="brand">HUST 考试系统 · 管理端</h1>
           <p className="hint">这个页面要在**管理端窗口**里打开——管理接口的口令在窗口里，不对外。</p>
-          <p className="hint muted">用 D:\hust-exam-run\admin\start-admin.cmd 起窗口。</p>
+          <p className="hint muted">从管理端的快捷方式（或目录里的 start-admin.cmd）启动窗口。</p>
         </div>
       </div>
     )
@@ -131,7 +131,9 @@ export default function App(): React.ReactElement {
               <dd>{snap?.version ?? '—'}</dd>
               <dt>服务端口</dt>
               <dd className="mono">8080（学生）/ 8081（管理，只本机）</dd>
-              <dt>数据目录</dt>
+              <dt>数据根</dt>
+              <dd className="mono small">{snap?.dataRootBase ?? '—'}</dd>
+              <dt>本场目录</dt>
               <dd className="mono small">{snap?.sourceDir ?? '新场次还没建（按「准备开始考试」时建）'}</dd>
             </dl>
             <p className="hint muted">

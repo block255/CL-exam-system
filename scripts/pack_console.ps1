@@ -26,6 +26,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
 $repo = Split-Path -Parent $PSScriptRoot
+# 开发机默认值（绿色目录在工作区外）；换机器用 $env:HUST_EXAM_RUN 或 -OutDir 指定
 $runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $runRoot 'console' }
 
@@ -57,7 +58,9 @@ $enc = New-Object System.Text.UTF8Encoding($false)
 $appPkg = [pscustomobject]@{ name = 'hust-exam-console'; version = '0.1.0'; main = 'main.cjs' } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'package.json'), $appPkg, $enc)
 
-# 壳靠这份配置找到仓库（起后端、读清单都在仓库里）
+# 壳靠这份配置找到仓库（起后端、读清单都在仓库里）。
+# 这里的 repo 是**开发机的绝对路径**：绿色目录是开发工具，本来就必须挨着仓库用，
+# 不是产品默认值（区别见 全局笔记\文档守则.md §四）。
 $config = [pscustomobject]@{ repo = $repo; consolePort = 5740 } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'config.json'), $config, $enc)
 

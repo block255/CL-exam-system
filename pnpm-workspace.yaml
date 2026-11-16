@@ -11,7 +11,6 @@ packages:
 # ── 包仓库位置 ───────────────────────────────────────────────
 # 默认 store 会落在 %LOCALAPPDATA%\pnpm\store（C 盘）；项目在 D 盘时 pnpm 会退回
 # 到工作区根建 .pnpm-store。统一压到工作区 _cache\ 下（可随时删，重建会自动下载）。
-# 相对路径按**项目根**解析：../../_cache/pnpm-store => D:\Flutter_APP_Develop\_cache\pnpm-store
 storeDir: ../../_cache/pnpm-store
 
 # ── 依赖布局 ─────────────────────────────────────────────────

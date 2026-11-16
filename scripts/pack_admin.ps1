@@ -1,10 +1,13 @@
 ﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
 #
-# 打「考试服务管理端」绿色目录（壳 + 页面 + 运行时）：
+# 打「考试服务管理端」绿色目录（壳 + 页面 + 运行时）。下面这个位置是**开发机路径**，
+# 换机器用 -OutDir 或 $env:HUST_EXAM_RUN 指定：
 #
 #   D:\hust-exam-run\admin\
 #   ├─ runtime\             Electron 运行时（electron.exe 已改名 HUST-Exam-Admin.exe）
-#   ├─ app\                 main.cjs + preload.cjs + package.json + config.json + ui\
+#   ├─ app\                 main.cjs + preload.cjs + package.json + ui\ + server\server.mjs
+#   ├─ data\                考试数据（壳第一次启动时建）
+#   ├─ profile\             设定与日志（同上）
 #   ├─ start-admin.cmd      双击入口
 #   └─ HUST 考试管理端.lnk   快捷方式
 #
@@ -15,12 +18,11 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_admin.ps1 -SkipRuntime    # 只更新 app\ui
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_admin.ps1 -NoShortcut
 #
-# `config.json` 里的 `dataRootBase`：**新场次**建在它下面。老师不需要知道这个路径
-# （「关于」弹窗里能看到）；已有场次靠"接上"或手选目录，不从这里推。
+# 包里**不写任何绝对路径**：数据根与设定目录由壳按"软件目录"自己算（见 admin-shell/src/main.ts 开头），
+# 所以整个文件夹拷到别的机器、别的盘都照样用。
 
 param(
   [string]$OutDir = '',
-  [string]$DataRootBase = 'D:\hust-exam-data',
   [switch]$SkipRuntime,
   [switch]$NoShortcut
 )
@@ -29,6 +31,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
 $repo = Split-Path -Parent $PSScriptRoot
+# 开发机默认值（绿色目录在工作区外）；换机器用 $env:HUST_EXAM_RUN 或 -OutDir 指定
 $runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $runRoot 'admin' }
 
@@ -65,7 +68,7 @@ foreach ($p in @($builtMain, $builtPreload, $builtUi)) {
 Step '打包考试服务（esbuild → app\server\server.mjs）'
 $esbuild = Join-Path $repo 'node_modules\.bin\esbuild.cmd'
 if (-not (Test-Path $esbuild)) { throw "找不到 esbuild：$esbuild（先跑 scripts\dev.cmd install）" }
-# ★ 先打到**区内**再拷出去：沙箱只给工作区写权限，esbuild 直接写 D:\hust-exam-run 会
+# ★ 先打到**区内**再拷出去：沙箱只给工作区写权限，esbuild 直接写绿色目录（工作区外）会
 #   `Failed to write to output file: Access is denied`（2026-11-15 实测；PowerShell 自己写区外是行的）
 $bundleDir = Join-Path $repo '_cache\admin-server'
 New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
@@ -95,12 +98,10 @@ $enc = New-Object System.Text.UTF8Encoding($false)
 $appPkg = [pscustomobject]@{ name = 'hust-exam-admin'; version = '0.1.0'; main = 'main.cjs' } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'package.json'), $appPkg, $enc)
 
-# `repo` 只给开发期用（从源码直接拉服务）；打包后壳用它找不到也没关系
-$config = [pscustomobject]@{
-  repo         = $repo
-  dataRootBase = $DataRootBase
-} | ConvertTo-Json
-[IO.File]::WriteAllText((Join-Path $appDir 'config.json'), $config, $enc)
+# 旧版本把打包机的绝对路径（repo / dataRootBase）写进 config.json。
+# 现在壳按"软件目录"自己算数据根与设定目录，这个文件不该存在——留着会被误当成配置。
+$staleConfig = Join-Path $appDir 'config.json'
+if (Test-Path $staleConfig) { Remove-Item $staleConfig -Force }
 
 # ── 3. Electron 运行时（首次才拷）──────────────────────
 if ($SkipRuntime -and (Test-Path $exe)) {
@@ -162,7 +163,7 @@ Write-Host ''
 Write-Host ('管理端目录  {0}  （{1:N1} MB）' -f $OutDir, ($size / 1MB))
 Write-Host ('  运行时    {0}' -f $runtimeDir)
 Write-Host ('  应用      {0}' -f $appDir)
-Write-Host ('  新场次建在 {0}' -f $DataRootBase)
+Write-Host ('  数据/设定 {0}\data、{0}\profile（壳第一次启动时建）' -f $OutDir)
 Write-Host ('  双击      {0}' -f (Join-Path $OutDir 'start-admin.cmd'))
 if (-not $NoShortcut) { Write-Host ('  快捷方式  {0}' -f (Join-Path $OutDir 'HUST 考试管理端.lnk')) }
 Write-Host ''

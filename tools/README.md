@@ -13,7 +13,7 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch_tools.ps1
 |---|---|---|
 | `tools\clangd\bin\clangd.exe` | `references\LSP_server\clangd-windows-23.1.0.zip` | C/C++ 语言服务；`lib\clang\` 必须跟着一起解压，否则找不到标准库头 |
 | `tools\pyright\dist\pyright-langserver.js` | `references\LSP_server\pyright.tgz` | Python 语言服务（Node 实现，用系统 node 跑） |
-| `tools\mingw\` | 后期加 | 目前开发期直接用系统 gcc（`D:\C_compiler\MinGW-w64\mingw64\bin\gcc.exe`）；打包时再决定是否随包携带 |
+| `tools\mingw\` | 后期加 | 目前开发期直接用系统 gcc（**开发机**上的 `D:\C_compiler\MinGW-w64\mingw64\bin\gcc.exe`）；打包时再决定是否随包携带 |
 
 ## 为什么这么大还不入库
 

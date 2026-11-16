@@ -47,7 +47,26 @@ import {
 
 const ADMIN_PORT = 8081
 
-const HOME = resolveHomeDir({ name: 'hust-exam-admin', explicit: process.env.HUST_EXAM_ADMIN_HOME })
+/**
+ * 数据与设定放哪：**跟着软件目录走**——绿色目录下的 `data\`（场次）与 `profile\`
+ * （session.json / window.json / logs）。老师不用知道路径，「关于」里能看到。
+ *
+ * 怎么认出软件目录：打包后的入口是 `<软件目录>\runtime\HUST-Exam-Admin.exe <软件目录>\app`，
+ * 所以 `app.getAppPath()` = `<软件目录>\app`，上一级正是软件目录本身（`start-admin.cmd` 在那儿）。
+ * 开发期（`electron .`）上一级是仓库，没有 `start-admin.cmd` → 退回用户目录，不在仓库里丢文件。
+ *
+ * 解压到只读位置（`Program Files`）怎么办：两个目录只要有一个建不出来就**整体**退到
+ * `%LOCALAPPDATA%\hust-exam-admin\`，不留一半在软件目录、一半在用户目录。
+ */
+const softwareDir = dirname(app.getAppPath())
+const isGreenDir = existsSync(join(softwareDir, 'start-admin.cmd'))
+const usesSoftwareDir =
+  isGreenDir && ensureDir(join(softwareDir, 'data')) && ensureDir(join(softwareDir, 'profile'))
+const HOME = usesSoftwareDir
+  ? join(softwareDir, 'profile')
+  : resolveHomeDir({ name: 'hust-exam-admin', explicit: process.env.HUST_EXAM_ADMIN_HOME })
+/** 新场次建在这个根下面 */
+const DATA_ROOT_BASE = usesSoftwareDir ? join(softwareDir, 'data') : join(HOME, 'data')
 const WINDOW_STATE_PATH = join(HOME, 'window.json')
 const SESSION_PATH = join(HOME, 'session.json')
 
@@ -540,37 +559,25 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
 /**
  * 新场次放哪个根目录下。
  *
- * 优先级：`config.json` 的 `dataRootBase` → 壳自己的 `data\`。
- * 老师不需要知道它——「关于」弹窗里能看到实际路径。
+ * `DATA_ROOT_BASE` 在文件开头定死了：绿色目录下是 `<软件目录>\data`，只读时是
+ * `%LOCALAPPDATA%\hust-exam-admin\data`。**不听 `config.json`**——那是打包机的
+ * 绝对路径，换台机器就成了在别人硬盘上丢垃圾。
  */
-let cachedDataRootBase: string | null = null
-
 function dataRootBase(): string {
-  if (cachedDataRootBase !== null) return cachedDataRootBase
-  const fallback = join(HOME, 'data')
-  let configured = ''
-  try {
-    const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'config.json'), 'utf8')) as { dataRootBase?: unknown }
-    if (typeof raw.dataRootBase === 'string') configured = raw.dataRootBase.trim()
-  } catch {
-    // 没打包或者没写这个字段
-  }
-  // **配置里写的那个盘可能在这台机器上不存在**（打包机有 D 盘，别人的机器未必）。
-  // 建不出来就退到用户目录，而不是让老师看到一个 ENOENT。
-  if (configured !== '') {
-    try {
-      mkdirSync(configured, { recursive: true })
-      cachedDataRootBase = configured
-      return configured
-    } catch (err) {
-      shellLog(`[shell] 配置的数据根 ${configured} 用不了（${(err as Error).message}），改用 ${fallback}`)
-    }
-  }
-  mkdirSync(fallback, { recursive: true })
-  cachedDataRootBase = fallback
-  return fallback
+  ensureDir(DATA_ROOT_BASE)
+  return DATA_ROOT_BASE
 }
-/**
+
+/** 建目录，失败返回 false（只读盘 / 没权限） */
+function ensureDir(dir: string): boolean {
+  try {
+    mkdirSync(dir, { recursive: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * 怎么拉起考试服务。
  *
@@ -603,20 +610,12 @@ async function serverLaunch(): Promise<ServerLaunch> {
 }
 
 /**
- * 仓库根：从 `config.json` 读（打包脚本写的），开发期回落到上一级。
+ * 仓库根：**只在开发期有意义**（从源码直接拉 `server/src/index.ts`）。
  *
- * **绿色目录里这是死路**：别人的机器上没有这个仓库。所以打包时会把服务端也带进包里，
- * `serverEntry()` 优先用包内那份（见下），这里只作开发期回落。
+ * 绿色目录里包里自带 `server\server.mjs`，`serverLaunch()` 根本走不到这里，
+ * 所以不再从 `config.json` 读——那会把打包机的绝对路径一起带进别人的机器。
  */
 async function repoRoot(): Promise<string> {
-  try {
-    const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'config.json'), 'utf8')) as { repo?: unknown }
-    const repo = typeof raw.repo === 'string' ? raw.repo : ''
-    if (repo !== '') return repo
-  } catch {
-    // 落到下面
-  }
-  // 开发期：admin-shell 的上一级就是仓库根
   return join(app.getAppPath(), '..')
 }
 

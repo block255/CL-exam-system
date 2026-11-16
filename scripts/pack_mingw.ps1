@@ -19,6 +19,7 @@
 # 依赖 DLL 用 objdump 静态分析，而不是"猜"或"全拷"。
 
 param(
+  # 开发机上这套 MinGW 的位置；换机器用 -Source 指定
   [string]$Source = 'D:\C_compiler\MinGW-w64\mingw64',
   [string]$Dest,
   [switch]$Zip,

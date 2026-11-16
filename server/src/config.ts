@@ -56,7 +56,7 @@ export function loadConfig(): ServerConfig {
       `找不到配置文件：${path}\n` +
         `写一份这样的 server.json：\n` +
         JSON.stringify(
-          { port: 8080, host: '0.0.0.0', dataRoot: 'D:\\\\exam-data' },
+          { port: 8080, host: '0.0.0.0', dataRoot: './data' },
           null,
           2,
         ) +

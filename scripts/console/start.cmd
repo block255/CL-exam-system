@@ -8,6 +8,7 @@ rem
 rem Browser-only mode is scripts\console\start-web.cmd (no shell, no window).
 rem Keep this file ASCII-only and WITHOUT a UTF-8 BOM.
 setlocal
+rem Dev-machine default (green dir lives outside the workspace); override with HUST_EXAM_RUN.
 set "RUN=%HUST_EXAM_RUN%"
 if "%RUN%"=="" set "RUN=D:\hust-exam-run"
 set "EXE=%RUN%\console\runtime\HUST-Exam-Console.exe"

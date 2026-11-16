@@ -30,6 +30,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
+// 开发机默认值：绿色目录在本工作区外。换机器用 $env:HUST_EXAM_RUN 指定。
 const RUN_ROOT = process.env.HUST_EXAM_RUN ?? 'D:\\hust-exam-run'
 const PAGE = join(HERE, 'page', 'index.html')
 const LOG_TAIL = 500
@@ -477,7 +478,7 @@ function countDirs(dir: string): number {
  * 8080 上**真正在跑**的是哪一场。
  *
  * 开发控制台的测试数据区只认它自己那张卡的数据根（`_cache\server-test`），
- * 但考试可能是**管理端**开的（数据根在 `D:\hust-exam-data\...`）。
+ * 但考试可能是**管理端**开的（数据根在管理端自己的 `data\` 下，不在夹具目录里）。
  * 两者不是同一个目录时，面板上的"清空交卷记录"看起来就像没生效——
  * 2026-11-15 用户就这么被坑了一次。所以这里读一下 `/api/meta` 的 examId，
  * 对不上就明说，并且把四个动作按钮禁掉。
