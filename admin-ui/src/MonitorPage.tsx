@@ -51,7 +51,9 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
   const [endAtInput, setEndAtInput] = useState('')
   const appliedEnd = useRef<string | null>(null)
 
-  const status = snap.run?.status ?? state?.run.status ?? 'running'
+  // **状态优先取每秒轮询的 `/admin/state`**：壳快照只在动作后刷新一次，
+  // 拿它当权威就会出现"服务端已结束、页面还显示已开考、剩余 0:00"这种混合态。
+  const status = state?.run.status ?? snap.run?.status ?? 'running'
   const online = snap.server.up
   const runEndAt = state?.run.endAt ?? snap.run?.endAt ?? ''
   const runStartAt = snap.run?.startAt ?? state?.run.startAt ?? ''
@@ -209,7 +211,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
               type="button"
               className="btn"
               disabled={busy || !online || !endAtValid}
-              title="开考时刻已锁，只能改结束；改完对已登录的客户端立即生效"
+              title="开考时刻已锁，只能改结束；客户端最多 10 秒后生效（下一次心跳）"
               onClick={() =>
                 void act(async () => {
                   const res = await api.admin('/admin/reschedule', {
@@ -225,7 +227,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
             >
               应用
             </button>
-            <span className="hint muted small">只能改结束时刻；考场临时延长用这里</span>
+            <span className="hint muted small">只能改结束时刻；客户端最多 10 秒后生效（下一次心跳）</span>
           </section>
         </>
       )}

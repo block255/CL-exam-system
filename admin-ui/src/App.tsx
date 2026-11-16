@@ -29,8 +29,13 @@ export default function App(): React.ReactElement {
     setSnap(await bridge.refresh())
   }, [])
 
+  // 快照**要跟着走**：壳只在动作后刷新一次，于是"到点自动开考/自动结束"这种
+  // 按时间发生的转移永远传不到页面——状态还停在上一态，剩余时间却已经 0:00。
+  // 页面靠这一层轮询活着；表单的本地编辑由 SessionPage 里那几个 `applied*` ref 保护。
   useEffect(() => {
     void refresh()
+    const timer = window.setInterval(() => void refresh(), 3000)
+    return () => window.clearInterval(timer)
   }, [refresh])
 
   /**
