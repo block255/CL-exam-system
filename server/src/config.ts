@@ -22,6 +22,13 @@ export interface ServerConfig {
   autosubmitJitterSec: number
   /** 开考之前多少分钟就允许拉卷（让学生提前登录）*/
   openBeforeMin: number
+  /**
+   * 同时处理多少份提交。其余在队列里等，队列也满了回 `429`。
+   *
+   * 一份提交大约 3 次 `fsync`（约 10 ms），所以 32 路足够把磁盘喂饱；
+   * 再往上只是让更多请求一起排队。磁盘慢的机器可以调小。
+   */
+  maxConcurrentUploads: number
   /** 管理接口的独立端口：**只绑 127.0.0.1**，学生用的 port 上没有 /admin/* */
   adminPort: number
   /**
@@ -42,6 +49,7 @@ const DEFAULTS = {
   maxUploadMb: 20,
   autosubmitJitterSec: 8,
   openBeforeMin: 10,
+  maxConcurrentUploads: 32,
   adminPort: 8081,
 }
 
@@ -76,6 +84,7 @@ export function loadConfig(): ServerConfig {
     maxUploadMb: Number(raw.maxUploadMb ?? DEFAULTS.maxUploadMb),
     autosubmitJitterSec: Number(raw.autosubmitJitterSec ?? DEFAULTS.autosubmitJitterSec),
     openBeforeMin: Number(raw.openBeforeMin ?? DEFAULTS.openBeforeMin),
+    maxConcurrentUploads: Number(raw.maxConcurrentUploads ?? DEFAULTS.maxConcurrentUploads),
     adminPort: Number(process.env.HUST_EXAM_ADMIN_PORT ?? raw.adminPort ?? DEFAULTS.adminPort),
     adminToken: resolveAdminToken(dataRoot),
   }

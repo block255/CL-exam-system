@@ -28,6 +28,7 @@ import { tickRun, type Context } from './context.ts'
 import { readTextFile } from './file.ts'
 import { handlePreflight, readJsonBody, sendErr, sendOk } from './http.ts'
 import { loadPaper } from './paper.ts'
+import { createGate } from './limits.ts'
 import { Presence } from './presence.ts'
 import { loadRoster } from './roster.ts'
 import { endMsOf, loadRun, startMsOf } from './run.ts'
@@ -58,6 +59,7 @@ export async function main(): Promise<void> {  const config = loadConfig()
     tokens,
     presence,
     policy: mergePolicy(paper.paper.policy),
+    uploads: createGate(config.maxConcurrentUploads, MAX_QUEUED_UPLOADS),
     bootedAt: new Date().toISOString(),
   }
 
@@ -108,7 +110,8 @@ function printBanner(ctx: Context, knownReceipts: number): void {
   console.log('')
 }
 
-// ── 路由（学生入口）───────────────────────────────────────
+/** 排队上限：超过这么多还在等，就直接 429（不把连接继续吊着） */
+const MAX_QUEUED_UPLOADS = 256
 
 async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const method = req.method ?? 'GET'
@@ -123,10 +126,34 @@ async function route(ctx: Context, req: IncomingMessage, res: ServerResponse): P
   if (method === 'GET' && path === '/api/meta') return meta(ctx, res)
   if (method === 'POST' && path === '/api/login') return login(ctx, req, res)
   if (method === 'GET' && path === '/api/paper') return paperOf(ctx, req, res)
-  if (method === 'POST' && path === '/api/submit') return handleSubmit(ctx, req, res)
+  if (method === 'POST' && path === '/api/submit') return submitWithGate(ctx, req, res)
   if (method === 'POST' && path === '/api/heartbeat') return heartbeat(ctx, req, res)
 
   return sendErr(res, 404, { code: 'no-such-exam', message: `没有这个接口：${method} ${path}` })
+}
+
+/**
+ * 收卷入口：过并发闸门（`服务端/架构.md` §5.1）。
+ *
+ * 同时只处理 `maxConcurrentUploads` 份，其余排队；**队列也满了立刻回 429**，
+ * 不把连接吊着 —— 吊着比拒绝更糟（客户端超时 → 学生反复点 → 压力更大）。
+ */
+async function submitWithGate(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let release: (() => void) | null = null
+  try {
+    release = await ctx.uploads.acquire()
+  } catch {
+    res.setHeader('retry-after', '2')
+    return sendErr(res, 429, { code: 'too-many', message: '同时交卷的人太多，请稍后自动重试' })
+  }
+
+  try {
+    // 排队期间客户端可能已经断了：别再白做一遍收卷
+    if (res.writableEnded || req.destroyed) return
+    await handleSubmit(ctx, req, res)
+  } finally {
+    release()
+  }
 }
 
 // ── GET /api/meta ──────────────────────────────────────

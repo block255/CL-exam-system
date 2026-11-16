@@ -32,7 +32,31 @@ export class ApiFailure extends Error {
 export function createHttpSource(baseUrl: string): PaperSource {
   const base = baseUrl.replace(/\/+$/, '')
 
-  async function request<T>(path: string, init: { method?: string; token?: string; body?: unknown } = {}): Promise<Fetched<T>> {
+  /**
+   * 普通请求的超时。**没有它，"连上了但不回"会把界面钉死**：
+   * 拔网线、AP 掉、学生机断电都不发 FIN，`fetch` 既不算成功也不算失败，
+   * 重试不触发、30 秒"连不上"判据也不触发（Node 的 fetch 默认要 300 秒才超）。
+   */
+  const REQUEST_TIMEOUT_MS = 10_000
+
+  /** 交卷要传包，给足时间（20 MB 上限 / 1 MB/s 也要 20 秒），但不能没有上限 */
+  const SUBMIT_TIMEOUT_MS = 60_000
+
+  const timeoutOf = (ms: number): ApiFailure =>
+    new ApiFailure('network', `请求超时（${Math.round(ms / 1000)} 秒没有响应）`)
+
+  /** 把 `fetch` 抛的 `AbortError` 换成能给学生看的话；其它网络错误照旧 */
+  const asFailure = (err: unknown, ms: number): ApiFailure => {
+    if (err instanceof ApiFailure) return err
+    if ((err as Error)?.name === 'AbortError' || (err as Error)?.name === 'TimeoutError') return timeoutOf(ms)
+    return new ApiFailure('network', `连不上服务端（${(err as Error).message}）`)
+  }
+
+  async function request<T>(
+    path: string,
+    init: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {},
+  ): Promise<Fetched<T>> {
+    const timeoutMs = init.timeoutMs ?? REQUEST_TIMEOUT_MS
     const t0 = Date.now()
     const headers: Record<string, string> = {}
     if (init.body !== undefined) headers['content-type'] = 'application/json'
@@ -44,10 +68,11 @@ export function createHttpSource(baseUrl: string): PaperSource {
         method: init.method ?? 'GET',
         headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (err) {
-      // 网络层失败：连不上、被防火墙挡了、服务端没起
-      throw new ApiFailure('network', `连不上服务端（${(err as Error).message}）`)
+      // 网络层失败：连不上、被防火墙挡了、服务端没起、或者超时
+      throw asFailure(err, timeoutMs)
     }
 
     const rttMs = Date.now() - t0
@@ -124,9 +149,11 @@ export function createHttpSource(baseUrl: string): PaperSource {
             'x-submission-id': payload.submissionId,
           },
           body: new Blob([zipBuffer], { type: 'application/zip' }),
+          // 传包给足时间，但不能没有上限：没超时的话"连上了但不回"会让重试永远不启动
+          signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
         })
       } catch (err) {
-        throw new ApiFailure('network', `连不上服务端（${(err as Error).message}）`)
+        throw asFailure(err, SUBMIT_TIMEOUT_MS)
       }
       const rttMs = Date.now() - t0
       const text = await res.text()

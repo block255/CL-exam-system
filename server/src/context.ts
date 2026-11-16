@@ -10,6 +10,7 @@ import type { LoadedPaper } from './paper.ts'
 import type { RosterEntry } from './roster.ts'
 import type { TokenStore } from './auth.ts'
 import type { Presence } from './presence.ts'
+import type { Gate } from './limits.ts'
 import { appendAudit } from './audit.ts'
 import { advanceByClock, saveRun } from './run.ts'
 
@@ -22,6 +23,8 @@ export interface Context {
   tokens: TokenStore
   presence: Presence
   policy: ExamPolicy
+  /** 收卷的并发闸门（同时处理多少份、队列多深）*/
+  uploads: Gate
   /** 进程启动时刻（`/admin/state` 里给老师看）*/
   bootedAt: string
 }
