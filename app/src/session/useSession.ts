@@ -34,6 +34,7 @@ import { buildSubmission } from '../submission/build'
 import { packSubmission } from '../submission/package'
 import { machineName } from '../shell'
 import type { ExamState } from '../state/exam'
+import { heartbeatPlanOf } from './heartbeat'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted' | 'ended'
 
@@ -53,6 +54,26 @@ export interface ServerState {
   name: string
   protocol: number
   status: RunStatus
+}
+
+/**
+ * 交卷这一屏显示到哪一步了（**只影响 UI，不涉及正确性**）。
+ *
+ * `packing` 打包 / `waiting` 错峰等待 / `uploading` 正在传 / `retrying` 等下一次重试 /
+ * `stuck` 已经超过 60 秒（后台继续重试，文案改成"请举手"）。
+ */
+export type SubmitStage = 'packing' | 'waiting' | 'uploading' | 'retrying' | 'stuck'
+
+export interface SubmitProgress {
+  stage: SubmitStage
+  /** 错峰等待还剩几秒（只有 waiting 有意义）*/
+  waitSec: number
+  /** 第几次尝试（从 1 开始；0 = 还没发出去）*/
+  attempt: number
+  /** 距离下一次重试还有几秒（只有 retrying 有意义）*/
+  retrySec: number
+  /** 最后一次失败的原因，一句话 */
+  detail: string | null
 }
 
 export interface SessionState {
@@ -86,6 +107,8 @@ export interface SessionState {
   forceSubmitAt: string | null
   /** 服务端广播的一句话（如"还有 10 分钟"） */
   notice: string | null
+  /** 交卷进度（只有在交卷这一屏才有值）*/
+  submitProgress: SubmitProgress | null
 }
 
 export interface Session {
@@ -100,21 +123,38 @@ export interface Session {
   submit(examState: ExamState, reason: 'manual' | 'timeup'): Promise<void>
   /** 丢弃一场残留（删它的存档与编译产物） */
   discardStale(examId: string): Promise<void>
-  /** 交卷失败后回到考试页 */
-  backToExam(): void
 }
 
 /** 精校时采样几次；取 rtt 最小的那一次 */
 const TIME_SAMPLES = 5
-
-/** 心跳间隔：10 秒（契约约定）。太密会给服务端添压力，太疏指令下发不及时 */
-const HEARTBEAT_MS = 10_000
 
 /** 首页静默重试间隔：考前服务端大概率还没起，"等"是常态 */
 const HOME_POLL_MS = 3_000
 
 /** 登录页看场次状态的间隔：老师可能收卷，这一屏没有心跳 */
 const LOGIN_POLL_MS = 5_000
+
+/**
+ * 交卷重试多久还没成功，就把文案升级成"请举手找监考"。
+ *
+ * 取 60 秒，跟服务端的**收卷完成线**同一个量级：过了那一刻老师随时可能按「回到首页」，
+ * 服务一停再试也没用。到了这一步**不放弃重试**，只是让学生知道该举手了。
+ */
+const STUCK_AFTER_MS = 60_000
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, Math.max(0, ms)))
+}
+
+/**
+ * 重试退避：1 / 2 / 4 / 8 秒封顶，每次再叠 0–1 秒随机抖动。
+ *
+ * **抖动是必须的**：全班同时失败、同时按 1 秒后重试，就是一次自制的重试风暴。
+ * 封顶 8 秒而不是 30 秒，是为了跟 8 秒的错峰窗口同量级 —— 60 秒内能试满约 9 次。
+ */
+function backoffMs(attempt: number): number {
+  return Math.min(8, 2 ** Math.max(0, attempt - 1)) * 1000 + Math.floor(Math.random() * 1000)
+}
 
 /** 把一次 meta 响应并进状态：服务端、场次、校时一起更新 */
 function applyMeta(s: SessionState, meta: ExamMeta, sample: TimeSample): SessionState {
@@ -143,6 +183,8 @@ export function useSession(): Session {
   const tokenRef = useRef<string | null>(null)
   /** 最近一次"服务还在"的时刻（连接探测成功）：算断了多久用 */
   const lastOkAtRef = useRef<number>(Date.now())
+  /** 交卷循环的代号：回首页/重新登录时加一，在飞的循环看到号变了就停 */
+  const submitEpochRef = useRef(0)
 
   const [state, setState] = useState<SessionState>(() => ({
     phase: 'home',
@@ -162,6 +204,7 @@ export function useSession(): Session {
     startedAt: null,
     forceSubmitAt: null,
     notice: null,
+    submitProgress: null,
   }))
 
   // ── 精校时 ────────────────────────────────────────────
@@ -331,9 +374,16 @@ export function useSession(): Session {
       startedAt: null,
       forceSubmitAt: null,
       notice: null,
+      submitProgress: null,
     }))
   }, [])
 
+  /**
+   * 交卷：**锁 UI 即时 → 从内存打包 → 错峰等待 → 上传 → 失败自动重试**。
+   *
+   * 学生这一屏只看得到进度，**没有按钮可点**：要不要重试由程序决定，由不得他
+   * （`客户端/流程与状态.md` §6.2/6.3）。
+   */
   const submit = useCallback(
     async (examState: ExamState, reason: 'manual' | 'timeup') => {
       const { paper, student, exam } = state
@@ -341,33 +391,115 @@ export function useSession(): Session {
         setState((s) => ({ ...s, error: { scope: 'inExam', text: '交卷失败：会话信息不全' } }))
         return
       }
-      setState((s) => ({ ...s, phase: 'submitting', busy: true, error: null }))
-      try {
-        // 交卷包从**内存**构建（内存是真相）；存档失败不影响这里
-        const built = await buildSubmission({
-          paper,
-          paperSha256: exam.paperSha256,
-          studentId: student.studentId,
-          name: student.name,
-          state: examState,
-          startedAt: state.startedAt ?? new Date().toISOString(),
-          reason,
-          policy: policyOf(paper),
-        })
-        const packed = packSubmission(built.pkg, built.contents)
-        const res = await source.submit(tokenRef.current ?? '', packed)
-        // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
-        void saveReceipt(built.pkg.examId, res.data).catch(() => undefined)
-        void clearExam(built.pkg.examId).catch(() => undefined)
-        setState((s) => ({ ...s, busy: false, receipt: res.data, phase: 'submitted' }))
-      } catch (err) {
-        // 401 和心跳同一套处理：不能只显示"交卷失败"然后把学生晾在考试页
-        if (err instanceof ApiFailure && err.code === 'token-revoked') {
-          await kickToLogin('该学号已在另一处登录，请重新登录后继续')
-          return
+
+      // 每次交卷一个编号：页面卸载或回首页之后，还在飞的循环认这个号停下
+      submitEpochRef.current += 1
+      const epoch = submitEpochRef.current
+      const alive = (): boolean => submitEpochRef.current === epoch
+
+      setState((s) => ({
+        ...s,
+        phase: 'submitting',
+        busy: true,
+        error: null,
+        submitProgress: { stage: 'packing', waitSec: 0, attempt: 0, retrySec: 0, detail: null },
+      }))
+
+      // 交卷包从**内存**构建（内存是真相）；存档失败不影响这里。
+      // 必须在锁 UI 的这一刻就打：错峰等待期间学生已经不能再改答案了。
+      const built = await buildSubmission({
+        paper,
+        paperSha256: exam.paperSha256,
+        studentId: student.studentId,
+        name: student.name,
+        state: examState,
+        startedAt: state.startedAt ?? new Date().toISOString(),
+        reason,
+        policy: policyOf(paper),
+      })
+      const packed = packSubmission(built.pkg, built.contents)
+      if (!alive()) return
+
+      // 错峰：只有"时间到自动交卷"才抖；学生自己点交卷是立即发
+      const jitterSec = reason === 'timeup' ? Math.max(0, exam.autosubmitJitterSec) : 0
+      if (jitterSec > 0) {
+        const until = Date.now() + Math.floor(Math.random() * jitterSec * 1000)
+        while (alive() && Date.now() < until) {
+          const left = Math.max(1, Math.ceil((until - Date.now()) / 1000))
+          setState((s) =>
+            s.submitProgress === null ? s : { ...s, submitProgress: { ...s.submitProgress, stage: 'waiting', waitSec: left } },
+          )
+          await sleep(Math.min(250, until - Date.now()))
         }
-        const message = err instanceof ApiFailure ? `交卷失败：${err.message}` : `交卷失败：${(err as Error).message}`
-        setState((s) => ({ ...s, busy: false, phase: 'inExam', error: { scope: 'inExam', text: message } }))
+      }
+      if (!alive()) return
+
+      const firstTryAt = Date.now()
+      let attempt = 0
+      let detail: string | null = null
+
+      const succeed = (receipt: SubmitReceipt): void => {
+        // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
+        void saveReceipt(built.pkg.examId, receipt).catch(() => undefined)
+        void clearExam(built.pkg.examId).catch(() => undefined)
+        setState((s) => ({ ...s, busy: false, receipt, phase: 'submitted', submitProgress: null }))
+      }
+
+      for (;;) {
+        attempt += 1
+        const stage: SubmitStage = Date.now() - firstTryAt >= STUCK_AFTER_MS ? 'stuck' : 'uploading'
+        setState((s) =>
+          s.submitProgress === null ? s : { ...s, submitProgress: { stage, waitSec: 0, attempt, retrySec: 0, detail } },
+        )
+
+        try {
+          const res = await source.submit(tokenRef.current ?? '', packed)
+          if (!alive()) return
+          succeed(res.data)
+          return
+        } catch (err) {
+          if (!alive()) return
+          const failure = err instanceof ApiFailure ? err : null
+
+          // 已经收过了 → 按成功处理（幂等：服务端给的是同一张回执）
+          if (failure !== null && failure.code === 'already-submitted' && failure.receipt !== undefined) {
+            succeed(failure.receipt)
+            return
+          }
+          // 会话没了 → 回登录页（和心跳同一套处理）
+          if (failure !== null && failure.code === 'token-revoked') {
+            await kickToLogin('该学号已在另一处登录，请重新登录后继续')
+            return
+          }
+
+          detail = failure === null ? (err as Error).message : failure.message
+
+          // 这两类重试也没用：停下来让人找监考（卷子还在本机，别把他晾在答题页）
+          if (failure !== null && (failure.code === 'too-large' || failure.code === 'unauth')) {
+            setState((s) => ({
+              ...s,
+              busy: false,
+              submitProgress: s.submitProgress === null ? null : { ...s.submitProgress, stage: 'stuck', detail },
+            }))
+            return
+          }
+
+          // 网络 / 5xx / 429：退避 + 抖动再来一次
+          const until = Date.now() + backoffMs(attempt)
+          while (alive() && Date.now() < until) {
+            const left = Math.max(1, Math.ceil((until - Date.now()) / 1000))
+            const stuck = Date.now() - firstTryAt >= STUCK_AFTER_MS
+            setState((s) =>
+              s.submitProgress === null
+                ? s
+                : {
+                    ...s,
+                    submitProgress: { stage: stuck ? 'stuck' : 'retrying', waitSec: 0, attempt, retrySec: left, detail },
+                  },
+            )
+            await sleep(Math.min(250, until - Date.now()))
+          }
+        }
       }
     },
     [kickToLogin, source, state],
@@ -380,10 +512,6 @@ export function useSession(): Session {
       // 删不掉也把它从列表里去掉，别一直烦学生
     }
     setState((s) => ({ ...s, stale: s.stale.filter((item) => item.examId !== examId) }))
-  }, [])
-
-  const backToExam = useCallback(() => {
-    setState((s) => ({ ...s, phase: 'inExam' }))
   }, [])
 
   // ── 首页：静默轮询，只有两态（界面规格 §12）───────────────
@@ -463,33 +591,40 @@ export function useSession(): Session {
     }
   }, [source, state.phase])
 
-  // ── 心跳：待考/考试期每 10 秒 ──────────────────────────
+  // ── 心跳：按阶段表发（`heartbeat.ts`）─────────────────────
   //
-  // 四件事：校时（防长时间漂移）、收指令（提前收卷 / 公告）、报位置（进没进答题页）、
-  // 拿最新时间轴（老师"强制开始"只改 startAt，靠这条通路传下来）。
+  // 四件事：校时（防长时间漂移）、收指令（提前收卷 / 公告）、报位置（进没进答题页 /
+  // 在不在交卷）、拿最新时间轴（老师"强制开始"只改 startAt，靠这条通路传下来）。
+  //
+  // **哪个阶段发是查表的**，不在这里写 `||`：2026-11-16 交卷期间漏了心跳，
+  // 服务端 30 秒后就把正在交卷的人判成离线。表配了"不能漏阶段"的测试。
   //
   // **网络失败不打扰学生**：抖一下很正常，下一轮再看。
   // 唯一必须让人知道的是 401 `token-revoked`——会话没了，继续答也没意义。
   useEffect(() => {
-    if (state.phase !== 'inExam' && state.phase !== 'waiting') return
+    const plan = heartbeatPlanOf(state.phase)
+    if (plan.everyMs === null) return
     const token = tokenRef.current
     if (token === null) return
 
-    // 效果随 phase 重建，所以这里取到的就是当前值
-    const entered = state.phase === 'inExam'
+    // 效果随 phase 重建：**进入这个阶段就先打一拍**，不等 10 秒节拍。
+    // 错峰窗口 8 秒 + 上传 0.3 秒，整个交卷过程可能短于一次心跳。
+    const phaseAtStart = state.phase
+    const push = { entered: plan.entered, submitting: plan.submitting }
     let stopped = false
     let lastNotice: string | null = null
 
     const tick = async (): Promise<void> => {
       try {
-        const res = await source.heartbeat(token, { entered, machineName: machineName() })
+        const res = await source.heartbeat(token, { ...push, machineName: machineName() })
         if (stopped) return
         const data = res.data
         const status = statusOfHeartbeat(data)
         const nextOffset = offsetOf(res.sample)
 
         setState((s) => {
-          if (s.phase !== 'inExam' && s.phase !== 'waiting') return s
+          // 这一拍发出时是哪个阶段，回来时还得是它 —— 否则拿到的是过期结论
+          if (s.phase !== phaseAtStart) return s
           const next: SessionState = {
             ...s,
             server: s.server === null ? null : { ...s.server, status },
@@ -530,7 +665,7 @@ export function useSession(): Session {
     }
 
     void tick()
-    const timer = window.setInterval(() => void tick(), HEARTBEAT_MS)
+    const timer = window.setInterval(() => void tick(), plan.everyMs)
     return () => {
       stopped = true
       window.clearInterval(timer)
@@ -586,8 +721,8 @@ export function useSession(): Session {
   }, [state.server])
 
   return useMemo(
-    () => ({ state, login, enterExam, resumePaper, submit, discardStale, backToExam }),
-    [state, login, enterExam, resumePaper, submit, discardStale, backToExam],
+    () => ({ state, login, enterExam, resumePaper, submit, discardStale }),
+    [state, login, enterExam, resumePaper, submit, discardStale],
   )
 }
 

@@ -2,6 +2,7 @@ import EndedPage from './pages/EndedPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import SubmittedPage from './pages/SubmittedPage'
+import SubmittingPage from './pages/SubmittingPage'
 import WaitingPage from './pages/WaitingPage'
 import { useSession } from './session/useSession'
 import ShellBanner from './shell/ShellBanner'
@@ -29,20 +30,21 @@ export default function App() {
    * 以前这里会一路掉到首页，而首页只说"正在连接"，还会把待考页的补拉轮询一起卸载掉
    * —— 表现就是永久卡住。现在把它当成待考页处理：待考页会每 3 秒补拉，卷一到就自动进。
    */
-  const inExam = phase === 'inExam' || phase === 'submitting'
+  const inExam = phase === 'inExam'
   const waitingLike = phase === 'waiting' || (inExam && (paper === null || student === null))
 
   /** 交卷失败的提示只给工作台，别流到公告横幅里去 */
   const inExamError = error !== null && error.scope === 'inExam' ? error.text : null
 
   const page =
-    inExam && !waitingLike && paper !== null && student !== null && exam !== null ? (
+    phase === 'submitting' ? (
+      <SubmittingPage session={session} />
+    ) : inExam && !waitingLike && paper !== null && student !== null && exam !== null ? (
       <Workbench
         paper={paper}
         student={student}
         endAt={exam.endAt}
         offsetMs={offsetMs}
-        submitting={phase === 'submitting'}
         notice={inExamError ?? notice}
         forceSubmitAt={forceSubmitAt}
         onSubmit={(examState, reason) => void session.submit(examState, reason)}

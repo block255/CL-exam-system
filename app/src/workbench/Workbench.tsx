@@ -29,8 +29,6 @@ export interface WorkbenchProps {
   endAt: string
   /** 服务端时刻 = 本地时刻 + offsetMs（倒计时与开考判断都用它） */
   offsetMs: number
-  /** 交卷中：遮罩 + 锁 UI */
-  submitting: boolean
   /** 交卷失败的提示 */
   notice: string | null
   /** 服务端要求立刻交卷（提前收卷）；每次下发一个新时刻，用来去重 */
@@ -44,7 +42,6 @@ export default function Workbench({
   student,
   endAt,
   offsetMs,
-  submitting,
   notice,
   forceSubmitAt = null,
   onSubmit,
@@ -223,22 +220,22 @@ export default function Workbench({
   )
 
 
-  // 时间到：自动交卷。只触发一次，之后等会话层把页面切走。
+  // 时间到：自动交卷。只触发一次，之后会话层会把这一屏整个换成交卷屏。
   const timeUpFired = useRef(false)
   useEffect(() => {
-    if (remaining > 0 || timeUpFired.current || submitting) return
+    if (remaining > 0 || timeUpFired.current) return
     timeUpFired.current = true
     submitWith('timeup')
-  }, [remaining, submitting, submitWith])
+  }, [remaining, submitWith])
 
   // 服务端要求提前收卷：同一个时刻只交一次（时刻变了下一次才有意义）
   const forceFired = useRef<string | null>(null)
   useEffect(() => {
-    if (forceSubmitAt === null || submitting) return
+    if (forceSubmitAt === null) return
     if (forceFired.current === forceSubmitAt) return
     forceFired.current = forceSubmitAt
     submitWith('timeup')
-  }, [forceSubmitAt, submitting, submitWith])
+  }, [forceSubmitAt, submitWith])
 
   const onChoose = useCallback(
     (subId: string, value: number[]) => {
@@ -450,14 +447,6 @@ export default function Workbench({
   return (
     <div className="wb">
       {notice !== null && <div className="wb-notice">{notice}</div>}
-      {submitting && (
-        <div className="wb-modal-mask">
-          <div className="wb-modal">
-            <div className="wb-modal-title">正在交卷</div>
-            <p className="wb-modal-note">正在把答案上传到考试服务器，请不要关闭窗口。</p>
-          </div>
-        </div>
-      )}
 
       <TopBar
         title={state.paper.title}
@@ -591,13 +580,12 @@ export default function Workbench({
               <button
                 type="button"
                 className="wb-primary"
-                disabled={submitting}
                 onClick={() => {
                   setFinishOpen(false)
                   submitWith('manual')
                 }}
               >
-                {submitting ? '正在交卷…' : '确认交卷'}
+                确认交卷
               </button>
             </div>
           </div>
