@@ -6,7 +6,8 @@
  * 错峰等待期间改什么都不作数。
  *
  * 这一屏**没有任何按钮**：要不要重试由程序决定，学生只能看着 + 举手。
- * 四段文案对应 `SubmitProgress.stage`，见 `客户端/流程与状态.md` §6.2/6.3。
+ * 文案对应 `SubmitProgress.stage`，见 `客户端/流程与状态.md` §6.2/6.3/6.4。
+ * 服务真的没了（连续 30 秒连不上）会**自动回首页**，不在这里留按钮。
  */
 import type { Session, SubmitProgress } from '../session/useSession'
 
@@ -41,6 +42,11 @@ function copyOf(progress: SubmitProgress | null): Copy {
       return {
         hint: '一直没交上，请举手找监考老师。',
         foot: '答卷已经保存在本机，你也不用再操作；程序会继续重试。请不要关闭窗口。',
+      }
+    case 'offline':
+      return {
+        hint: '连不上服务端，稍后会自动回到首页……',
+        foot: '答卷已经保存在本机。如果监考老师还在，请举手告诉他。',
       }
   }
 }

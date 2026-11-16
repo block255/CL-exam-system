@@ -25,7 +25,7 @@ import type {
   SubmitReceipt,
 } from '@hust-exam/shared'
 import { bestSample, isStarted, offsetOf, type TimeSample } from './clock'
-import { PROBE_MS, shouldDropToHome } from './connectivity'
+import { PROBE_MS, shouldDropToHome, submitOfflineOf } from './connectivity'
 import { flushBeforeLeaving } from './flush'
 import { ApiFailure } from './httpSource'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
@@ -62,7 +62,7 @@ export interface ServerState {
  * `packing` 打包 / `waiting` 错峰等待 / `uploading` 正在传 / `retrying` 等下一次重试 /
  * `stuck` 已经超过 60 秒（后台继续重试，文案改成"请举手"）。
  */
-export type SubmitStage = 'packing' | 'waiting' | 'uploading' | 'retrying' | 'stuck'
+export type SubmitStage = 'packing' | 'waiting' | 'uploading' | 'retrying' | 'stuck' | 'offline'
 
 export interface SubmitProgress {
   stage: SubmitStage
@@ -437,6 +437,8 @@ export function useSession(): Session {
       const firstTryAt = Date.now()
       let attempt = 0
       let detail: string | null = null
+      /** 从什么时候开始"连续连不上"（服务答了话就清掉）*/
+      let offlineSince: number | null = null
 
       const succeed = (receipt: SubmitReceipt): void => {
         // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
@@ -474,6 +476,20 @@ export function useSession(): Session {
 
           detail = failure === null ? (err as Error).message : failure.message
 
+          // 服务答了话（任何 HTTP 层的拒绝）就当它还活着；只有"连不上"才计时
+          if (failure !== null && failure.code === 'network') {
+            if (offlineSince === null) offlineSince = Date.now()
+          } else {
+            offlineSince = null
+          }
+
+          // 连续 30 秒连不上 = 服务已关闭。这份卷已经交不上了，回首页把机器让出来
+          // （场次 ended 之后登录会被 403 挡住，所以这不是"放弃一次还有的机会"）
+          if (submitOfflineOf(offlineSince === null ? 0 : Date.now() - offlineSince) === 'give-up') {
+            backHome()
+            return
+          }
+
           // 这两类重试也没用：停下来让人找监考（卷子还在本机，别把他晾在答题页）
           if (failure !== null && (failure.code === 'too-large' || failure.code === 'unauth')) {
             setState((s) => ({
@@ -484,25 +500,25 @@ export function useSession(): Session {
             return
           }
 
-          // 网络 / 5xx / 429：退避 + 抖动再来一次
+          // 网络 / 5xx：退避 + 抖动再来一次
           const until = Date.now() + backoffMs(attempt)
           while (alive() && Date.now() < until) {
             const left = Math.max(1, Math.ceil((until - Date.now()) / 1000))
+            const offlineMs = offlineSince === null ? 0 : Date.now() - offlineSince
+            const offline = submitOfflineOf(offlineMs)
             const stuck = Date.now() - firstTryAt >= STUCK_AFTER_MS
+            const stage: SubmitStage = offline === 'warn' ? 'offline' : stuck ? 'stuck' : 'retrying'
             setState((s) =>
               s.submitProgress === null
                 ? s
-                : {
-                    ...s,
-                    submitProgress: { stage: stuck ? 'stuck' : 'retrying', waitSec: 0, attempt, retrySec: left, detail },
-                  },
+                : { ...s, submitProgress: { stage, waitSec: 0, attempt, retrySec: left, detail } },
             )
             await sleep(Math.min(250, until - Date.now()))
           }
         }
       }
     },
-    [kickToLogin, source, state],
+    [backHome, kickToLogin, source, state],
   )
 
   const discardStale = useCallback(async (examId: string) => {

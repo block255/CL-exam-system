@@ -53,3 +53,29 @@ export function shouldDropToHome(phase: Phase, downMs: number): boolean {
   const limit = DROP_AFTER_MS[phase]
   return limit !== null && downMs >= limit
 }
+
+/**
+ * 交卷期间：**连续这么久"连不上"就判服务已关闭**，回首页。
+ *
+ * 这里量的不是"累积失败时长"，而是"连续不可达"——**`5xx` 不算**：
+ * 服务答了话只是这次没成，下一次重试很可能就成功，回首页才是真的坏事。
+ *
+ * 为什么可以自动回：服务一停，这份卷在系统里就已经交不上了 ——
+ * 场次 `ended` 之后 `/api/login` 直接 403，产品里也没有"重开已结束场次"的路径。
+ * 继续停在重试屏只是让这台机器占着不能给下一班，换不来任何机会。
+ *
+ * 为什么是 30 秒：机房交换机抽风通常十几秒内恢复；连续 30 秒不可达基本只可能是服务没了。
+ */
+export const SUBMIT_GIVE_UP_MS = 30_000
+
+/** 到这个时长先把文案换成"连不上服务端，稍后自动回首页"，别让人以为程序死了 */
+export const SUBMIT_WARN_MS = 20_000
+
+export type SubmitOffline = 'ok' | 'warn' | 'give-up'
+
+/** 交卷重试期间，按"连续连不上多久"决定下一步 */
+export function submitOfflineOf(offlineMs: number): SubmitOffline {
+  if (offlineMs >= SUBMIT_GIVE_UP_MS) return 'give-up'
+  if (offlineMs >= SUBMIT_WARN_MS) return 'warn'
+  return 'ok'
+}
