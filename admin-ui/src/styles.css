@@ -509,6 +509,20 @@ input.wide {
   flex: 1;
   min-height: 220px;
 }
+
+/*
+ * 历史场次面板：**不能**用 `.tall`。
+ * `.tall` 是给"直接挂在 .content 下的表"用的（监考页名单表），那里 flex:1 撑的是高度；
+ * 这个面板在横向 .row 里，flex:1 只管宽度，高度会跟着行数无限长，把下面的表单一路推下去。
+ */
+.historyPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.historyPanel .tableWrap {
+  max-height: 320px;
+}
 .grid th.sortable {
   cursor: pointer;
   user-select: none;

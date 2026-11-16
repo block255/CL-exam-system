@@ -118,8 +118,8 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
       </section>
 
       {historyOpen && (
-        <section className="row">
-          <div className="tableWrap tall">
+        <section className="historyPanel">
+          <div className="tableWrap">
             <table className="grid">
               <thead>
                 <tr>
