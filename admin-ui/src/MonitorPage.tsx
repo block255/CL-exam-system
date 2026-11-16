@@ -5,10 +5,10 @@
  * 心跳列的"几秒前"由本机时钟算——服务端只给 `lastSeenAt`，
  * 所以页面每秒重渲染一次，数字自己走。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AdminState, AdminStudentRow, StudentPhase } from '@hust-exam/shared'
 import type { ActionResult, Bridge, Snapshot } from './bridge'
-import { clockOf, formatRemaining, secondClockOf, secondsAgo, secondsLeft } from './format'
+import { clockOf, formatRemaining, secondClockOf, secondsAgo, secondsLeft, toLocalInput } from './format'
 
 const PHASE_TEXT: Record<StudentPhase, string> = {
   absent: '未登录',
@@ -47,9 +47,25 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
   const [result, setResult] = useState<string | null>(null)
   /** 每秒走一次的节拍：心跳秒数与剩余时间都要它 */
   const [, setBeat] = useState(0)
+  /** 「改结束时刻」（`running` 时开考时刻已锁，只能改结束）*/
+  const [endAtInput, setEndAtInput] = useState('')
+  const appliedEnd = useRef<string | null>(null)
 
   const status = snap.run?.status ?? state?.run.status ?? 'running'
   const online = snap.server.up
+  const runEndAt = state?.run.endAt ?? snap.run?.endAt ?? ''
+  const runStartAt = snap.run?.startAt ?? state?.run.startAt ?? ''
+
+  // 结束时刻的输入框：**每份 run 只套一次**，否则老师每敲一个字就被轮询顶回去
+  useEffect(() => {
+    if (runEndAt === '' || appliedEnd.current === runEndAt) return
+    appliedEnd.current = runEndAt
+    setEndAtInput(toLocalInput(runEndAt))
+  }, [runEndAt])
+
+  const endMs = endAtInput === '' ? Number.NaN : Date.parse(endAtInput)
+  const startMs = Date.parse(runStartAt)
+  const endAtValid = Number.isFinite(endMs) && Number.isFinite(startMs) && endMs > startMs
 
   const tick = useCallback(async () => {
     const polled = await api.poll()
@@ -178,6 +194,38 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
               发送
             </button>
             <span className="hint muted small">清空再发 = 撤下横幅</span>
+          </section>
+
+          {/* 开考之后只能改结束时刻（开考时刻已锁）；场次页在 running 时根本不渲染 */}
+          <section className="row">
+            <span className="label">结束时刻</span>
+            <input
+              type="datetime-local"
+              value={endAtInput}
+              disabled={busy || !online}
+              onChange={(e) => setEndAtInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !online || !endAtValid}
+              title="开考时刻已锁，只能改结束；改完对已登录的客户端立即生效"
+              onClick={() =>
+                void act(async () => {
+                  const res = await api.admin('/admin/reschedule', {
+                    startAt: runStartAt,
+                    endAt: new Date(endAtInput).toISOString(),
+                  })
+                  await refresh()
+                  return res.ok
+                    ? { ok: true as const, data: { done: true } }
+                    : { ok: false as const, error: res.error ?? '失败' }
+                })
+              }
+            >
+              应用
+            </button>
+            <span className="hint muted small">只能改结束时刻；考场临时延长用这里</span>
           </section>
         </>
       )}

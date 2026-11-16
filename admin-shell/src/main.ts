@@ -35,6 +35,7 @@ import {
   copyPaperInto,
   defaultRun,
   ensureAdminToken,
+  listSessions,
   probeLedger,
   readAdminToken,
   readPaperBrief,
@@ -389,10 +390,12 @@ function exitNow(): void {
 function registerIpc(): void {
   ipcMain.handle('admin:snapshot', async () => snapshot())
   ipcMain.handle('admin:refresh', async () => snapshot())
+  /** 历史场次列表（只读）：扫 `<数据根>`，只有 run.json 的目录才算一场 */
+  ipcMain.handle('admin:listSessions', async () => ({ ok: true, data: await listSessions(dataRootBase()) }))
 
   ipcMain.handle('admin:pickPaper', async () => {
     const picked = await openOne(['json'], 'paper')
-    if (picked === null) return { ok: false, error: '没有选择文件' }
+    if (picked === null) return { ok: false, error: '没有选择文件', cancelled: true }
     try {
       state.paper = await readPaperBrief(picked)
       shellLog(`[shell] 选中试卷 ${state.paper.fileName}（${state.paper.examId}）`)
@@ -404,7 +407,7 @@ function registerIpc(): void {
 
   ipcMain.handle('admin:pickRoster', async () => {
     const picked = await openOne(['xlsx', 'csv', 'json'], 'roster')
-    if (picked === null) return { ok: false, error: '没有选择文件' }
+    if (picked === null) return { ok: false, error: '没有选择文件', cancelled: true }
     try {
       state.roster = await importRosterFile(picked)
       shellLog(`[shell] 选中名单 ${state.roster.file}（${state.roster.students.length} 人）`)
@@ -428,7 +431,7 @@ function registerIpc(): void {
       ...(lastDirs.batch === '' ? {} : { defaultPath: lastDirs.batch }),
     })
     const dir = picked.filePaths[0]
-    if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
+    if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录', cancelled: true }
     state.batchDir = dir
     lastDirs.batch = dir
     saveSession()

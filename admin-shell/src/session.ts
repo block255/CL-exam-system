@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { RunConfig, RunStatus } from '@hust-exam/shared'
 
@@ -175,6 +175,90 @@ export async function readRun(dataRoot: string): Promise<RunConfig | null> {
     const text = await readFile(join(dataRoot, 'run.json'), 'utf8')
     const run = JSON.parse(text.replace(/^\uFEFF/, '')) as RunConfig
     return typeof run.examId === 'string' && typeof run.status === 'string' ? run : null
+  } catch {
+    return null
+  }
+}
+
+// ── 场次列表（只读）──────────────────────────────────────
+
+/** 历史场次列表的一行：**只读文件**，不碰服务、不改任何东西 */
+export interface SessionSummary {
+  /** 这一场的文件夹（展开时显示，老师要能去资源管理器处理）*/
+  dir: string
+  name: string
+  examId: string
+  title: string
+  status: RunStatus
+  startAt: string
+  endAt: string
+  /** `submissions\` 里的回执数 */
+  receipts: number
+  /** 最近一次批次包（记录里的路径/时间/字节）；没打过是 null */
+  batch: { path: string; at: string; bytes: number } | null
+  /** 目录最后修改时间（排序用）*/
+  updatedAt: string
+}
+
+/** 读数据根里所有"有 run.json"的子目录，按修改时间倒序 */
+export async function listSessions(base: string): Promise<SessionSummary[]> {
+  let entries: { name: string; isDirectory(): boolean }[] = []
+  try {
+    entries = await readdir(base, { withFileTypes: true })
+  } catch {
+    return []
+  }
+
+  const out: SessionSummary[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const dir = join(base, entry.name)
+    const run = await readRun(dir)
+    if (run === null) continue
+
+    const ledger = await probeLedger(dir)
+    const batch = await readLatestBatchRecord(dir)
+    const info = await stat(dir).catch(() => null)
+    out.push({
+      dir,
+      name: entry.name,
+      examId: run.examId,
+      title: run.title ?? '',
+      status: run.status,
+      startAt: run.startAt,
+      endAt: run.endAt,
+      receipts: ledger.receipts,
+      batch,
+      updatedAt: info?.mtime.toISOString() ?? '',
+    })
+  }
+
+  out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+  return out
+}
+
+/** 读 `batches\batch-*.json` 里最新的一条（名字里带时间戳，按名字倒序即可）*/
+async function readLatestBatchRecord(dir: string): Promise<{ path: string; at: string; bytes: number } | null> {
+  let names: string[]
+  try {
+    names = (await readdir(join(dir, 'batches'))).filter((n) => n.startsWith('batch-') && n.endsWith('.json')).sort()
+  } catch {
+    return null
+  }
+  const last = names[names.length - 1]
+  if (last === undefined) return null
+  try {
+    const raw = JSON.parse(await readFile(join(dir, 'batches', last), 'utf8')) as {
+      path?: unknown
+      at?: unknown
+      bytes?: unknown
+    }
+    if (typeof raw.path !== 'string') return null
+    return {
+      path: raw.path,
+      at: typeof raw.at === 'string' ? raw.at : '',
+      bytes: Number(raw.bytes) || 0,
+    }
   } catch {
     return null
   }

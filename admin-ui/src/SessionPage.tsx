@@ -4,9 +4,16 @@
  * `idle` 时**服务还没起**：这一屏读的是壳主进程给的快照（选卷/名单/看自检），
  * 按了「准备开始考试」、探活通过之后，同一个页面改看 `/admin/*` 的数据。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ActionResult, Bridge, RosterRole, RosterView, Snapshot } from './bridge'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import type { ActionResult, Bridge, RosterRole, RosterView, SessionSummary, Snapshot } from './bridge'
 import { clockOf, toLocalInput } from './format'
+
+const STATUS_TEXT: Record<string, string> = {
+  idle: '未就绪',
+  ready: '已发布',
+  running: '已开考',
+  ended: '已结束',
+}
 
 const ROLE_TEXT: Record<RosterRole, string> = {
   ignore: '忽略',
@@ -41,6 +48,25 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
   const [expanded, setExpanded] = useState(false)
   const [startAt, setStartAt] = useState('')
   const [minutes, setMinutes] = useState('20')
+  /** 历史场次（只读）：展开哪一行、列表本身 */
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [history, setHistory] = useState<SessionSummary[] | null>(null)
+  const [openDir, setOpenDir] = useState<string | null>(null)
+
+  const toggleHistory = (): void => {
+    if (historyOpen) {
+      setHistoryOpen(false)
+      return
+    }
+    void act(async () => {
+      const result = await api.listSessions()
+      if (result.ok) {
+        setHistory(result.data)
+        setHistoryOpen(true)
+      }
+      return result
+    })
+  }
 
   // 时间输入框不能空着。
   //
@@ -85,7 +111,73 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <span className="label">场次</span>
         <span className="value mono">{snap.paper?.examId ?? snap.run?.examId ?? '—'}</span>
         {snap.sourceDir === null && <span className="hintInline">新场次：按「准备开始考试」后自动建目录</span>}
+        <span className="spacer" />
+        <button type="button" className="ghost" disabled={busy} onClick={toggleHistory}>
+          {historyOpen ? '收起历史场次 ▴' : '历史场次 ▾'}
+        </button>
       </section>
+
+      {historyOpen && (
+        <section className="row">
+          <div className="tableWrap tall">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>场次</th>
+                  <th>状态</th>
+                  <th>起止</th>
+                  <th>交卷</th>
+                  <th>批次包</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history === null || history.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="empty">
+                      数据根里还没有场次
+                    </td>
+                  </tr>
+                ) : (
+                  history.map((item) => (
+                    <Fragment key={item.dir}>
+                      <tr
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => setOpenDir(openDir === item.dir ? null : item.dir)}
+                      >
+                        <td className="mono">
+                          {item.name}
+                          <div className="small muted">
+                            {item.examId}
+                            {item.title === '' ? '' : ` · ${item.title}`}
+                          </div>
+                        </td>
+                        <td>{STATUS_TEXT[item.status] ?? item.status}</td>
+                        <td className="mono small">
+                          {clockOf(item.startAt)} → {clockOf(item.endAt)}
+                        </td>
+                        <td className="mono">{item.receipts}</td>
+                        <td className="mono small">
+                          {item.batch === null ? '—' : `${(item.batch.bytes / 1024).toFixed(0)} KB · ${clockOf(item.batch.at)}`}
+                        </td>
+                      </tr>
+                      {openDir === item.dir && (
+                        <tr>
+                          <td colSpan={5} className="mono small wrapAny">
+                            文件夹 <span className="ok">{item.dir}</span>
+                            <br />
+                            批次包 {item.batch === null ? '还没打过' : item.batch.path}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <span className="hint muted small">只读：直接看磁盘上的 run.json / 回执 / 批次记录，不启动服务</span>
+        </section>
+      )}
 
       {snap.sourceDir !== null && (
         <section className="row">

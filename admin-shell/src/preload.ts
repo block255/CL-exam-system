@@ -80,7 +80,24 @@ export interface PollResult {
   server: ServerView
 }
 
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string }
+/** 历史场次列表的一行（只读文件，不碰服务）*/
+export interface SessionSummary {
+  dir: string
+  name: string
+  examId: string
+  title: string
+  status: string
+  startAt: string
+  endAt: string
+  receipts: number
+  batch: { path: string; at: string; bytes: number } | null
+  updatedAt: string
+}
+
+/** `cancelled` = 老师按了取消/关掉选择框：**不是错误**，页面什么都不该做 */
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; cancelled?: boolean }
 
 interface AdminBridge {
   readonly version: string
@@ -93,10 +110,8 @@ interface AdminBridge {
   pickRoster(): Promise<ActionResult<RosterView>>
   /** 选批次包导出到哪个目录 */
   pickBatchDir(): Promise<ActionResult<Snapshot>>
-
-  /** 改列映射后重算 */
-  /** 「用学号作为密码」：老师按的那个按钮 */
-  /** 确认名单 → 写 `<数据根>\students.json` */
+  /** 历史场次（只读）：扫数据根，只有 run.json 的目录才算一场 */
+  listSessions(): Promise<ActionResult<SessionSummary[]>>
 
   /** 准备开始考试（写文件 → 起服务 → 发布）*/
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
@@ -122,6 +137,7 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   pickPaper: () => ipcRenderer.invoke('admin:pickPaper'),
   pickRoster: () => ipcRenderer.invoke('admin:pickRoster'),
   pickBatchDir: () => ipcRenderer.invoke('admin:pickBatchDir'),
+  listSessions: () => ipcRenderer.invoke('admin:listSessions'),
   prepare: (startAt: string, endAt: string) => ipcRenderer.invoke('admin:prepare', startAt, endAt),
   unpublish: () => ipcRenderer.invoke('admin:unpublish'),
   shutdown: () => ipcRenderer.invoke('admin:shutdownServer'),

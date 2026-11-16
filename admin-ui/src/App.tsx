@@ -33,13 +33,19 @@ export default function App(): React.ReactElement {
     void refresh()
   }, [refresh])
 
-  /** 统一动作包装：失败就把原因弹出来，成功就清掉旧提示 */
+  /**
+   * 统一动作包装：失败就把原因弹出来，成功就清掉旧提示。
+   *
+   * **取消不是错误**：老师按「取消」/关掉选择框，什么都不该发生——
+   * 不弹红字、不改变已有选择。所以带 `cancelled` 的结果直接静默返回。
+   */
   const act = useCallback(
     async <T,>(run: () => Promise<ActionResult<T>>): Promise<T | null> => {
       setBusy(true)
       try {
         const result = await run()
         if (!result.ok) {
+          if (result.cancelled === true) return null
           setToast({ kind: 'error', text: result.error })
           return null
         }
