@@ -204,6 +204,10 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
           onChange={(e) => setMinutes(e.target.value)}
         />
         <span className="small">分钟</span>
+        {/* 算出来的结束时刻紧跟着时长（放最右边要跨半个屏幕去找） */}
+        <span className="small muted">
+          结束 {endOf(startAt, minutes) === '' ? '—' : clockOf(endOf(startAt, minutes))}
+        </span>
         {(status === 'ready' || status === 'running') && (
           <button
             type="button"
@@ -227,9 +231,6 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
           </button>
         )}
         <span className="spacer" />
-        <span className="small muted">
-          结束 {endOf(startAt, minutes) === '' ? '—' : clockOf(endOf(startAt, minutes))}
-        </span>
       </section>
 
       <section className="row">
