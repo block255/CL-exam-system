@@ -66,10 +66,8 @@ export interface ServerView {
 
 export interface Snapshot {
   version: string
-  /** 这个表单是从哪个目录载入的；新场次时为 null（准备时才建目录） */
+  /** 这一场的目录；新场次时为 null（准备时才建目录） */
   sourceDir: string | null
-  /** 「打开已有场次」抄来的目录：只填表单、不绑定（准备时另建目录）*/
-  importedFrom: string | null
   /** 新场次会建在这个根下面（老师不用管，关于里能看到）*/
   dataRootBase: string
   paper: PaperView | null
@@ -91,7 +89,6 @@ export interface Bridge {
   pickRoster(): Promise<ActionResult<RosterView>>
   /** 选批次包导出到哪个目录 */
   pickBatchDir(): Promise<ActionResult<Snapshot>>
-  openSession(): Promise<ActionResult<Snapshot>>
   prepare(startAt: string, endAt: string): Promise<ActionResult<Snapshot>>
   unpublish(): Promise<ActionResult<{ detail: string }>>
   shutdown(): Promise<ActionResult<{ detail: string }>>

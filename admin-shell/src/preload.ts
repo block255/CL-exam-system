@@ -40,10 +40,8 @@ export interface PaperView {
 
 export interface Snapshot {
   version: string
-  /** 这个表单是从哪个目录载入的；新场次时为 null（准备时才建目录） */
+  /** 这一场的目录；新场次时为 null（准备时才建目录） */
   sourceDir: string | null
-  /** 「打开已有场次」抄来的目录：只填表单，不绑定、不起服务（准备时另建目录）*/
-  importedFrom: string | null
   paper: PaperView | null
   roster: RosterView | null
   /** 批次包导出到哪（场次页必填）*/
@@ -95,7 +93,6 @@ interface AdminBridge {
   pickRoster(): Promise<ActionResult<RosterView>>
   /** 选批次包导出到哪个目录 */
   pickBatchDir(): Promise<ActionResult<Snapshot>>
-  openSession(): Promise<ActionResult<Snapshot>>
 
   /** 改列映射后重算 */
   /** 「用学号作为密码」：老师按的那个按钮 */
@@ -125,7 +122,6 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   pickPaper: () => ipcRenderer.invoke('admin:pickPaper'),
   pickRoster: () => ipcRenderer.invoke('admin:pickRoster'),
   pickBatchDir: () => ipcRenderer.invoke('admin:pickBatchDir'),
-  openSession: () => ipcRenderer.invoke('admin:openSession'),
   prepare: (startAt: string, endAt: string) => ipcRenderer.invoke('admin:prepare', startAt, endAt),
   unpublish: () => ipcRenderer.invoke('admin:unpublish'),
   shutdown: () => ipcRenderer.invoke('admin:shutdownServer'),

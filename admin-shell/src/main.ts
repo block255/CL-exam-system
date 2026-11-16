@@ -12,7 +12,8 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readdir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import {
   applyWindowState,
   createLogger,
@@ -79,26 +80,19 @@ bootLog('① main.cjs 已加载')
 /** 壳里唯一的一份状态：页面只渲染它，动作都走 invoke 改它 */
 interface ShellState {
   /**
-   * 这个表单是从哪个目录载入的（准备时新建的，或接管时接上的）。
+   * 这一场的目录：准备时新建的，或**启动探测接上**的那一场。
    *
    * **不是**"当前数据根"那种模式开关：新场次时它是 null，「准备开始考试」才建目录。
-   * 启动时**不恢复**它——否则面板会替你站进昨天的场次。
+   * 启动时**不恢复** session.json 里的东西——只有真有一个服务在跑（崩溃后重开）才接。
    */
   sourceDir: string | null
-  /**
-   * 「打开已有场次」是从哪个目录**抄来的**（只填表单，不绑定、不起服务）。
-   *
-   * 它和 `sourceDir` 是两件事：抄完之后是**新场次**（准备时另建目录），
-   * 这一格只用来在界面上说清"这些卷/名单/时长是从哪一场抄来的"。
-   */
-  importedFrom: string | null
   paper: PaperBrief | null
   roster: RosterImport | null
   /** 批次包导出到哪（场次页必填，写进 `run.json` 的 `batchDir`）*/
   batchDir: string | null
 }
 
-const state: ShellState = { sourceDir: null, importedFrom: null, paper: null, roster: null, batchDir: null }
+const state: ShellState = { sourceDir: null, paper: null, roster: null, batchDir: null }
 
 const server = new ExamServer((line) => logger.raw(line))
 
@@ -118,11 +112,10 @@ let busy = false
  * 三个选择框**各自记着上次打开到哪**。
  *
  * 不记的话每次弹框都从系统的「下载」目录开始——老师发来的卷和名单在 U 盘或某个
- * 临时导出的文件夹里，每次都要点半天。`dataRoot` 只在「打开已有场次」时用到，
- * 但也一样记着。
+ * 临时导出的文件夹里，每次都要点半天。批次包位置也记着。
  */
-type PickKind = 'paper' | 'roster' | 'dir' | 'batch'
-const lastDirs: Record<PickKind, string> = { paper: '', roster: '', dir: '', batch: '' }
+type PickKind = 'paper' | 'roster' | 'batch'
+const lastDirs: Record<PickKind, string> = { paper: '', roster: '', batch: '' }
 
 function loadSession(): void {
   try {
@@ -131,7 +124,7 @@ function loadSession(): void {
       lastDirs?: Partial<Record<PickKind, unknown>>
     }
     // **启动不恢复目录**：恢复就等于替你选了昨天的场次。只记 lastDirs
-    for (const kind of ['paper', 'roster', 'dir', 'batch'] as const) {
+    for (const kind of ['paper', 'roster', 'batch'] as const) {
       const value = raw.lastDirs?.[kind]
       if (typeof value === 'string' && value !== '') lastDirs[kind] = value
     }
@@ -174,7 +167,6 @@ async function snapshot(): Promise<unknown> {
   return {
     version: app.getVersion(),
     sourceDir: state.sourceDir,
-    importedFrom: state.importedFrom,
     dataRootBase: dataRootBase(),
     paper: state.paper,
     roster: state.roster,
@@ -211,9 +203,53 @@ async function bootstrap(): Promise<void> {
   removeAppMenu()
   loadSession()
   registerIpc()
+  // **先探测再接窗口**：崩溃/被强杀后重开面板，8080 上那场服务还在跑；
+  // 接上再开窗，页面一出来就是监考/收卷页，不用先闪一下场次页
+  await tryAttach()
   createWindow()
   // 收卷完成后自动打一次批次包——判据在服务端（`/admin/state` 的 `collection`）
   setInterval(() => void autoBatchTick(), 3000)
+}
+
+/**
+ * 启动探测（`管理端.md` §8.2）：把正在跑的那一场接回来。
+ *
+ * **只认数据根**：扫 `<数据根>\*`，对有 `run.json` 的目录读它的 `admin-token.txt`，
+ * 拿口令问 `/admin/state`，`server.dataRoot` 与目录一致才算接上（不比 `examId`——
+ * 同一份卷可以排两场）。口令对不上就跳过（典型是开发控制台起的服务）。
+ *
+ * **正常关窗会停服务**，所以这里通常什么都探不到；探到了说明上次是异常退出。
+ */
+async function tryAttach(): Promise<void> {
+  if ((await server.meta(800)) === null) return
+
+  const base = dataRootBase()
+  let names: string[] = []
+  try {
+    names = (await readdir(base, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)
+  } catch {
+    return
+  }
+
+  for (const name of names) {
+    const dir = join(base, name)
+    // 只有场次目录才有 run.json；先看文件，省掉几十次无意义的 HTTP
+    if (!existsSync(join(dir, 'run.json'))) continue
+    const token = await readAdminToken(dir)
+    if (token === null) continue
+    const st = await server.adminState(token)
+    if (st === null) continue
+    if (resolve(st.server.dataRoot).toLowerCase() !== resolve(dir).toLowerCase()) continue
+
+    const run = await readRun(dir)
+    if (run === null) continue
+    state.sourceDir = dir
+    state.paper = await tryReadPaperBrief(join(dir, run.paperFile))
+    state.roster = await tryImportRoster(join(dir, run.rosterFile))
+    state.batchDir = run.batchDir ?? null
+    shellLog(`[shell] 接上正在跑的场次 ${dir}（${run.examId} · ${run.status}），不重启服务、不改时间`)
+    return
+  }
 }
 
 function createWindow(): void {
@@ -401,54 +437,10 @@ function registerIpc(): void {
   })
 
   /**
-   * 「打开已有场次」：**把那一场的信息填进表单**，仅此而已。
-   *
-   * 它不是"进入那一场"：不绑定目录、不起服务、不改旧场次。抄过来的是
-   * 试卷 / 名单 / 批次包位置（时长跟着卷走），准备开始考试时**另建一个新场次目录**。
-   * 和管理端之前的约定一致：打开场次与填信息不是两种模式，打开就是填信息。
-   *
-   * 接管一场正在跑的考试是另一件事（见 `管理端.md` §8.2），不走这个按钮。
+   * 「打开已有场次」已删除（2026-11-16）：
+   * 打开旧场次再填表单没有意义——时间一定要改、卷或名单至少一个要改；
+   * 接续正在跑的考试归启动探测（`tryAttach()`），看历史归以后的场次列表（只读）。
    */
-  ipcMain.handle('admin:openSession', async () => {
-    const picked = await dialog.showOpenDialog({
-      title: '打开已有场次：从那一场抄试卷 / 名单 / 批次包位置',
-      properties: ['openDirectory', 'createDirectory'],
-      // 默认从"场次们所在的父目录"开始；上次抄过某一场就从它的上一级开
-      defaultPath: (() => {
-        if (state.importedFrom !== null) return dirname(state.importedFrom)
-        if (lastDirs.dir !== '') return lastDirs.dir
-        const base = dataRootBase()
-        return existsSync(base) ? base : undefined
-      })(),
-    })
-    const dir = picked.filePaths[0]
-    if (picked.canceled || dir === undefined) return { ok: false, error: '没有选择目录' }
-
-    const run = await readRun(dir)
-    if (run === null) return { ok: false, error: '这个目录里没有 run.json，不是一场考试' }
-
-    const paper = await tryReadPaperBrief(join(dir, run.paperFile))
-    if (paper === null) return { ok: false, error: `这一场的试卷读不出来：${join(dir, run.paperFile)}` }
-    const roster = await tryImportRoster(join(dir, run.rosterFile))
-    if (roster === null) return { ok: false, error: `这一场的名单读不出来：${join(dir, run.rosterFile)}` }
-
-    // **表单是新场次的表单**：sourceDir 不绑，准备时才建目录
-    state.sourceDir = null
-    state.importedFrom = dir
-    state.paper = paper
-    state.roster = roster
-    state.batchDir = run.batchDir ?? null
-    lastDirs.dir = dirname(dir)
-    saveSession()
-
-    shellLog(
-      `[shell] 从 ${dir} 抄来表单（${run.examId} · ${run.status}；卷 ${paper.fileName}，名单 ${roster.students.length} 人）` +
-        '；准备开始考试时另建新场次目录',
-    )
-    return { ok: true, data: await snapshot() }
-  })
-
-
 
   ipcMain.handle('admin:prepare', async (_event, startAt: string, endAt: string) => {
     try {
@@ -505,7 +497,6 @@ function registerIpc(): void {
     await server.stop(token)
     autoBatchExamId = null
     state.sourceDir = null
-    state.importedFrom = null
     state.paper = null
     state.roster = null
     state.batchDir = null
@@ -644,7 +635,7 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
   }
 
   // **新场次由程序自己建目录**：老师不该理解"数据目录"这个概念。
-  // 「打开已有场次」过的目录就用它；没打开过（新场次）就现建一个。`assertPristine` 只兜底。
+  // 只有启动探测接上的那一场才有 `sourceDir`；正常新建时现建一个，`assertPristine` 只兜底。
   let dataRoot = state.sourceDir
   if (dataRoot === null) {
     dataRoot = await createSessionDir(dataRootBase(), state.paper.examId, new Date())
@@ -699,8 +690,6 @@ async function prepare(startAt: string, endAt: string): Promise<void> {
     await server.stop(token)
     throw new Error(`发布失败：${published.error ?? '未知原因'}`)
   }
-  // 表单已经落成一个真场次了，"从哪一场抄来的"这个提示到此为止
-  state.importedFrom = null
   shellLog('[shell] 已发布（status: ready）')
 }
 
@@ -770,8 +759,8 @@ async function repoRoot(): Promise<string> {
 /**
  * 从目录里读卷 / 名单，**读不出来就返回 null**。
  *
- * 「打开已有场次」是在回填表单：目录里的卷坏了、名单被删了，都不该把整个动作炸掉——
- * 让表单那一格空着，老师自己重选就是了。
+ * 启动探测要读回那一场的卷与名单；卷坏了、名单被删了都不该把接管整个炸掉——
+ * 让那一格空着，接管照常进行（监考/收卷页本来也不读这两个文件）。
  */
 async function tryReadPaperBrief(path: string): Promise<PaperBrief | null> {
   try {

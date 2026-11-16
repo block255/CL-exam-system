@@ -86,7 +86,11 @@ async function handle(ctx: Context, req: IncomingMessage, res: ServerResponse): 
  * 两种情况用同一个口子。
  */
 async function shutdown(ctx: Context, res: ServerResponse): Promise<void> {
-  await appendAudit(ctx.config, '停止服务', '管理端请求退出')
+  // 关面板 = 中止这场：先把会话全作废（客户端下次心跳拿到 401 `stopped`），再退出。
+  // **不要依赖 `/admin/unpublish` 顺手吊销**：它现在只允许 `ready`，running/ended 关窗时会被 409 挡掉。
+  const revoked = revokeAll(ctx.tokens, 'stopped', new Date())
+  await saveTokens(ctx.config, ctx.tokens)
+  await appendAudit(ctx.config, '停止服务', `管理端请求退出（吊销 ${revoked} 个会话）`)
   sendOk(res, { stopping: true })
   // 先把响应发出去再退，否则壳那边会看到"连接被重置"
   setTimeout(() => {

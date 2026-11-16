@@ -85,22 +85,6 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <span className="label">场次</span>
         <span className="value mono">{snap.paper?.examId ?? snap.run?.examId ?? '—'}</span>
         {snap.sourceDir === null && <span className="hintInline">新场次：按「准备开始考试」后自动建目录</span>}
-        <span className="spacer" />
-        <button
-          type="button"
-          className="ghost"
-          disabled={busy}
-          title="选一个已经存在的场次目录，把里面的试卷 / 名单 / 时间读出来填到下面"
-          onClick={() =>
-            void act(async () => {
-              const result = await api.openSession()
-              if (result.ok) setSnap(result.data)
-              return result
-            })
-          }
-        >
-          打开已有场次
-        </button>
       </section>
 
       {snap.sourceDir !== null && (
@@ -108,14 +92,6 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
           <span className="label">目录</span>
           <span className="value mono small grow">{snap.sourceDir}</span>
           <span className="hintInline">这一场就写在这里</span>
-        </section>
-      )}
-
-      {snap.importedFrom !== null && (
-        <section className="row">
-          <span className="label">复用自</span>
-          <span className="value mono small grow">{snap.importedFrom}</span>
-          <span className="hintInline">只抄了卷 / 名单 / 批次包位置；准备开始考试时另建新场次目录</span>
         </section>
       )}
 
@@ -276,7 +252,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         {snap.server.up && snap.server.adminOk && snap.server.remoteDataRoot !== snap.sourceDir && (
           <span className="serverWarn">
             8080 上那个服务用的是另一个数据根（{snap.server.remoteDataRoot ?? '未知'}），不是本面板这个。
-            要接上它就「打开已有场次」选同一个目录。
+            先把它停掉再发布（正常关窗就会停服务；面板崩溃重开时会自动接上正在跑的那一场）。
           </span>
         )}
         {status === 'ready' && (
@@ -387,7 +363,7 @@ function Checks({ snap }: { snap: Snapshot }): React.ReactElement {
       { ok: snap.roster !== null && snap.roster.errors.length === 0, text: '名单' },
       { ok: snap.batchDir !== null && snap.batchDir !== '', text: '批次包位置' },
     ]
-    // 「账本」只是信息：打开已有场次时顺便看看那个目录里有没有东西。
+    // 「账本」只是信息：启动探测接上一场时，顺便看看那个目录里有没有东西。
     // 它**不参与**"能不能开始"，只在你真要写进一个用过的目录时由 prepare 报出来。
     if (snap.sourceDir !== null) list.push({ ok: snap.ledger !== null && snap.ledger.empty, text: '目录是空的' })
     return list
