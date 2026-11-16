@@ -344,7 +344,7 @@ async function requestClose(): Promise<void> {
         title: collecting ? '还在收卷' : '考试已结束',
         message: collecting ? '还有人没交完，关掉会截断他们的提交' : '考试已结束，关闭管理端会停掉考试服务',
         detail: collecting
-          ? `考试中且在线 ${data?.collection.onlineInExam ?? 0} 人；` +
+          ? `还没交卷 ${data?.counts.notSubmitted ?? 0} 人；` +
             `收卷完成还有 ${data?.collection.readyInSec ?? 0} 秒。\n关掉之后这些提交就交不上来了。`
           : '批次包与导出不会丢：重新打开管理端，从场次列表里选回这一场就能再打一次。',
       }
@@ -482,13 +482,7 @@ function registerIpc(): void {
     if (data === null) return { ok: false, error: st.error ?? '连不上管理接口' }
     if (data.run.status !== 'ended') return { ok: false, error: '考试还没结束' }
     if (!data.collection.done) {
-      return {
-        ok: false,
-        error:
-          data.collection.onlineInExam > 0
-            ? `还有 ${data.collection.onlineInExam} 人在考试中，等他们交完`
-            : `收卷还没结束，再等 ${data.collection.readyInSec ?? 0} 秒`,
-      }
+      return { ok: false, error: `收卷还没结束，再等 ${data.collection.readyInSec ?? 0} 秒` }
     }
 
     // 自动轮询可能还没轮到：这里补打一次，绝不留下"结束了但没包"的场次

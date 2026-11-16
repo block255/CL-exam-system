@@ -14,6 +14,7 @@ const PHASE_TEXT: Record<StudentPhase, string> = {
   absent: '未登录',
   'not-started': '未开考',
   'in-exam': '考试中',
+  submitting: '交卷中',
   submitted: '已交卷',
 }
 
@@ -97,6 +98,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
       absent: 0,
       'not-started': 0,
       'in-exam': 0,
+      submitting: 0,
       submitted: 0,
       offline: 0,
     }
@@ -130,6 +132,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
           busy={busy}
           api={api}
           act={act}
+          ask={ask}
           online={online}
           refresh={refresh}
         />
@@ -234,7 +237,7 @@ export default function MonitorPage(props: MonitorProps): React.ReactElement {
 
       <section className="row filters">
         <span className="small muted">筛选</span>
-        {(['all', 'absent', 'not-started', 'in-exam', 'offline', 'submitted'] as Filter[]).map((key) => (
+        {(['all', 'absent', 'not-started', 'in-exam', 'submitting', 'offline', 'submitted'] as Filter[]).map((key) => (
           <button
             key={key}
             type="button"
@@ -354,6 +357,7 @@ function EndedHead({
   busy,
   api,
   act,
+  ask,
   online,
   refresh,
 }: {
@@ -363,6 +367,7 @@ function EndedHead({
   busy: boolean
   api: Bridge
   act: <T>(run: () => Promise<ActionResult<T>>) => Promise<T | null>
+  ask: (text: string, ok: () => void) => void
   online: boolean
   refresh: () => Promise<void>
 }): React.ReactElement {
@@ -374,9 +379,39 @@ function EndedHead({
 
   const leaveHint = canLeave
     ? '停掉这场服务，回场次页准备下一场（旧场次的数据原样留着）'
-    : (collection?.onlineInExam ?? 0) > 0
-      ? `还有 ${collection?.onlineInExam ?? 0} 人在考试中，等他们交完`
-      : `收卷完成还有 ${collection?.readyInSec ?? 0} 秒`
+    : `收卷完成还有 ${collection?.readyInSec ?? 0} 秒`
+
+  /**
+   * 回到首页要停服务 —— 还没交的人就再也交不上了。
+   *
+   * **不硬卡**（2026-11-16 定）：卡在答题页/交卷中的人会让按钮永远灰着，
+   * 而一台坏机器不该拖住整场。改成点名前确认：人数、学号、状态都摆出来，由老师决定。
+   */
+  const leave = (): void => {
+    if (missing.length === 0) {
+      void act(async () => {
+        const res = await api.backToHome()
+        if (res.ok) await refresh()
+        return res.ok ? { ok: true as const, data: res.data } : { ok: false as const, error: res.error ?? '失败' }
+      })
+      return
+    }
+    const listed = missing
+      .slice(0, 20)
+      .map((row) => `${row.studentId} ${row.name}（${phaseText(row)}）`)
+      .join('、')
+    ask(
+      `还有 ${missing.length} 人没交卷：${listed}${missing.length > 20 ? ' …' : ''}。\n\n` +
+        '按「回到首页」会停掉这场服务，这些答卷就再也交不上来了。确定要停吗？',
+      () => {
+        void act(async () => {
+          const res = await api.backToHome()
+          if (res.ok) await refresh()
+          return res.ok ? { ok: true as const, data: res.data } : { ok: false as const, error: res.error ?? '失败' }
+        })
+      },
+    )
+  }
 
   return (
     <>
@@ -391,21 +426,7 @@ function EndedHead({
         <span className="small muted">缺考 {(state?.counts.roster ?? rows.length) - (state?.counts.submitted ?? 0)}</span>
         <span className="small muted">迟到 {state?.counts.late ?? 0}</span>
         <span className="spacer" />
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || !canLeave}
-          title={leaveHint}
-          onClick={() =>
-            void act(async () => {
-              const res = await api.backToHome()
-              if (res.ok) await refresh()
-              return res.ok
-                ? { ok: true as const, data: res.data }
-                : { ok: false as const, error: res.error ?? '失败' }
-            })
-          }
-        >
+        <button type="button" className="btn" disabled={busy || !canLeave} title={leaveHint} onClick={leave}>
           回到首页
         </button>
       </section>
