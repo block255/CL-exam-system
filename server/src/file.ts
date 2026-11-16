@@ -22,14 +22,21 @@ export async function readTextFile(path: string): Promise<string> {
   return stripBom(await readFile(path, 'utf8'))
 }
 
+/** 同一进程内递增，避免并发写同一路径时抢同一个 `.tmp` */
+let tmpSeq = 0
+
 /**
  * 单文件原子写：先写 `.tmp`、fsync、再 rename。
  *
  * 断电之后要么是完整的旧内容，要么是完整的新内容，**不会是半个文件**。
  * `run.json` / `tokens.json` 这类"读坏了整场考试就乱"的文件必须走这里。
+ *
+ * **`.tmp` 名必须唯一**：固定叫 `${path}.tmp` 时，两个并发写者会抢同一个临时文件 ——
+ * 先完成的那个 rename 走了，后一个就 `ENOENT`；更坏的情况是一个把另一个写了一半的
+ * 文件 rename 成正式文件（内容被截断）。2026-11-16 用 8 个并发登录实测就是这么坏的。
  */
 export async function writeFileAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.tmp`
+  const tmp = `${path}.${process.pid}-${++tmpSeq}.tmp`
   const handle = await open(tmp, 'w')
   try {
     await handle.writeFile(text, 'utf8')

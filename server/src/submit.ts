@@ -18,9 +18,7 @@ import { writeFileAtomic } from './file.ts'
 import { sendErr, sendOk } from './http.ts'
 import type { LoadedPaper } from './paper.ts'
 import type { Presence } from './presence.ts'
-
-/** 迟到判定：超过结束时刻这么多秒才算迟到（给错峰窗口留余量） */
-const LATE_MARGIN_SEC = 30
+import { LATE_GRACE_SEC } from './run.ts'
 
 export interface SubmitContext {
   config: ServerConfig
@@ -141,7 +139,7 @@ export async function handleSubmit(ctx: SubmitContext, req: IncomingMessage, res
   await writeFileAtomic(join(dir, 'submission.json'), JSON.stringify(pkg, null, 2))
 
   const now = Date.now()
-  const lateAfter = Date.parse(run.endAt) + (config.autosubmitJitterSec + LATE_MARGIN_SEC) * 1000
+  const lateAfter = Date.parse(run.endAt) + LATE_GRACE_SEC * 1000
   const receipt: SubmitReceipt = {
     receiptId: `r-${safeSegment(record.studentId)}-${submissionId.slice(0, 8)}`,
     submissionId,

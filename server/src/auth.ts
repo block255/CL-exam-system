@@ -11,7 +11,8 @@
  * 所以记录里留 `revokedAt` + `revokedReason`。
  */
 import { randomBytes } from 'node:crypto'
-import { readTextFile, writeFileAtomic } from './file.ts'
+import { readTextFile } from './file.ts'
+import { writeSoon } from './persist.ts'
 import { tokensPath, type ServerConfig } from './config.ts'
 import type { RevokedReason } from '@hust-exam/shared'
 
@@ -58,10 +59,17 @@ export async function loadTokens(config: ServerConfig): Promise<TokenStore> {
   return store
 }
 
+/**
+ * 落盘整份 token 表。
+ *
+ * **必须走 `writeSoon`**：登录是并发的，每个请求各自写一遍盘会互踩（固定 `.tmp` 名）
+ * 而且旧快照可能盖掉新快照 —— 2026-11-16 用 8 个并发登录实测挂了 6 个。
+ * 合并写之后，300 人同时登录也只写几次，且盘上永远是最新的。
+ */
 export async function saveTokens(config: ServerConfig, store: TokenStore): Promise<void> {
   const plain: Record<string, TokenRecord> = {}
   for (const [token, record] of store.tokens) plain[token] = record
-  await writeFileAtomic(tokensPath(config), `${JSON.stringify(plain, null, 2)}\n`)
+  await writeSoon(tokensPath(config), `${JSON.stringify(plain, null, 2)}\n`)
 }
 
 /** 从 `Authorization: Bearer xxx` 里取 token */

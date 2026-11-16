@@ -858,6 +858,13 @@ export interface HeartbeatPush {
   entered?: boolean
   /** 主机名，管理端监考页显示 */
   machineName?: string
+  /**
+   * 已经锁 UI、正在交卷（含错峰等待、上传中、失败重试）。
+   *
+   * 监考页据此显示「交卷中」。**必须靠心跳带**：客户端进入交卷界面时立刻补打一拍，
+   * 否则 8 秒的错峰窗口加上传可能整个短于一次 10 秒心跳，服务端根本看不到。
+   */
+  submitting?: boolean
 }
 
 /** `POST /api/heartbeat` 的 data。 */
@@ -936,7 +943,7 @@ export interface RunConfig {
  * 推导规则（`服务端/管理端.md` §5）：有回执 → 已交卷；有 `enteredAt` → 考试中；
  * 有 token → 未开考（登录了但停在待考页）；都没有 → 未登录。
  */
-export type StudentPhase = 'absent' | 'not-started' | 'in-exam' | 'submitted'
+export type StudentPhase = 'absent' | 'not-started' | 'in-exam' | 'submitting' | 'submitted'
 
 /** 监考页一行。状态由服务端算好，页面不再自己拼 */
 export interface AdminStudentRow {
@@ -996,18 +1003,16 @@ export interface AdminBatchInfo {
 }
 
 /**
- * 收卷完成判定。
+ * 收卷完成判定（`服务端/管理端.md` §6.7）。
  *
- * 三个条件同时成立才算完成：累计到 `ended`、离 `endedAt` 满一个迟到余量
- * （`autosubmitJitterSec + 30` 秒）、**没有"考试中且在线"的人**。
- * "未交人数 = 0" 不能当判据——缺考的人永远不会交。
+ * **只看时间**：`ended` 且距真正结束（`min(endAt, endedAt)`）满 60 秒。
+ * 既不看"未交人数"（缺考的人永远不会交），也不看"还有没有人在考试中"
+ * （那会让一台卡住的机器永远挡住老师回到首页）。谁还没交由页面列出来、点名确认。
  */
 export interface CollectionStatus {
   done: boolean
-  /** 离"可以结束"还差几秒；`null` = 考试还没结束 */
+  /** 离"收卷完成"还差几秒；`null` = 考试还没结束 */
   readyInSec: number | null
-  /** 还在考试中且心跳在线的人数（>0 时不能停服务）*/
-  onlineInExam: number
 }
 
 /** `POST /admin/batch` 的 data */

@@ -18,7 +18,7 @@ export interface ServerConfig {
   dataRoot: string
   /** 单个提交包上限（MB）*/
   maxUploadMb: number
-  /** 时间到自动交卷的错峰窗口（秒）；0 = 关掉错峰，除非只有十几个人 */
+  /** 时间到自动交卷的**上传**错峰窗口（秒）：锁 UI 是即时的，只把上传散开。0 = 关掉，除非只有十几个人 */
   autosubmitJitterSec: number
   /** 开考之前多少分钟就允许拉卷（让学生提前登录）*/
   openBeforeMin: number
@@ -40,7 +40,7 @@ const DEFAULTS = {
   port: 8080,
   host: '0.0.0.0',
   maxUploadMb: 20,
-  autosubmitJitterSec: 30,
+  autosubmitJitterSec: 8,
   openBeforeMin: 10,
   adminPort: 8081,
 }

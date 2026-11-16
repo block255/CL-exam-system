@@ -10,8 +10,25 @@
  * ——那是"算出来的"，不是谁按了按钮，但一样要落盘（否则重启后状态会退回 ready）。
  */
 import type { CollectionStatus, RunConfig, RunStatus } from '@hust-exam/shared'
-import { readTextFile, writeFileAtomic } from './file.ts'
+import { readTextFile } from './file.ts'
+import { writeSoon } from './persist.ts'
 import { runPath, safeRelative, type ServerConfig } from './config.ts'
+
+/**
+ * 迟到线：结束 **60 秒**之后到的算迟到（`receipt.json` 里 `late: true`），照收不拒。
+ *
+ * **与 `autosubmitJitterSec` 无关**。早先它是 `jitter + 30`，于是调上传抖动窗口会
+ * 顺手改掉迟到语义 —— 两件不相干的事不该共用一个旋钮。
+ */
+export const LATE_GRACE_SEC = 60
+
+/**
+ * 收卷完成线：结束（`min(endAt, endedAt)`）满 **60 秒**就算收完。
+ *
+ * **不看"还有没有人在考试中"**（2026-11-16 定）：那一条会让一台卡住的机器
+ * 永远挡住老师回到首页。谁还没交，页面单独列出来、回到首页时点名，但不阻断。
+ */
+export const COLLECTION_GRACE_SEC = 60
 
 const STATUSES: readonly RunStatus[] = ['idle', 'ready', 'running', 'ended']
 
@@ -86,8 +103,9 @@ export async function loadRun(config: ServerConfig): Promise<RunConfig> {
   }
 }
 
+/** 落盘场次。走 `writeSoon` 的理由同 `saveTokens`：按时间推进时多个请求会同时写。 */
 export async function saveRun(config: ServerConfig, run: RunConfig): Promise<void> {
-  await writeFileAtomic(runPath(config), `${JSON.stringify(run, null, 2)}\n`)
+  await writeSoon(runPath(config), `${JSON.stringify(run, null, 2)}\n`)
 }
 
 export function startMsOf(run: RunConfig): number {
@@ -172,23 +190,19 @@ export function markedEnded(run: RunConfig, now: Date): RunConfig {
 /**
  * 收卷完成判定（`管理端.md` §6.7）。
  *
- * **`未交人数 === 0` 不能当判据**：缺考的人永远不会交，按那个判按钮会永远灰着。
- * 所以看三件事：已经 `ended`、离真正结束满一个迟到余量（默认 60 秒 = 错峰 30 + 30）、
- * **没有"考试中且心跳在线"的人**（还有人在答题页，或者正在重试交卷）。
+ * **只看时间**：已经 `ended`，且离真正结束（`min(endAt, endedAt)`）满 `COLLECTION_GRACE_SEC`。
+ *
+ * 为什么不再看"有没有人在考试中且在线"：那一条会让一台卡在答题页的机器永远挡住老师
+ * 回到首页（它心跳还在，`online` 一直为真）。谁还没交改成**页面列出来 + 按钮确认框点名**，
+ * 由老师知情决定，不用程序硬卡。
  */
-export function collectionOf(
-  run: RunConfig,
-  rows: readonly { phase: string; online: boolean }[],
-  now: Date,
-  graceSec: number,
-): CollectionStatus {
-  const onlineInExam = rows.filter((row) => row.phase === 'in-exam' && row.online).length
-  if (run.status !== 'ended') return { done: false, readyInSec: null, onlineInExam }
+export function collectionOf(run: RunConfig, now: Date): CollectionStatus {
+  if (run.status !== 'ended') return { done: false, readyInSec: null }
 
   // 正常到点是 endAt；强制收卷提前结束时 endedAt 才是真的结束时刻
   const endMs = Math.min(Date.parse(run.endAt), run.endedAt === null ? Number.POSITIVE_INFINITY : Date.parse(run.endedAt))
-  const readyInSec = Math.max(0, Math.ceil((endMs + graceSec * 1000 - now.getTime()) / 1000))
-  return { done: readyInSec === 0 && onlineInExam === 0, readyInSec, onlineInExam }
+  const readyInSec = Math.max(0, Math.ceil((endMs + COLLECTION_GRACE_SEC * 1000 - now.getTime()) / 1000))
+  return { done: readyInSec === 0, readyInSec }
 }
 
 /** 撤销发布：只有已发布、还没开考时能用（running 撤销会吊销全部 token，学生被踢）*/

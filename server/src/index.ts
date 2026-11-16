@@ -312,7 +312,11 @@ async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse
   const now = new Date()
   presence.noteHeartbeat(
     studentId,
-    { entered: push.entered === true, ...(typeof push.machineName === 'string' ? { machineName: push.machineName } : {}) },
+    {
+      entered: push.entered === true,
+      submitting: push.submitting === true,
+      ...(typeof push.machineName === 'string' ? { machineName: push.machineName } : {}),
+    },
     now,
   )
 

@@ -128,7 +128,7 @@ async function stateOf(ctx: Context, res: ServerResponse): Promise<void> {
     run: ctx.run,
     counts: Presence.counts(rows),
     batch: await readLatestBatch(ctx.config),
-    collection: collectionOf(ctx.run, rows, now, ctx.config.autosubmitJitterSec + 30),
+    collection: collectionOf(ctx.run, now),
     server: {
       port: ctx.config.port,
       adminPort: ctx.config.adminPort,
@@ -318,6 +318,7 @@ const PHASE_TEXT: Record<StudentPhase, string> = {
   absent: '未登录',
   'not-started': '未开考',
   'in-exam': '考试中',
+  submitting: '交卷中',
   submitted: '已交卷',
 }
 

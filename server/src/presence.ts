@@ -26,10 +26,12 @@ interface Row {
   /** 回执里的 receivedAt */
   submittedAt: string | null
   late: boolean | null
+  /** 最后一次心跳说自己在交卷（锁了 UI，含错峰等待与重试）*/
+  submitting: boolean
 }
 
 function emptyRow(): Row {
-  return { machineName: null, lastSeenAt: null, enteredAt: null, submittedAt: null, late: null }
+  return { machineName: null, lastSeenAt: null, enteredAt: null, submittedAt: null, late: null, submitting: false }
 }
 
 export class Presence {
@@ -54,18 +56,27 @@ export class Presence {
    *
    * `entered` 只在**第一次**为 true 时记时刻——监考页要的是"什么时候进的考试页"，
    * 不是"最后一次说自己在考试页"。
+   *
+   * `submitting` 跟着**最后一次**心跳走（它是活状态：重试完、进了成功页就不再报）。
    */
-  noteHeartbeat(studentId: string, input: { entered?: boolean; machineName?: string }, at: Date): void {
+  noteHeartbeat(
+    studentId: string,
+    input: { entered?: boolean; machineName?: string; submitting?: boolean },
+    at: Date,
+  ): void {
     const row = this.rowOf(studentId)
     row.lastSeenAt = at.toISOString()
     if (input.machineName !== undefined && input.machineName !== '') row.machineName = input.machineName
     if (input.entered === true && row.enteredAt === null) row.enteredAt = at.toISOString()
+    row.submitting = input.submitting === true
   }
 
   noteSubmitted(studentId: string, receivedAt: string, late: boolean): void {
     const row = this.rowOf(studentId)
     if (row.submittedAt === null) row.submittedAt = receivedAt
     row.late = late
+    // 已经收下了，就不该再显示「交卷中」
+    row.submitting = false
   }
 
   /**
@@ -98,7 +109,8 @@ export class Presence {
     const rows: AdminStudentRow[] = []
     for (const entry of roster.values()) {
       const row = this.rows.get(entry.studentId) ?? emptyRow()
-      const phase = phaseOf(row, hasLiveToken(tokens, entry.studentId))
+      const online = isOnline(row.lastSeenAt, now)
+      const phase = phaseOf(row, hasLiveToken(tokens, entry.studentId), online)
       rows.push({
         studentId: entry.studentId,
         name: entry.name,
@@ -109,7 +121,7 @@ export class Presence {
         enteredAt: row.enteredAt,
         submittedAt: row.submittedAt,
         late: row.late,
-        online: isOnline(row.lastSeenAt, now),
+        online,
       })
     }
     rows.sort((a, b) => (a.studentId < b.studentId ? -1 : a.studentId > b.studentId ? 1 : 0))
@@ -131,14 +143,24 @@ export class Presence {
  * 状态推导（§5 那张表）：
  *
  * ```
- * 有回执                          → 已交卷
- * 无回执、有 enteredAt            → 考试中
- * 无回执、无 enteredAt、有有效token → 未开考（登录了，停在待考页）
- * 都没有                          → 未登录
+ * 有回执                              → 已交卷
+ * 无回执、最后一次心跳说在交卷、且在线   → 交卷中
+ * 无回执、有 enteredAt                → 考试中
+ * 无回执、无 enteredAt、有有效 token   → 未开考（登录了，停在待考页）
+ * 都没有                              → 未登录
  * ```
+ *
+ * 「交卷中」**要求在线**：客户端崩了不会再发心跳，但内存里那个标记只能自己过期，
+ * 不叠在线判断就会留下一个永远"交卷中"的幽灵。掉线之后就按"考试中 · 离线"显示，
+ * 那才是实话。
  */
-export function phaseOf(row: { enteredAt: string | null; submittedAt: string | null }, hasToken: boolean): StudentPhase {
+export function phaseOf(
+  row: { enteredAt: string | null; submittedAt: string | null; submitting?: boolean },
+  hasToken: boolean,
+  online: boolean,
+): StudentPhase {
   if (row.submittedAt !== null) return 'submitted'
+  if (row.submitting === true && online) return 'submitting'
   if (row.enteredAt !== null) return 'in-exam'
   return hasToken ? 'not-started' : 'absent'
 }
