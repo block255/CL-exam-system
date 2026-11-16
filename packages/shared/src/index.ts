@@ -538,6 +538,8 @@ export interface ClientInfo {
   version: string
   platform: string
   engine?: string
+  /** 这个客户端包是什么时候构建的（ISO）。排查"绿色目录里的包是不是旧的"用 */
+  buildAt?: string
 }
 
 /** 提交里代码文件的引用（内容在 zip 里，这里只放哈希与角色）。 */

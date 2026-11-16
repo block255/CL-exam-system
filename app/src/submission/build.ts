@@ -143,6 +143,8 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Buil
       version: CLIENT_VERSION,
       platform: typeof navigator === 'undefined' ? 'unknown' : (navigator.platform || 'unknown'),
       engine: '0.2.0',
+      // 构建时刻（vite define 注入）：一眼看出交卷的是不是旧包
+      buildAt: typeof __BUILD_AT__ === 'string' ? __BUILD_AT__ : 'unknown',
     },
     policySnapshot: policy,
     answers,

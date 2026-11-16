@@ -12,6 +12,11 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   // 显式写 root：不依赖启动时的 cwd（从仓库根、从 app\、从桌面壳里起都能命中 app\index.html）
   root: fileURLToPath(new URL('.', import.meta.url)),
+  // 构建时刻打进产物：交卷包里带一条，排查"这台机器上的客户端是不是旧包"用
+  // （2026-11-16 就是靠 `paper.endAt` 有没有出现才发现绿色目录里的包是 11-15 的）
+  define: {
+    __BUILD_AT__: JSON.stringify(new Date().toISOString()),
+  },
   // 相对 base：桌面壳用 loadFile() 走 file:// 打开构建产物，
   // 绝对路径 /assets/... 在 file:// 下会解析成盘符根 → 白屏（实测 2026-11-15）
   base: './',
