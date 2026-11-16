@@ -22,7 +22,7 @@
 | 类型 | 要求 | 原因 |
 |---|---|---|
 | `.ps1` | **必须 UTF-8 BOM** | PowerShell 5.1 按 ANSI 读无 BOM 脚本 → 中文乱码 → 解析崩 |
-| `.cmd` | **绝对不能带 BOM** | cmd 会把 BOM 当命令执行 |
+| `.cmd` | **无 BOM ＋ 全 ASCII ＋ CRLF** | BOM 会被当命令执行；非 ASCII 配上 LF 行尾会让 cmd 吞掉换行、把注释当命令（`.gitattributes` 已声明 `*.cmd eol=crlf`，别绕过 git 直接写文件）|
 
 新增脚本请直接复制 `scripts\` 里现有文件的编码（用 VS Code 看右下角编码应为 `UTF-8 with BOM`）。
 
