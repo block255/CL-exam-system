@@ -34,7 +34,7 @@ import { buildSubmission } from '../submission/build'
 import { packSubmission } from '../submission/package'
 import { machineName } from '../shell'
 import type { ExamState } from '../state/exam'
-import { heartbeatPlanOf } from './heartbeat'
+import { heartbeatPlanOf, phaseOnEnded } from './heartbeat'
 
 export type Phase = 'home' | 'login' | 'waiting' | 'inExam' | 'submitting' | 'submitted' | 'ended'
 
@@ -660,7 +660,9 @@ export function useSession(): Session {
           if (next.phase === 'inExam') {
             return { ...next, forceSubmitAt: next.forceSubmitAt ?? new Date().toISOString() }
           }
-          return { ...next, phase: 'ended' }
+          // **交卷中不能跳结束页**：收尾归交卷流程（成功 → submitted）
+          const endPhase = phaseOnEnded(next.phase)
+          return endPhase === null ? next : { ...next, phase: endPhase }
         })
 
         for (const command of data.commands) {

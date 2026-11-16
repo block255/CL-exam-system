@@ -149,7 +149,14 @@ export async function writeRoster(dataRoot: string, students: readonly RosterStu
 
 // ── 配置与场次 ──────────────────────────────────────────
 
-/** 写 `<数据根>\server.json`（进程级配置；`examId` 不在这里，见 ADR-030）*/
+/**
+ * 写 `<数据根>\server.json`（进程级配置；`examId` 不在这里，见 ADR-030）。
+ *
+ * **只写管理端真正管得着、而且必须按场次写死的三项**：端口、监听地址、数据根。
+ * 其余（`maxUploadMb` / `autosubmitJitterSec` / `openBeforeMin`）一律**不写** ——
+ * 管理端没有它们的设置界面，写一份就是第二个默认值。2026-11-16 就是这么炸的：
+ * 这里写死 `autosubmitJitterSec: 30`，服务端默认改成 8 之后，管理端开的每一场还是抖 30 秒。
+ */
 export async function writeServerConfig(dataRoot: string): Promise<string> {
   await ensureDir(dataRoot)
   const target = join(dataRoot, 'server.json')
@@ -157,9 +164,6 @@ export async function writeServerConfig(dataRoot: string): Promise<string> {
     port: 8080,
     host: '0.0.0.0',
     dataRoot,
-    maxUploadMb: 20,
-    autosubmitJitterSec: 30,
-    openBeforeMin: 10,
   }
   await writeFileAtomic(target, `${JSON.stringify(body, null, 2)}\n`)
   return target

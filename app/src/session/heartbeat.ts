@@ -43,3 +43,16 @@ export const HEARTBEAT: Record<Phase, HeartbeatPlan> = {
 export function heartbeatPlanOf(phase: Phase): HeartbeatPlan {
   return HEARTBEAT[phase]
 }
+
+/**
+ * 心跳说「场次已结束」时，当前阶段该切到哪。`null` = **不动**。
+ *
+ * 这里踩过一次（2026-11-16）：`inExam` 要走"立刻交卷"那条路，`waiting` 直接跳结束页；
+ * 而当时写的是"不是 inExam 就跳结束页" —— 于是 **`submitting` 也被甩到结束页**，
+ * 学生明明还在交卷，屏幕上却是「本场考试已结束」。
+ *
+ * 交卷的收尾归交卷流程（成功 → `submitted`），心跳不许插手。
+ */
+export function phaseOnEnded(phase: Phase): 'ended' | null {
+  return phase === 'waiting' ? 'ended' : null
+}

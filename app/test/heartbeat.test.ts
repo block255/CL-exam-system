@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HEARTBEAT, heartbeatPlanOf } from '../src/session/heartbeat.ts'
+import { HEARTBEAT, heartbeatPlanOf, phaseOnEnded } from '../src/session/heartbeat.ts'
 import type { Phase } from '../src/session/useSession.ts'
 
 const ALL: readonly Phase[] = ['home', 'login', 'waiting', 'inExam', 'submitting', 'submitted', 'ended']
@@ -42,4 +42,20 @@ test('只有交卷阶段带 submitting 标记', () => {
     if (phase === 'submitting') continue
     assert.equal(heartbeatPlanOf(phase).submitting, false, `阶段 ${phase} 不该报 submitting`)
   }
+})
+
+/**
+ * 场次结束时心跳该怎么处理。踩过：写成"不是 inExam 就跳结束页"，
+ * 于是**正在交卷的人被甩到「本场考试已结束」**，而卷子还在传。
+ */
+test('待考期听到"已结束"：跳结束页', () => {
+  assert.equal(phaseOnEnded('waiting'), 'ended')
+})
+
+test('考试中听到"已结束"：不跳，交给"立刻交卷"那条路', () => {
+  assert.equal(phaseOnEnded('inExam'), null)
+})
+
+test('交卷中听到"已结束"：绝不跳结束页（收尾归交卷流程）', () => {
+  assert.equal(phaseOnEnded('submitting'), null)
 })
