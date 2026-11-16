@@ -90,9 +90,13 @@ export function createHttpSource(baseUrl: string): PaperSource {
     },
 
     heartbeat(token, push) {
+      // **手写 body，加字段就得到这儿加一行** —— 2026-11-16 忘了加 `submitting`，
+      // 于是客户端明明停在"正在交卷"，监考页一直显示「考试中」。
+      // `app/test/heartbeat-body.test.ts` 有条"每个字段都要发出去"的全域守卫。
       // `machineName` 空串不发（浏览器里拿不到主机名）；body 空了就干脆不带
       const body: HeartbeatPush = {}
       if (push?.entered !== undefined) body.entered = push.entered
+      if (push?.submitting !== undefined) body.submitting = push.submitting
       if (push?.machineName !== undefined && push.machineName !== '') body.machineName = push.machineName
       return request<HeartbeatResult>('/api/heartbeat', {
         method: 'POST',
