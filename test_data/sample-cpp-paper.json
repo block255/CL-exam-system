@@ -1,0 +1,94 @@
+{
+  "schema": 2,
+  "contract": "paper",
+  "examId": "sample-cpp",
+  "title": "样卷 · C++ 调试（测试用）",
+  "durationMin": 60,
+  "policy": {
+    "compile": true,
+    "run": true,
+    "test": true,
+    "hint": false,
+    "completion": false,
+    "paste": false,
+    "debug": true,
+    "drawer": false,
+    "diagnostics": "all",
+    "diff": "detail",
+    "languages": [
+      "cpp"
+    ]
+  },
+  "assets": [],
+  "sections": [
+    {
+      "id": "part-code",
+      "title": "一、编程题",
+      "access": "open",
+      "questions": [
+        {
+          "id": "cpp1",
+          "title": "统计大写字母",
+          "score": 20,
+          "editor": "on",
+          "content": [
+            {
+              "kind": "text",
+              "md": "实现函数 `int count_upper(const std::string &s)`，返回字符串中大写字母的个数，并在 `main` 中读入一个单词后输出结果。"
+            },
+            {
+              "kind": "text",
+              "md": "样例输入：`AbC123dE`，样例输出：`3`。"
+            }
+          ],
+          "subs": [
+            {
+              "id": "cpp1-1",
+              "prompt": "在右侧编辑器中完成",
+              "score": 20,
+              "answer": {
+                "kind": "code",
+                "language": "cpp",
+                "entryFile": "main.cpp",
+                "compileArgs": [
+                  "-std=c++17",
+                  "-Wall"
+                ],
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.cpp",
+                    "content": "#include <iostream>\n#include <string>\n#include \"util.h\"\n\nint main() {\n    std::string s;\n    if (!(std::cin >> s)) return 0;\n    std::cout << count_upper(s) << std::endl;\n    return 0;\n}\n",
+                    "role": "editable"
+                  },
+                  {
+                    "path": "util.h",
+                    "content": "#pragma once\n\n#include <string>\n\nint count_upper(const std::string &s);\n",
+                    "role": "readonly"
+                  },
+                  {
+                    "path": "util.cpp",
+                    "content": "#include \"util.h\"\n\nint count_upper(const std::string &s)\n{\n    int n = 0;\n    for (std::size_t i = 0; i < s.size(); i++) {\n        /* TODO: 如果 s[i] 是大写字母，n 加一 */\n    }\n    return n;\n}\n",
+                    "role": "editable"
+                  }
+                ],
+                "presets": [
+                  {
+                    "name": "样例 1",
+                    "stdin": "AbC123dE\n",
+                    "expectedStdout": "3\n"
+                  },
+                  {
+                    "name": "样例 2",
+                    "stdin": "hello\n",
+                    "expectedStdout": "0\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

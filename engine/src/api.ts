@@ -463,7 +463,21 @@ async function handleDebugStart(id: unknown, params: DebugStartParams, ctx: ApiC
 
   ctx.busy.add(key)
   const sessionId = randomUUID()
-  const outcome = await startDebug(params, (event) => ctx.notifyDebug(sessionId, event))
+  /**
+   * 会话**自己**收尾时要放锁（程序跑完 / 适配器被杀 / 被 disconnect）。
+   *
+   * 不放的后果不是"少清理一个进程"，而是**这道题再也调试不了**：前端收到 terminated 就回
+   * 「运行测试」，而「停止」按钮只在调试态出现——用户没有任何入口再发一次 debug.stop，
+   * 只能刷新页面（刷新才会走到 socket close 的 busy.clear()）。
+   */
+  const finished = new Set<string>()
+  const outcome = await startDebug(params, (event) => {
+    ctx.notifyDebug(sessionId, event)
+    if (event.type !== 'exited' && event.type !== 'terminated') return
+    // 两种时序都要兜：登记之后结束（直接放锁）、登记之前就结束（记下来，set 完再放）
+    if (ctx.debugs.has(sessionId)) releaseDebugSession(ctx, sessionId)
+    else finished.add(sessionId)
+  })
 
   if (!outcome.ok) {
     ctx.busy.delete(key)
@@ -478,8 +492,21 @@ async function handleDebugStart(id: unknown, params: DebugStartParams, ctx: ApiC
   }
 
   ctx.debugs.set(sessionId, { session: outcome.session, key })
+  // 启动过程中程序就跑完了（空程序、入口直接 return）：别把锁留在那儿
+  if (finished.has(sessionId)) releaseDebugSession(ctx, sessionId)
   const result: DebugStartResult = { started: true, sessionId }
   ctx.reply(id, result)
+}
+
+/** 会话自己走完了：收掉适配器并把忙碌键让出来 */
+function releaseDebugSession(ctx: ApiContext, sessionId: string): void {
+  const item = ctx.debugs.get(sessionId)
+  if (item === undefined) return
+  ctx.debugs.delete(sessionId)
+  ctx.busy.delete(item.key)
+  void item.session.stop().catch(() => {
+    /* 适配器可能已经自己死了 */
+  })
 }
 
 async function handleDebugStop(id: unknown, ctx: ApiContext, sessionId: string): Promise<void> {

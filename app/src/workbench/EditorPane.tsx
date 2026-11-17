@@ -66,6 +66,8 @@ export interface EditorPaneProps {
   onDebugStepInto: () => void
   onDebugStepOut: () => void
   onDebugStop: () => void
+  /** 调试启动/单步失败的原因；显示在「运行测试」那一条上，别让失败静默 */
+  debugMessage?: string | null
 }
 
 function markerSeverity(severity: BuildDiagnostic['severity']): monaco.MarkerSeverity {
@@ -110,6 +112,7 @@ export default function EditorPane({
   onDebugStepInto,
   onDebugStepOut,
   onDebugStop,
+  debugMessage,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -551,6 +554,11 @@ export default function EditorPane({
             ■ 停止
           </button>
           {busy && <span className="wb-run-hint">{runPhase === 'building' ? '编译中…' : '运行中…'}</span>}
+          {!busy && debugMessage ? (
+            <span className="wb-run-err" title={debugMessage}>
+              {debugMessage}
+            </span>
+          ) : null}
         </div>
       )}
 

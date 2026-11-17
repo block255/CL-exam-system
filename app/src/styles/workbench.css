@@ -376,6 +376,17 @@
   color: var(--fg-dim);
 }
 
+/* 调试启动失败的原因：就贴在「▶ 调试」旁边，别让失败静默 */
+.wb-run-err {
+  margin-left: auto;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #f48771;
+}
+
 /* ── 状态栏 ─────────────────────────────────────────── */
 .wb-status {
   display: flex;

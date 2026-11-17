@@ -1,0 +1,80 @@
+{
+  "schema": 2,
+  "contract": "paper",
+  "examId": "sample-python",
+  "title": "样卷 · Python 调试（测试用）",
+  "durationMin": 60,
+  "policy": {
+    "compile": true,
+    "run": true,
+    "test": true,
+    "hint": false,
+    "completion": false,
+    "paste": false,
+    "debug": true,
+    "drawer": false,
+    "diagnostics": "all",
+    "diff": "detail",
+    "languages": [
+      "python"
+    ]
+  },
+  "assets": [],
+  "sections": [
+    {
+      "id": "part-code",
+      "title": "一、编程题",
+      "access": "open",
+      "questions": [
+        {
+          "id": "py1",
+          "title": "两数之和",
+          "score": 20,
+          "editor": "on",
+          "content": [
+            {
+              "kind": "text",
+              "md": "读入一行两个整数，输出它们的和。"
+            },
+            {
+              "kind": "text",
+              "md": "样例输入：`3 4`，样例输出：`7`。"
+            }
+          ],
+          "subs": [
+            {
+              "id": "py1-1",
+              "prompt": "在右侧编辑器中完成",
+              "score": 20,
+              "answer": {
+                "kind": "code",
+                "language": "python",
+                "entryFile": "main.py",
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.py",
+                    "content": "def add(a, b):\n    # TODO: 返回 a + b\n    return 0\n\n\ndef main():\n    line = input().split()\n    a, b = int(line[0]), int(line[1])\n    print(add(a, b))\n\n\nif __name__ == \"__main__\":\n    main()\n",
+                    "role": "editable"
+                  }
+                ],
+                "presets": [
+                  {
+                    "name": "样例 1",
+                    "stdin": "3 4\n",
+                    "expectedStdout": "7\n"
+                  },
+                  {
+                    "name": "样例 2",
+                    "stdin": "10 20\n",
+                    "expectedStdout": "30\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

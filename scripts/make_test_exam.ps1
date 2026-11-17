@@ -8,6 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinutes 1 -Students 5
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -OutDir _cache\my-exam -KeepSubmissions
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -Status idle   # 只看首页「尚未收到考试信息」
+#   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -PaperPath test_data\sample-python-paper.json
 #
 # 默认写到 _cache\server-test（控制台「考试服务（预设数据）」那张卡读的就是它的 server.json）。
 # 改完必须**重启那张卡**：配置与场次都是服务端启动时读进内存的。
@@ -16,6 +17,9 @@
 #   它只有题目、策略与 `durationMin`（默认时长）。`run.json` 里的 title 是从卷里抄的副本。
 param(
   [string]$OutDir = '',
+  # 试卷模板；缺省用 test_data\sample-always-open-paper.json。
+  # 名字带 Path：PowerShell 变量不分大小写，叫 $Paper 会和后面的 $paper（卷对象）撞成 string
+  [string]$PaperPath = '',
   [int]$StartInMinutes = 2,
   [int]$DurationMin = 20,
   [string]$ExamId = 'dev-exam',
@@ -49,7 +53,12 @@ if (-not $KeepSubmissions -and -not $insideCache -and -not $Force) {
   throw ("拒绝清理 $OutDir —— 它不在 _cache\ 下。" + "确定是测试目录就加 -Force；不想清就加 -KeepSubmissions。")
 }
 
-$template = Join-Path $repo 'test_data\sample-always-open-paper.json'
+if ([string]::IsNullOrWhiteSpace($PaperPath)) {
+  $template = Join-Path $repo 'test_data\sample-always-open-paper.json'
+} else {
+  $template = $PaperPath
+  if (-not [IO.Path]::IsPathRooted($template)) { $template = Join-Path $repo $template }
+}
 if (-not (Test-Path $template)) { throw "找不到样卷模板：$template" }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

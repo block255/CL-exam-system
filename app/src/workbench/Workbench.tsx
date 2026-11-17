@@ -597,6 +597,7 @@ export default function Workbench({
                 onDebugStepInto={() => void dbg.stepInto()}
                 onDebugStepOut={() => void dbg.stepOut()}
                 onDebugStop={() => void dbg.stop()}
+          debugMessage={dbg.message}
                 panel={
                   <BottomPanel
                     tab={run.tab}
