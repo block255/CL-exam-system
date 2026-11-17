@@ -76,7 +76,9 @@ export function useDebug(hooks: DebugHooks) {
 
   /** 拉某一帧的变量：先 scopes，再每个 scope 的 variables */
   const loadFrame = useCallback(async (sid: string, frameId: number) => {
-    const nextScopes = await engine.call<DebugScope[]>(Rpc.debugScopes, { sessionId: sid, frameId })
+    const raw = await engine.call<DebugScope[]>(Rpc.debugScopes, { sessionId: sid, frameId })
+    // gdb 还会给 Registers（上百个），界面上一堆 rax/rbx 只是噪音
+    const nextScopes = raw.filter((scope) => scope.name !== 'Registers')
     setScopes(nextScopes)
     const table: Record<number, DebugVariable[]> = {}
     for (const scope of nextScopes) {

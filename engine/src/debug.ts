@@ -129,15 +129,30 @@ export async function startDebug(
           cwd: paths.workspaceDir,
           // 见 notes/design/客户端/调试.md §3：这是给 gdb 打的补丁唯一的落点
           stdin: stdinFile,
+          // ★ 必须先停在 main：gdb 的 launch 是延迟请求，configurationDone 之前
+          //   它连 `file` 都还没执行。那时设的断点全是未绑定（返回 line: null），
+          //   程序跑起来不会停 —— 第一版就是这么"调试卡在运行中"的。
+          stopAtBeginningOfMainSubprogram: true,
         })
     launched.catch(() => {
       /* 真正的错误在下面 await；这里只防未处理的 rejection */
     })
 
     await initialized
-    await session.applyAllBreakpoints(params.breakpoints)
-    await client.request('configurationDone', {})
-    await launched
+
+    if (isPython) {
+      // debugpy 在 configurationDone 之后才开始跑脚本，所以断点这时候设得上
+      await session.applyAllBreakpoints(params.breakpoints)
+      await client.request('configurationDone', {})
+      await launched
+    } else {
+      // C：先让 gdb 把程序载入并停在 main 入口，再设断点，然后放它跑到断点
+      await client.request('configurationDone', {})
+      const entryThread = await waitForStop(client, 5_000)
+      await session.applyAllBreakpoints(params.breakpoints)
+      if (entryThread !== null) await client.request('continue', { threadId: entryThread })
+      await launched
+    }
   } catch (err) {
     const detail = adapter.diagnostics().trim()
     client.dispose()
@@ -389,6 +404,22 @@ function waitForEvent(client: DapClient, name: string, timeoutMs: number): Promi
       clearTimeout(timer)
       off()
       resolve()
+    })
+  })
+}
+
+/** 等第一次 stopped（停在 main 入口用），拿它的 threadId；超时返回 null */
+function waitForStop(client: DapClient, timeoutMs: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      off()
+      resolve(null)
+    }, timeoutMs)
+    const off = client.onEvent((event) => {
+      if (event.event !== 'stopped') return
+      clearTimeout(timer)
+      off()
+      resolve(Number(event.body?.threadId ?? 1))
     })
   })
 }

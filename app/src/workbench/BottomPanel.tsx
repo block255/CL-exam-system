@@ -54,8 +54,8 @@ export default function BottomPanel({
 }: BottomPanelProps) {
   const problemCount = diagnostics.filter((d) => d.severity !== 'note').length
   const passed = useMemo(() => cases.filter((c) => c.status === 'pass').length, [cases])
-  // 调试结束后「调试」页签消失，退回终端（不能留一个空白面板）
-  const activeTab: PanelTab = tab === 'debug' && !debugging ? 'terminal' : tab
+  // 「调试」页签一直显示：调试输入要在开始之前填，页签不能等会话开了才出现
+  const activeTab: PanelTab = tab
 
   return (
     <section className="wb-panel" style={collapsed ? { height: 34 } : { height }}>
@@ -69,15 +69,14 @@ export default function BottomPanel({
       )}
 
       <div className="wb-panel-tabs">
-        {debugging && (
-          <button
-            type="button"
-            className={`wb-panel-tab${activeTab === 'debug' ? ' is-active' : ''}`}
-            onClick={() => onTab('debug')}
-          >
-            调试
-          </button>
-        )}
+        <button
+          type="button"
+          className={`wb-panel-tab${activeTab === 'debug' ? ' is-active' : ''}`}
+          onClick={() => onTab('debug')}
+          title="断点、变量、调用栈；调试输入也在这里填"
+        >
+          调试
+        </button>
         <button
           type="button"
           className={`wb-panel-tab${activeTab === 'cases' ? ' is-active' : ''}`}

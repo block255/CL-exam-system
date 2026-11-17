@@ -26,14 +26,15 @@ const DIAG_KEEP = 4000
 /**
  * gdb：`--interpreter=dap`，DAP 走 stdio。
  *
- * 两个环境是硬要求（少一个就 `Fatal Python error` 直接退出）：
+ * 三个细节都有实测原因：-nx 是别读 gdbinit（winlibs 那份里面的 STL pretty printer 缺文件，会报
+ * No module named ''libstdcxx'' 并污染 stderr）；另两个环境是硬要求（少一个就 `Fatal Python error` 直接退出）：
  *  - `PYTHONHOME` 指向 mingw 根（下面有 `lib\python3.9`）
  *  - `--data-directory` 指向 `share\gdb`（DAP 服务器本身是 Python 脚本，就在那里）
  */
 export function startGdbAdapter(): AdapterHandle {
   const root = join(TOOLS_ROOT, 'mingw')
   const exe = join(root, 'bin', 'gdb.exe')
-  const child = spawn(exe, ['--interpreter=dap', `--data-directory=${join(root, 'share', 'gdb')}`], {
+  const child = spawn(exe, ['-nx', '--interpreter=dap', `--data-directory=${join(root, 'share', 'gdb')}`], {
     env: { ...process.env, PYTHONHOME: root },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
