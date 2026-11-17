@@ -42,7 +42,7 @@ export interface CaseResult {
 
 export type RunPhase = 'idle' | 'building' | 'running'
 
-export type PanelTab = 'cases' | 'terminal' | 'problems'
+export type PanelTab = 'cases' | 'terminal' | 'problems' | 'debug'
 
 export interface RunRequest {
   examId: string
@@ -340,5 +340,9 @@ export function useRun() {
     sendEof,
     reset,
     clearTerminal: () => setLines([]),
+    /** 调试输出也进同一个终端（终端只有一个数据源） */
+    appendLog: append,
+    /** 调试启动时的编译失败：把诊断塞进「编译问题」页签 */
+    showDiagnostics: (list: BuildDiagnostic[]) => setDiagnostics(list),
   }
 }

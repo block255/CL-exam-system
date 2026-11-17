@@ -50,6 +50,22 @@ export interface EditorPaneProps {
   onRunPreset: () => void
   onRunCustom: () => void
   onStop: () => void
+  /** 断点表：相对文件名 → 行号（1 起） */
+  breakpoints: Record<string, number[]>
+  /** 点左侧灰槽切换断点（只读文件不给下） */
+  onToggleBreakpoint: (path: string, line: number) => void
+  /** 程序停在哪；null = 没停 */
+  currentLine: { path: string; line: number } | null
+  /** 调试会话开着：工具条换成调试那套（和运行测试互斥） */
+  debugging: boolean
+  /** 停在某处（可单步）；false = 程序在跑 */
+  paused: boolean
+  onDebugStart: () => void
+  onDebugContinue: () => void
+  onDebugStepOver: () => void
+  onDebugStepInto: () => void
+  onDebugStepOut: () => void
+  onDebugStop: () => void
 }
 
 function markerSeverity(severity: BuildDiagnostic['severity']): monaco.MarkerSeverity {
@@ -83,6 +99,17 @@ export default function EditorPane({
   onRunPreset,
   onRunCustom,
   onStop,
+  breakpoints,
+  onToggleBreakpoint,
+  currentLine,
+  debugging,
+  paused,
+  onDebugStart,
+  onDebugContinue,
+  onDebugStepOver,
+  onDebugStepInto,
+  onDebugStepOut,
+  onDebugStop,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -97,6 +124,12 @@ export default function EditorPane({
   /** 当前打开的是不是只读文件：只读时不能把内容写回状态 */
   const readonlyActiveRef = useRef(false)
   const readonlyPathsRef = useRef(readonlyPaths)
+
+  /** 断点红点与"当前执行行"两组装饰；集合复用，只换内容 */
+  const bpCollectionRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
+  const currentCollectionRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
+  const onToggleBreakpointRef = useRef(onToggleBreakpoint)
+  onToggleBreakpointRef.current = onToggleBreakpoint
 
   readonlyPathsRef.current = readonlyPaths
   readonlyActiveRef.current = activePath !== undefined && readonlyPaths.has(activePath)
@@ -127,11 +160,26 @@ export default function EditorPane({
       scrollBeyondLastLine: false,
       automaticLayout: true,
       renderLineHighlight: 'line',
+      // 断点画在左侧灰槽里（和 VS Code 同一个位置）
+      glyphMargin: true,
       smoothScrolling: true,
       padding: { top: 8, bottom: 8 },
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
     })
     editorRef.current = editor
+
+    bpCollectionRef.current = editor.createDecorationsCollection()
+    currentCollectionRef.current = editor.createDecorationsCollection()
+
+    // 点左侧灰槽 = 切换断点（只读文件是题目下发的，改不了，也就没有断点的意义）
+    const mouseSub = editor.onMouseDown((event) => {
+      if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return
+      const line = event.target.position?.lineNumber
+      const path = currentPathRef.current
+      if (line === undefined || path === undefined) return
+      if (readonlyPathsRef.current.has(path)) return
+      onToggleBreakpointRef.current(path, line)
+    })
 
     const contentSub = editor.onDidChangeModelContent(() => {
       if (suppressRef.current) return
@@ -151,8 +199,11 @@ export default function EditorPane({
     })
 
     return () => {
+      mouseSub.dispose()
       contentSub.dispose()
       cursorSub.dispose()
+      bpCollectionRef.current = null
+      currentCollectionRef.current = null
       editor.dispose()
       editorRef.current = null
     }
@@ -249,6 +300,39 @@ export default function EditorPane({
     }
   }, [sub.id, files])
 
+  // 断点红点：只画当前打开的那份文件（切文件、改断点都要重画）
+  useEffect(() => {
+    const collection = bpCollectionRef.current
+    if (collection === null) return
+    const lines = activePath === undefined ? [] : (breakpoints[activePath] ?? [])
+    collection.set(
+      lines.map((line) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: { isWholeLine: false, glyphMarginClassName: 'wb-bp-glyph' },
+      })),
+    )
+  }, [breakpoints, activePath, sub.id])
+
+  // 当前执行行：只有它属于"当前打开的文件"时才画
+  useEffect(() => {
+    const collection = currentCollectionRef.current
+    if (collection === null) return
+    if (currentLine === null || currentLine.path !== activePath) {
+      collection.set([])
+      return
+    }
+    collection.set([
+      {
+        range: new monaco.Range(currentLine.line, 1, currentLine.line, 1),
+        options: {
+          isWholeLine: true,
+          className: 'wb-dbg-current-line',
+          glyphMarginClassName: 'wb-dbg-current-glyph',
+        },
+      },
+    ])
+  }, [currentLine, activePath])
+
   // 切题时把焦点交给编辑器
   useEffect(() => {
     editorRef.current?.focus()
@@ -258,7 +342,7 @@ export default function EditorPane({
   const paths = allPaths.filter((path) =>
     fileMode === 'original' ? readonlyPaths.has(path) : !readonlyPaths.has(path),
   )
-  const busy = runPhase !== 'idle'
+  const busy = runPhase !== 'idle' || debugging
 
   const [editing, setEditing] = useState<{ path: string; value: string } | null>(null)
   const [menu, setMenu] = useState<{ path: string; x: number; y: number; confirm: boolean } | null>(null)
@@ -429,25 +513,52 @@ export default function EditorPane({
 
       <div ref={hostRef} className="wb-editor-host" />
 
-      <div className="wb-runbar">
-        <span className="wb-run-label">运行测试</span>
-        <button
-          type="button"
-          className="wb-run"
-          onClick={onRunPreset}
-          disabled={busy || !hasPresets}
-          title={hasPresets ? '跑本题附带的预设用例，只给差异提示' : '本题没有预设用例'}
-        >
-          ▶ 预设
-        </button>
-        <button type="button" className="wb-run" onClick={onRunCustom} disabled={busy} title="用你输入的 stdin 跑一次，只看输出">
-          ▶ 自定义 <kbd>Ctrl+Alt+N</kbd>
-        </button>
-        <button type="button" className="wb-run wb-run-stop" onClick={onStop} disabled={!busy}>
-          ■ 停止
-        </button>
-        {busy && <span className="wb-run-hint">{runPhase === 'building' ? '编译中…' : '运行中…'}</span>}
-      </div>
+      {debugging ? (
+        <div className="wb-runbar is-debug">
+          <span className="wb-run-label">调试</span>
+          <button type="button" className="wb-run" onClick={onDebugContinue} disabled={!paused} title="继续（F5）">
+            ▶ 继续
+          </button>
+          <button type="button" className="wb-run" onClick={onDebugStepOver} disabled={!paused} title="单步跳过（F10）">
+            ⤵ 跳过
+          </button>
+          <button type="button" className="wb-run" onClick={onDebugStepInto} disabled={!paused} title="单步进入（F11）">
+            ↳ 进入
+          </button>
+          <button type="button" className="wb-run" onClick={onDebugStepOut} disabled={!paused} title="单步跳出（Shift+F11）">
+            ↰ 跳出
+          </button>
+          <button type="button" className="wb-run wb-run-stop" onClick={onDebugStop} title="停止调试（Shift+F5）">
+            ■ 停止
+          </button>
+          <span className="wb-run-hint">
+            {paused && currentLine !== null ? `${currentLine.path}:${currentLine.line}` : '运行中…'}
+          </span>
+        </div>
+      ) : (
+        <div className="wb-runbar">
+          <span className="wb-run-label">运行测试</span>
+          <button
+            type="button"
+            className="wb-run"
+            onClick={onRunPreset}
+            disabled={busy || !hasPresets}
+            title={hasPresets ? '跑本题附带的预设用例，只给差异提示' : '本题没有预设用例'}
+          >
+            ▶ 预设
+          </button>
+          <button type="button" className="wb-run" onClick={onRunCustom} disabled={busy} title="用你输入的 stdin 跑一次，只看输出">
+            ▶ 自定义 <kbd>Ctrl+Alt+N</kbd>
+          </button>
+          <button type="button" className="wb-run" onClick={onDebugStart} disabled={busy} title="打断点、单步看变量（F5）">
+            ▶ 调试 <kbd>F5</kbd>
+          </button>
+          <button type="button" className="wb-run wb-run-stop" onClick={onStop} disabled={!busy}>
+            ■ 停止
+          </button>
+          {busy && <span className="wb-run-hint">{runPhase === 'building' ? '编译中…' : '运行中…'}</span>}
+        </div>
+      )}
 
       {panel}
     </section>

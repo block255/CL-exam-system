@@ -24,6 +24,10 @@ export interface BottomPanelProps {
   onStop: () => void
   onClear: () => void
   onJump: (diagnostic: BuildDiagnostic) => void
+  /** 调试会话开着：「调试」页签才出现（它和运行测试互斥） */
+  debugging: boolean
+  /** 调试面板（由父组件渲染好塞进来，保持布局在面板内） */
+  debugPanel: React.ReactNode
 }
 
 export default function BottomPanel({
@@ -45,9 +49,13 @@ export default function BottomPanel({
   onStop,
   onClear,
   onJump,
+  debugging,
+  debugPanel,
 }: BottomPanelProps) {
   const problemCount = diagnostics.filter((d) => d.severity !== 'note').length
   const passed = useMemo(() => cases.filter((c) => c.status === 'pass').length, [cases])
+  // 调试结束后「调试」页签消失，退回终端（不能留一个空白面板）
+  const activeTab: PanelTab = tab === 'debug' && !debugging ? 'terminal' : tab
 
   return (
     <section className="wb-panel" style={collapsed ? { height: 34 } : { height }}>
@@ -61,9 +69,18 @@ export default function BottomPanel({
       )}
 
       <div className="wb-panel-tabs">
+        {debugging && (
+          <button
+            type="button"
+            className={`wb-panel-tab${activeTab === 'debug' ? ' is-active' : ''}`}
+            onClick={() => onTab('debug')}
+          >
+            调试
+          </button>
+        )}
         <button
           type="button"
-          className={`wb-panel-tab${tab === 'cases' ? ' is-active' : ''}`}
+          className={`wb-panel-tab${activeTab === 'cases' ? ' is-active' : ''}`}
           onClick={() => onTab('cases')}
         >
           测试用例
@@ -75,14 +92,14 @@ export default function BottomPanel({
         </button>
         <button
           type="button"
-          className={`wb-panel-tab${tab === 'terminal' ? ' is-active' : ''}`}
+          className={`wb-panel-tab${activeTab === 'terminal' ? ' is-active' : ''}`}
           onClick={() => onTab('terminal')}
         >
           终端
         </button>
         <button
           type="button"
-          className={`wb-panel-tab${tab === 'problems' ? ' is-active' : ''}`}
+          className={`wb-panel-tab${activeTab === 'problems' ? ' is-active' : ''}`}
           onClick={() => onTab('problems')}
         >
           编译问题
@@ -90,7 +107,7 @@ export default function BottomPanel({
         </button>
 
         <div className="wb-panel-actions">
-          {tab === 'terminal' && (
+          {activeTab === 'terminal' && (
             <button type="button" className="wb-ghost" onClick={onClear} title="清空终端输出">
               清屏
             </button>
@@ -103,8 +120,9 @@ export default function BottomPanel({
 
       {!collapsed && (
         <div className="wb-panel-body">
-          {tab === 'cases' && <CaseTable cases={cases} />}
-          {tab === 'terminal' && (
+          {activeTab === 'debug' && debugPanel}
+          {activeTab === 'cases' && <CaseTable cases={cases} />}
+          {activeTab === 'terminal' && (
             <TerminalView
               lines={lines}
               phase={phase}
@@ -114,7 +132,7 @@ export default function BottomPanel({
               onStop={onStop}
             />
           )}
-          {tab === 'problems' &&
+          {activeTab === 'problems' &&
             (diagnostics.length === 0 ? (
               <div className="wb-term-empty">没有编译问题。</div>
             ) : (

@@ -7,6 +7,8 @@ import { registerFlush } from '../session/flush'
 import { loadQuestion, saveQuestion, snapshotOf } from '../session/persist'
 import SaveBadge, { type SaveState } from './SaveBadge'
 import { useRun, type RunRequest } from '../engine/useRun'
+import { useDebug } from '../debug/useDebug'
+import DebugPanel from './DebugPanel'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
 import LeftPanel, { type LeftView } from './LeftPanel'
@@ -67,6 +69,15 @@ export default function Workbench({
   const editorApiRef = useRef<EditorApi | null>(null)
 
   const run = useRun()
+  const dbg = useDebug({
+    onOutput: (kind, text) => run.appendLog(kind, text),
+    onStartFailed: (message, diagnostics) => {
+      run.showDiagnostics(diagnostics)
+      run.appendLog('err', `✗ 调试启动失败：${message}\n`)
+      run.setTab('problems')
+    },
+    onPause: () => run.setTab('debug'),
+  })
 
   // 面板高度按**比例**算，窗口缩放也跟着走（写死像素时缩窗口会挤爆编辑器）
   useEffect(() => {
@@ -84,6 +95,26 @@ export default function Workbench({
   const hasEditor = question !== null && questionUsesEditor(question)
   const codeFound = question ? codeSubOf(question) : null
   const presets = codeFound?.answer.presets ?? []
+
+  /** 当前打开的文件（下断点、跳转都要它） */
+  const activeCodePath = codeFound === null ? undefined : state.activeFile[codeFound.sub.id]
+
+  /** 开始调试：把内存里的文件交给引擎（引擎自己落盘再编译，和运行测试同一条前置） */
+  const startDebug = useCallback(async () => {
+    if (!question || !codeFound) return
+    const files = state.codeFiles[codeFound.sub.id] ?? {}
+    const started = await dbg.start({
+      examId: state.paper.examId,
+      questionId: question.id,
+      language: codeFound.answer.language,
+      entryFile: codeFound.answer.entryFile,
+      files: Object.entries(files).map(([path, content]) => ({ path, content })),
+      compileArgs: codeFound.answer.compileArgs,
+    })
+    if (started) run.setTab('debug')
+    // dbg 每次渲染都是新对象，不能进依赖；这里只用它的一次性方法
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [question, codeFound, state.codeFiles, state.paper.examId, run.setTab])
 
   // 计时：每秒重算一次，绝不用"每秒减一"（会累积漂移）
   // 结束时刻来自**场次**（心跳会写回，老师改时间也跟得上），卷里没有时间轴（ADR-030）
@@ -205,6 +236,8 @@ export default function Workbench({
         }
       }
       void flushSave()
+      // 交卷前必须停调试：适配器还攥着被调试进程，先收掉再打包（见 调试.md §8）
+      void dbg.stop()
       onSubmit(merged, reason)
     },
     [state, codeFound, flushSave, onSubmit],
@@ -371,8 +404,8 @@ export default function Workbench({
   }, [buildRequest, presets, run])
 
   // 快捷键：只在这里注册"编辑器之外"的键；编辑器内的交给 Monaco
-  const handlersRef = useRef({ runCustom, setKeysOpen, keysOpen, setPanelCollapsed })
-  handlersRef.current = { runCustom, setKeysOpen, keysOpen, setPanelCollapsed }
+  const handlersRef = useRef({ runCustom, setKeysOpen, keysOpen, setPanelCollapsed, startDebug, dbg, cursor, activeCodePath })
+  handlersRef.current = { runCustom, setKeysOpen, keysOpen, setPanelCollapsed, startDebug, dbg, cursor, activeCodePath }
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -395,6 +428,33 @@ export default function Workbench({
       if (event.ctrlKey && event.altKey && event.code === 'KeyN') {
         event.preventDefault()
         current.runCustom()
+        return
+      }
+
+      // 调试键位（沿用 VS Code 习惯；按钮是主入口，这几个给熟手）
+      if (event.key === 'F5') {
+        event.preventDefault()
+        if (event.shiftKey) void current.dbg.stop()
+        else if (current.dbg.active) void current.dbg.continueRun()
+        else void current.startDebug()
+        return
+      }
+      if (event.key === 'F9') {
+        event.preventDefault()
+        const path = current.activeCodePath
+        if (path !== undefined) current.dbg.toggleBreakpoint(path, current.cursor.line)
+        return
+      }
+      if (event.key === 'F10') {
+        event.preventDefault()
+        void current.dbg.stepOver()
+        return
+      }
+      if (event.key === 'F11') {
+        event.preventDefault()
+        if (event.shiftKey) void current.dbg.stepOut()
+        else void current.dbg.stepInto()
+        return
       }
     }
 
@@ -526,6 +586,17 @@ export default function Workbench({
                 onRunPreset={runPreset}
                 onRunCustom={runCustom}
                 onStop={run.stop}
+                breakpoints={dbg.breakpoints}
+                onToggleBreakpoint={dbg.toggleBreakpoint}
+                currentLine={dbg.current}
+                debugging={dbg.active}
+                paused={dbg.phase === 'stopped'}
+                onDebugStart={() => void startDebug()}
+                onDebugContinue={() => void dbg.continueRun()}
+                onDebugStepOver={() => void dbg.stepOver()}
+                onDebugStepInto={() => void dbg.stepInto()}
+                onDebugStepOut={() => void dbg.stepOut()}
+                onDebugStop={() => void dbg.stop()}
                 panel={
                   <BottomPanel
                     tab={run.tab}
@@ -546,6 +617,24 @@ export default function Workbench({
                     onStop={run.stop}
                     onClear={run.clearTerminal}
                     onJump={(diagnostic) => editorApiRef.current?.goto(diagnostic.file, diagnostic.line, diagnostic.column)}
+        debugging={dbg.active}
+        debugPanel={
+          <DebugPanel
+            debugging={dbg.active}
+            paused={dbg.phase === 'stopped'}
+            breakpoints={dbg.breakpoints}
+            frames={dbg.frames}
+            selectedFrameId={dbg.selectedFrameId}
+            scopes={dbg.scopes}
+            variables={dbg.variables}
+            stdin={dbg.stdin}
+            onStdin={dbg.setStdin}
+            onSelectFrame={dbg.selectFrame}
+            onExpand={(ref) => void dbg.expandVariable(ref)}
+            onRemoveBreakpoint={dbg.removeBreakpoint}
+            onGoto={(path, line) => editorApiRef.current?.goto(path, line, 1)}
+          />
+        }
                   />
                 }
               />

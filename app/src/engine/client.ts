@@ -4,7 +4,7 @@
  * 前端只走这一条通道：JSON-RPC 请求 + `run.event` 通知。
  * 未连接时不会自己重试——第一次调用会尝试连接，失败就把错误抛给界面。
  */
-import { Notify, type RunEvent } from '@hust-exam/shared'
+import { Notify, type DebugEvent, type DebugEventPush, type RunEvent } from '@hust-exam/shared'
 import { enginePort, engineWsUrl } from '../shell'
 
 export type ConnectionState = 'closed' | 'connecting' | 'open'
@@ -22,6 +22,7 @@ class EngineClient {
   private nextId = 1
   private pending = new Map<number, Pending>()
   private runListeners = new Set<(runId: string, event: RunEvent) => void>()
+  private debugListeners = new Set<(sessionId: string, event: DebugEvent) => void>()
   private stateListeners = new Set<(state: ConnectionState) => void>()
   private _state: ConnectionState = 'closed'
 
@@ -41,6 +42,13 @@ class EngineClient {
     this.runListeners.add(listener)
     return () => {
       this.runListeners.delete(listener)
+    }
+  }
+
+  onDebugEvent(listener: (sessionId: string, event: DebugEvent) => void): () => void {
+    this.debugListeners.add(listener)
+    return () => {
+      this.debugListeners.delete(listener)
     }
   }
 
@@ -124,7 +132,7 @@ class EngineClient {
       method?: string
       result?: unknown
       error?: { code: number; message: string }
-      params?: { runId?: string; event?: RunEvent }
+      params?: { runId?: string; sessionId?: string; event?: RunEvent | DebugEvent }
     }
     try {
       msg = JSON.parse(raw)
@@ -133,8 +141,14 @@ class EngineClient {
     }
 
     if (msg.method === Notify.runEvent && msg.params?.runId !== undefined && msg.params.event !== undefined) {
-      const { runId, event } = msg.params
+      const { runId, event } = msg.params as { runId: string; event: RunEvent }
       for (const listener of this.runListeners) listener(runId, event)
+      return
+    }
+
+    if (msg.method === Notify.debugEvent && msg.params?.sessionId !== undefined && msg.params.event !== undefined) {
+      const { sessionId, event } = msg.params as DebugEventPush
+      for (const listener of this.debugListeners) listener(sessionId, event)
       return
     }
 

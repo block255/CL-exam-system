@@ -5,7 +5,7 @@
  * `external: true` 表示由 Monaco 自己处理（我们只负责列出来）。
  */
 
-export type ShortcutGroup = 'editor' | 'run' | 'panel'
+export type ShortcutGroup = 'editor' | 'run' | 'debug' | 'panel'
 
 export interface ShortcutSpec {
   id: string
@@ -20,6 +20,7 @@ export interface ShortcutSpec {
 export const GROUPS: Record<ShortcutGroup, string> = {
   editor: '编辑器内（沿用 VS Code 默认，只列常用的）',
   run: '运行',
+  debug: '调试',
   panel: '面板与帮助',
 }
 
@@ -35,6 +36,13 @@ export const SHORTCUTS: ShortcutSpec[] = [
 
   { id: 'run-custom', keys: 'Ctrl+Alt+N', group: 'run', desc: '运行测试（自定义）→ 切到「终端」' },
   { id: 'run-preset', keys: '—', group: 'run', desc: '运行测试（预设）→ 切到「测试用例」· 仅按钮' },
+
+  { id: 'debug-start', keys: 'F5', group: 'debug', desc: '开始调试 / 继续' },
+  { id: 'debug-stop', keys: 'Shift+F5', group: 'debug', desc: '停止调试' },
+  { id: 'debug-breakpoint', keys: 'F9', group: 'debug', desc: '当前行切换断点（也可点编辑器左侧灰槽）' },
+  { id: 'debug-next', keys: 'F10', group: 'debug', desc: '单步跳过' },
+  { id: 'debug-stepin', keys: 'F11', group: 'debug', desc: '单步进入' },
+  { id: 'debug-stepout', keys: 'Shift+F11', group: 'debug', desc: '单步跳出' },
 
   { id: 'toggle-panel', keys: 'Ctrl+`', group: 'panel', desc: '展开 / 收起底部面板' },
   { id: 'help', keys: 'F1', group: 'panel', desc: '打开本列表' },
