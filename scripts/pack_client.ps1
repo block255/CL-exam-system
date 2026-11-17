@@ -196,3 +196,5 @@ Write-Host ""
 Write-Host "[pack] 完成：$OutDir" -ForegroundColor Green
 Write-Host "[pack] 体积约 $sizeMb MB（工具链联接时不含其 398 MB）"
 Write-Host "[pack] 双击：$(Join-Path $OutDir 'HUST-Exam-Client.exe')"
+
+exit 0
