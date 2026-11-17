@@ -194,28 +194,54 @@ async function collectSources(root: string, extensions: string[], entryFile: str
   return [entryFile, ...rest]
 }
 
-/** `main.c:6:5: error: 'x' undeclared` */
-const DIAG_RE = /^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note):\s*(.*)$/
+/**
+ * `main.c:6:5: error: 'x' undeclared`
+ *
+ * 中文那一组是防 gcc 本地化：机房机器若把诊断译成中文，只认 `error` 就一条都匹配不上，
+ * 表现是「编译失败 · 0 个编译问题」。
+ */
+const DIAG_RE =
+  /^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning|note|致命错误|错误|警告|注意)[:：]\s*(.*)$/
+
+/** 认不出格式时贴几行原文就够（多了学生也读不完） */
+const RAW_FALLBACK_LINES = 5
+
+function severityOf(raw: string): BuildDiagnostic['severity'] {
+  if (raw === 'warning' || raw === '警告') return 'warning'
+  if (raw === 'note' || raw === '注意') return 'note'
+  return 'error'
+}
 
 export function parseDiagnostics(stderr: string, workspaceDir: string): BuildDiagnostic[] {
   const out: BuildDiagnostic[] = []
-  for (const line of stderr.split(/\r?\n/)) {
+  const lines = stderr.split(/\r?\n/)
+
+  for (const line of lines) {
     const match = DIAG_RE.exec(line)
     if (!match) continue
 
-    const rawFile = match[1] ?? ''
-    const rawSeverity = match[4] ?? 'error'
-    const severity: BuildDiagnostic['severity'] =
-      rawSeverity === 'warning' ? 'warning' : rawSeverity === 'note' ? 'note' : 'error'
-
     out.push({
-      file: toWorkspaceRelative(rawFile, workspaceDir),
+      file: toWorkspaceRelative(match[1] ?? '', workspaceDir),
       line: Number(match[2] ?? 0),
       column: match[3] === undefined ? 0 : Number(match[3]),
-      severity,
+      severity: severityOf(match[4] ?? 'error'),
       message: (match[5] ?? '').trim(),
     })
   }
+
+  // 一条都没认出来 = 错误不在「文件:行:」格式里（链接器、驱动、找不到文件）。
+  // 不兜底的话学生看到的是「编译失败 · 0 个编译问题」，等于什么都没告诉他。
+  // 空 stderr 不兜底：那是编译超时/启动失败，原因由 build.ts 的 reason 给。
+  if (out.length === 0) {
+    const raw = lines
+      .map((line) => line.trim())
+      .filter((line) => line !== '')
+      .slice(0, RAW_FALLBACK_LINES)
+    if (raw.length > 0) {
+      out.push({ file: '', line: 0, column: 0, severity: 'error', message: raw.join('\n') })
+    }
+  }
+
   return out
 }
 

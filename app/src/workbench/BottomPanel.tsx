@@ -128,7 +128,7 @@ export default function BottomPanel({
                     title="跳到出错位置"
                   >
                     <span className="wb-problem-where">
-                      {item.file}:{item.line}:{item.column}
+                      {item.file === '' ? '' : `${item.file}:${item.line}:${item.column}`}
                     </span>
                     <span className="wb-problem-msg">{item.message}</span>
                     <span className="wb-problem-sev">{item.severity}</span>
