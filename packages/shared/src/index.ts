@@ -58,6 +58,20 @@ export const Rpc = {
   sessionScan: 'session.scan',
   /** 裁回执：只留最近 N 场 */
   receiptPrune: 'receipt.prune',
+  /** 开始调试：引擎编译（带 -g）→ 起适配器 → 停在 configurationDone */
+  debugStart: 'debug.start',
+  /** 结束调试会话（停 inferior、杀适配器） */
+  debugStop: 'debug.stop',
+  /** 整体替换某个文件的断点（DAP 的 setBreakpoints 就是全量替换） */
+  debugBreakpoints: 'debug.breakpoints',
+  debugContinue: 'debug.continue',
+  debugNext: 'debug.next',
+  debugStepIn: 'debug.stepIn',
+  debugStepOut: 'debug.stepOut',
+  debugPause: 'debug.pause',
+  debugStackTrace: 'debug.stackTrace',
+  debugScopes: 'debug.scopes',
+  debugVariables: 'debug.variables',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
@@ -65,6 +79,8 @@ export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
 /** 引擎 → 前端的通知方法（没有 id，不进 Rpc 表）。 */
 export const Notify = {
   runEvent: 'run.event',
+  /** 调试事件：stopped / continued / output / exited / terminated / failed */
+  debugEvent: 'debug.event',
 } as const
 
 // ── 运行测试 ────────────────────────────────────────────
@@ -105,6 +121,82 @@ export interface RunStartParams {
 export interface RunStartResult {
   runId: string
 }
+
+// ── 调试 ────────────────────────────────────────────────
+//
+// 界面不认识 DAP：引擎把 DAP 的请求/响应翻译成下面这几个动词。
+// 换适配器（gdb ↔ debugpy）只动引擎，前端一行不用改。
+
+/** 断点：`path` 是**工作区相对文件名**，行号 1 起 */
+export interface DebugBreakpoint {
+  path: string
+  line: number
+}
+
+export interface DebugStartParams {
+  examId: string
+  questionId: string
+  /** 语言包 id：c / cpp / python */
+  language: string
+  entryFile?: string
+  /** 该题当前的全部文件（引擎先落盘再编译，和运行测试同一条前置） */
+  files: SourceFile[]
+  compileArgs?: string[]
+  /**
+   * 调试输入（多行，**启动前一次给全**）。
+   * 不给 = 空输入：C 侧 `run < NUL`，Python 侧立刻关 stdin。
+   * 调试开始后改不了 —— 详情见 `notes/design/客户端/调试.md` §6。
+   */
+  stdin?: string
+  breakpoints: DebugBreakpoint[]
+}
+
+/**
+ * 启动结果：编译失败也算"正常返回"，这样界面能拿到编译问题列表；
+ * 真正的异常（适配器起不来、DAP 握手失败）走 message。
+ */
+export type DebugStartResult =
+  | { started: true; sessionId: string }
+  | { started: false; message: string; diagnostics: BuildDiagnostic[] }
+
+/** `debug.event` 的载荷：带 sessionId，前端据此过滤（引擎可能同时有多个会话） */
+export interface DebugEventPush {
+  sessionId: string
+  event: DebugEvent
+}
+
+/** 栈帧：`source` 是工作区相对路径；只保留学生代码（工作区里）的帧 */
+export interface DebugFrame {
+  id: number
+  name: string
+  source?: string
+  line: number
+  column?: number
+}
+
+export interface DebugScope {
+  name: string
+  variablesReference: number
+  expensive: boolean
+}
+
+export interface DebugVariable {
+  name: string
+  value: string
+  /** 展开子项用；0 表示没有子项 */
+  variablesReference: number
+}
+
+/** 调试事件：adapter 的 DAP 事件在这里被翻译成前端要的形状。 */
+export type DebugEvent =
+  | { type: 'starting' }
+  | { type: 'stopped'; reason: string; threadId: number; path?: string; line?: number }
+  | { type: 'continued'; threadId: number }
+  /** 被调试程序的输出（C 是 gdb 的 output 事件，Python 是 debugpy 的 output） */
+  | { type: 'output'; category: 'stdout' | 'stderr' | 'console'; text: string }
+  | { type: 'exited'; exitCode: number | null }
+  | { type: 'terminated'; reason?: string }
+  | { type: 'failed'; message: string }
 
 // ── 作答存档（前端 ↔ 本机引擎）─────────────────────────
 //

@@ -9,6 +9,9 @@ import type { WebSocket } from 'ws'
 import {
   Notify,
   Rpc,
+  type DebugEvent,
+  type DebugStartParams,
+  type DebugStartResult,
   type EngineInfo,
   type PaperSaveParams,
   type ReceiptPruneParams,
@@ -19,6 +22,7 @@ import {
   type WorkspaceLoadParams,
   type WorkspaceSaveParams,
 } from '@hust-exam/shared'
+import { startDebug, type DebugSession } from './debug.ts'
 import {
   cleanBuild,
   clearSession,
@@ -50,11 +54,14 @@ interface ApiContext {
   reply(id: unknown, result: unknown): void
   replyError(id: unknown, code: number, message: string): void
   notifyRun(runId: string, event: RunEvent): void
+  notifyDebug(sessionId: string, event: DebugEvent): void
   runs: Map<string, Runner>
   /** 正在跑的题目：一道题同时只允许一个运行（工作区是共用的） */
   busy: Set<string>
   /** 上一次成功编译的产物，供「预设」批量用例复用，避免每跑一例重编一次 */
   builds: Map<string, BuildCacheEntry>
+  /** 调试会话：sessionId → 会话 + 它占着的忙碌键（停的时候要一起释放） */
+  debugs: Map<string, { session: DebugSession; key: string }>
 }
 
 const keyOf = (examId: string, questionId: string) => `${examId}/${questionId}`
@@ -63,6 +70,7 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
   const runs = new Map<string, Runner>()
   const busy = new Set<string>()
   const builds = new Map<string, BuildCacheEntry>()
+  const debugs = new Map<string, { session: DebugSession; key: string }>()
 
   const send = (payload: unknown) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload))
@@ -71,9 +79,11 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
     reply: (id, result) => send({ jsonrpc: '2.0', id, result }),
     replyError: (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } }),
     notifyRun: (runId, event) => send({ jsonrpc: '2.0', method: Notify.runEvent, params: { runId, event } }),
+    notifyDebug: (sessionId, event) => send({ jsonrpc: '2.0', method: Notify.debugEvent, params: { sessionId, event } }),
     runs,
     busy,
     builds,
+    debugs,
   }
 
   socket.on('close', () => {
@@ -81,6 +91,9 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
     runs.clear()
     busy.clear()
     builds.clear()
+    // 断开连接 = 这个学生端不再调试了，适配器和被调试进程都要收掉
+    for (const item of debugs.values()) void item.session.stop()
+    debugs.clear()
   })
 
   socket.on('message', (raw) => {
@@ -155,6 +168,54 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
       }
       case Rpc.sessionScan: {
         void handleSessionScan(id, ctx)
+        return
+      }
+
+      // ── 调试 ──────────────────────────────────────────
+      case Rpc.debugStart: {
+        void handleDebugStart(id, params as unknown as DebugStartParams, ctx)
+        return
+      }
+      case Rpc.debugStop: {
+        void handleDebugStop(id, ctx, String(params.sessionId ?? ''))
+        return
+      }
+      case Rpc.debugBreakpoints: {
+        void handleDebugCall(id, ctx, params, (session) =>
+          session.setBreakpoints(String(params.path ?? ''), Array.isArray(params.lines) ? (params.lines as number[]) : []),
+        )
+        return
+      }
+      case Rpc.debugContinue: {
+        void handleDebugCall(id, ctx, params, (session) => session.continue(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugNext: {
+        void handleDebugCall(id, ctx, params, (session) => session.next(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugStepIn: {
+        void handleDebugCall(id, ctx, params, (session) => session.stepIn(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugStepOut: {
+        void handleDebugCall(id, ctx, params, (session) => session.stepOut(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugPause: {
+        void handleDebugCall(id, ctx, params, (session) => session.pause(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugStackTrace: {
+        void handleDebugCall(id, ctx, params, (session) => session.stackTrace(Number(params.threadId ?? 1)))
+        return
+      }
+      case Rpc.debugScopes: {
+        void handleDebugCall(id, ctx, params, (session) => session.scopes(Number(params.frameId ?? 0)))
+        return
+      }
+      case Rpc.debugVariables: {
+        void handleDebugCall(id, ctx, params, (session) => session.variables(Number(params.variablesReference ?? 0)))
         return
       }
       case Rpc.receiptPrune: {
@@ -386,5 +447,71 @@ async function handleReceiptPrune(
     ctx.reply(id, { removed: await pruneReceipts(params.keep ?? 20) })
   } catch (err) {
     ctx.replyError(id, -32000, `裁回执失败：${(err as Error).message}`)
+  }
+}
+
+// ── 调试 ────────────────────────────────────────────────
+//
+// 一个题目同一时刻只能是"运行中"或"调试中"：两者占同一个忙碌键。
+
+async function handleDebugStart(id: unknown, params: DebugStartParams, ctx: ApiContext): Promise<void> {
+  const key = keyOf(params.examId, params.questionId)
+  if (ctx.busy.has(key)) {
+    ctx.replyError(id, -32603, '这道题正在运行或调试，请先停止')
+    return
+  }
+
+  ctx.busy.add(key)
+  const sessionId = randomUUID()
+  const outcome = await startDebug(params, (event) => ctx.notifyDebug(sessionId, event))
+
+  if (!outcome.ok) {
+    ctx.busy.delete(key)
+    // 编译失败也算"正常返回"：界面要拿到诊断列表才能显示是哪一行出的问题
+    const result: DebugStartResult = {
+      started: false,
+      message: outcome.message,
+      diagnostics: outcome.diagnostics,
+    }
+    ctx.reply(id, result)
+    return
+  }
+
+  ctx.debugs.set(sessionId, { session: outcome.session, key })
+  const result: DebugStartResult = { started: true, sessionId }
+  ctx.reply(id, result)
+}
+
+async function handleDebugStop(id: unknown, ctx: ApiContext, sessionId: string): Promise<void> {
+  const item = ctx.debugs.get(sessionId)
+  if (item === undefined) {
+    ctx.reply(id, {})
+    return
+  }
+  ctx.debugs.delete(sessionId)
+  ctx.busy.delete(item.key)
+  try {
+    await item.session.stop()
+  } catch {
+    /* 收尾失败不影响界面：适配器可能已经自己死了 */
+  }
+  ctx.reply(id, {})
+}
+
+async function handleDebugCall(
+  id: unknown,
+  ctx: ApiContext,
+  params: Record<string, unknown>,
+  run: (session: DebugSession) => Promise<unknown>,
+): Promise<void> {
+  const item = ctx.debugs.get(String(params.sessionId ?? ''))
+  if (item === undefined) {
+    ctx.replyError(id, -32602, '调试会话不存在或已结束')
+    return
+  }
+  try {
+    ctx.reply(id, await run(item.session))
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
   }
 }
