@@ -134,19 +134,30 @@ foreach ($pkg in @('shared', 'runner-core')) {
 }
 
 # ── 5. 工具链 ──────────────────────────────────────────
+# C/C++ 必带；Python 有了就一起带（没有不报错，只是这门语言在包里不可用）。
 $toolsOut = Join-Path $OutDir 'resources\tools'
 New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
 $mingwSrc = Join-Path $repo 'tools\mingw'
-$mingwDst = Join-Path $toolsOut 'mingw'
 if (-not (Test-Path -LiteralPath (Join-Path $mingwSrc 'bin\gcc.exe'))) {
   throw "缺少工具链：$mingwSrc`n先跑 scripts\fetch_tools.ps1"
 }
-if ($CopyTools) {
-  Step '拷贝工具链（398 MB，会慢）'
-  Copy-Dir $mingwSrc $mingwDst
+$toolDirs = @('mingw')
+$pythonSrc = Join-Path $repo 'tools\python'
+if (Test-Path -LiteralPath (Join-Path $pythonSrc 'python.exe')) {
+  $toolDirs += 'python'
 } else {
-  Step '联接工具链（不拷贝；分发时加 -CopyTools）'
-  New-Item -ItemType Junction -Path $mingwDst -Target $mingwSrc | Out-Null
+  Write-Host '[pack] 没有 tools\python：包里不带 Python（跑一次 fetch_tools.ps1 可生成）'
+}
+if ($CopyTools) {
+  Step "拷贝工具链（$($toolDirs -join ' + ')，398 MB+，会慢）"
+  foreach ($dir in $toolDirs) { Copy-Dir (Join-Path $repo "tools\$dir") (Join-Path $toolsOut $dir) }
+} else {
+  Step "联接工具链（$($toolDirs -join ' + ')；不拷贝，分发时加 -CopyTools）"
+  foreach ($dir in $toolDirs) {
+    $dst = Join-Path $toolsOut $dir
+    if (Test-Path -LiteralPath $dst) { (Get-Item -LiteralPath $dst).Delete() }
+    New-Item -ItemType Junction -Path $dst -Target (Join-Path $repo "tools\$dir") | Out-Null
+  }
 }
 
 # ── 6. 诊断启动器 ──────────────────────────────────────
