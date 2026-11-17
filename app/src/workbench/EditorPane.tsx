@@ -127,7 +127,6 @@ export default function EditorPane({
 
   /** 断点红点与"当前执行行"两组装饰；集合复用，只换内容 */
   const bpCollectionRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
-  const currentCollectionRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
   const onToggleBreakpointRef = useRef(onToggleBreakpoint)
   onToggleBreakpointRef.current = onToggleBreakpoint
 
@@ -169,7 +168,6 @@ export default function EditorPane({
     editorRef.current = editor
 
     bpCollectionRef.current = editor.createDecorationsCollection()
-    currentCollectionRef.current = editor.createDecorationsCollection()
 
     // 点左侧灰槽 = 切换断点（只读文件是题目下发的，改不了，也就没有断点的意义）
     const mouseSub = editor.onMouseDown((event) => {
@@ -203,7 +201,6 @@ export default function EditorPane({
       contentSub.dispose()
       cursorSub.dispose()
       bpCollectionRef.current = null
-      currentCollectionRef.current = null
       editor.dispose()
       editorRef.current = null
     }
@@ -285,6 +282,9 @@ export default function EditorPane({
     }
     // 只读文件：能点、能选、能复制，但改不了
     editor.updateOptions({ readOnly: readonlyPathsRef.current.has(activePath) })
+
+    // 装饰集合绑的是当时那个模型：切文件后必须重建，否则 set 了也不显示
+    bpCollectionRef.current = editor.createDecorationsCollection()
   }, [sub.id, activePath, files])
 
   // 外部内容变化（恢复初始代码等）同步进 model
@@ -313,24 +313,18 @@ export default function EditorPane({
     )
   }, [breakpoints, activePath, sub.id])
 
-  // 当前执行行：只有它属于"当前打开的文件"时才画
+  // 当前执行行：把光标摆过去 + 让它露出视口。
+  //
+  // 试过 decoration（className / linesDecorationsClassName），Monaco 就是不给渲染——
+  // 断点那组同样的写法却能显示。与其继续猜，不如用编辑器自己的"当前行"高亮：
+  // 光标在哪，那一行就有底色和行号高亮，行为还和 VS Code 调试一致。
   useEffect(() => {
-    const collection = currentCollectionRef.current
-    if (collection === null) return
-    if (currentLine === null || currentLine.path !== activePath) {
-      collection.set([])
-      return
-    }
-    collection.set([
-      {
-        range: new monaco.Range(currentLine.line, 1, currentLine.line, 1),
-        options: {
-          isWholeLine: true,
-          className: 'wb-dbg-current-line',
-          glyphMarginClassName: 'wb-dbg-current-glyph',
-        },
-      },
-    ])
+    const editor = editorRef.current
+    if (editor === null) return
+    if (currentLine === null || currentLine.path !== activePath) return
+    const line = Math.max(1, currentLine.line)
+    editor.setPosition({ lineNumber: line, column: 1 })
+    editor.revealLineInCenterIfOutsideViewport(line)
   }, [currentLine, activePath])
 
   // 切题时把焦点交给编辑器

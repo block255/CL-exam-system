@@ -1133,18 +1133,6 @@
   margin-top: 6px;
 }
 
-/* 当前执行行：整行淡黄底 + 灰槽里一个箭头 */
-.wb-dbg-current-line {
-  background: rgba(255, 214, 0, 0.16);
-}
-.wb-dbg-current-glyph::before {
-  content: '▸';
-  color: #ffd600;
-  font-size: 11px;
-  line-height: 22px;
-  margin-left: 4px;
-}
-
 /* 调试态的工具条：和"运行测试"那套区分开 */
 .wb-runbar.is-debug .wb-run-label {
   color: #ffd600;
