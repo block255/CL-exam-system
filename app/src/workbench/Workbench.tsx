@@ -125,13 +125,16 @@ export default function Workbench({
   }, [])
   const remaining = useMemo(() => remainingSec(endAt, offsetMs), [endAt, offsetMs, beat])
 
-  // 切题：停掉上一个运行，清空面板内容与波浪线
+  // 切题：停掉上一个运行、收掉调试会话，清空面板内容与波浪线
   useEffect(() => {
     run.stop()
     run.reset()
+    // 调试会话跟着题目走：不收掉的话适配器还攥着上一题的进程，
+    // 工具条会指着上一题的文件（main.cpp:8），而界面已经在看另一道题
+    void dbg.stop()
     editorApiRef.current?.setMarkers([])
     setFileMode('workspace')
-    // run.stop / run.reset 都是稳定引用，这里只跟题号走
+    // run.stop / run.reset / dbg.stop 都是稳定引用，这里只跟题号走
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentQuestionId])
 

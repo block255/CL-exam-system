@@ -1,0 +1,133 @@
+{
+  "schema": 2,
+  "contract": "paper",
+  "examId": "sample-multi",
+  "title": "样卷 · 两题切换（测试用）",
+  "durationMin": 60,
+  "policy": {
+    "compile": true,
+    "run": true,
+    "test": true,
+    "hint": false,
+    "completion": false,
+    "paste": false,
+    "debug": true,
+    "drawer": false,
+    "diagnostics": "all",
+    "diff": "detail",
+    "languages": [
+      "cpp",
+      "python"
+    ]
+  },
+  "assets": [],
+  "sections": [
+    {
+      "id": "part-code",
+      "title": "一、编程题",
+      "access": "open",
+      "questions": [
+        {
+          "id": "cpp1",
+          "title": "统计大写字母（C++）",
+          "score": 20,
+          "editor": "on",
+          "content": [
+            {
+              "kind": "text",
+              "md": "实现函数 `int count_upper(const std::string &s)`，返回字符串中大写字母的个数。"
+            },
+            {
+              "kind": "text",
+              "md": "样例输入：`AbC123dE`，样例输出：`3`。"
+            }
+          ],
+          "subs": [
+            {
+              "id": "cpp1-1",
+              "prompt": "在右侧编辑器中完成",
+              "score": 20,
+              "answer": {
+                "kind": "code",
+                "language": "cpp",
+                "entryFile": "main.cpp",
+                "compileArgs": [
+                  "-std=c++17",
+                  "-Wall"
+                ],
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.cpp",
+                    "content": "#include <iostream>\n#include <string>\n#include \"util.h\"\n\nint main() {\n    std::string s;\n    if (!(std::cin >> s)) return 0;\n    std::cout << count_upper(s) << std::endl;\n    return 0;\n}\n",
+                    "role": "editable"
+                  },
+                  {
+                    "path": "util.h",
+                    "content": "#pragma once\n\n#include <string>\n\nint count_upper(const std::string &s);\n",
+                    "role": "readonly"
+                  },
+                  {
+                    "path": "util.cpp",
+                    "content": "#include \"util.h\"\n\nint count_upper(const std::string &s)\n{\n    int n = 0;\n    for (std::size_t i = 0; i < s.size(); i++) {\n        /* TODO: 如果 s[i] 是大写字母，n 加一 */\n    }\n    return n;\n}\n",
+                    "role": "editable"
+                  }
+                ],
+                "presets": [
+                  {
+                    "name": "样例 1",
+                    "stdin": "AbC123dE\n",
+                    "expectedStdout": "3\n"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "py1",
+          "title": "两数之和（Python）",
+          "score": 20,
+          "editor": "on",
+          "content": [
+            {
+              "kind": "text",
+              "md": "读入一行两个整数，输出它们的和。"
+            },
+            {
+              "kind": "text",
+              "md": "样例输入：`3 4`，样例输出：`7`。"
+            }
+          ],
+          "subs": [
+            {
+              "id": "py1-1",
+              "prompt": "在右侧编辑器中完成",
+              "score": 20,
+              "answer": {
+                "kind": "code",
+                "language": "python",
+                "entryFile": "main.py",
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.py",
+                    "content": "def add(a, b):\n    # TODO: 返回 a + b\n    return 0\n\n\ndef main():\n    line = input().split()\n    a, b = int(line[0]), int(line[1])\n    print(add(a, b))\n\n\nif __name__ == \"__main__\":\n    main()\n",
+                    "role": "editable"
+                  }
+                ],
+                "presets": [
+                  {
+                    "name": "样例 1",
+                    "stdin": "3 4\n",
+                    "expectedStdout": "7\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
