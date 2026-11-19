@@ -37,9 +37,18 @@
       "id": "client",
       "name": "本体（桌面）",
       "group": "client",
-      "hint": "绿色目录里的 exe；会在端口复用已运行的引擎",
+      "hint": "绿色目录里的 exe；会在端口复用已运行的引擎。两个变体二选一",
       "kind": "exe",
       "entry": "${RUN}/client/HUST-Exam-Client.exe",
+      "variants": [
+        { "id": "release", "name": "正常版", "entry": "${RUN}/client/HUST-Exam-Client.exe" },
+        {
+          "id": "debug",
+          "name": "debug 版",
+          "entry": "${RUN}/client-debug/HUST-Exam-Client-Debug.exe",
+          "env": { "HUST_EXAM_DATA": "${REPO}/_cache/client-data-debug" }
+        }
+      ],
       "env": { "HUST_EXAM_DATA": "${REPO}/_cache/client-data" },
       "port": 5731,
       "health": "http://127.0.0.1:5731/health"
@@ -86,7 +95,7 @@
       "name": "打包绿色目录",
       "hint": "构建前端与壳，产物打到 ${RUN}\\client",
       "command": "powershell",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${REPO}/scripts/pack_client.ps1", "-OutDir", "${RUN}/client"]
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${REPO}/scripts/pack_client.ps1", "-OutDir", "${RUN}/client${EDITION_SUFFIX}", "-Edition", "${EDITION}"]
     },
     {
       "id": "batch",

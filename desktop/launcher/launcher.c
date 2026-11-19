@@ -6,7 +6,9 @@
  * 都来不及跑，只能由外面这一层来兜。
  *
  * 行为：
- *   1. 正常带沙箱启动 `HUST-Exam-Client-App.exe`
+ *   1. 正常带沙箱启动同一目录下的 `<自己的名字>-App.exe`
+ *      （正常版 `HUST-Exam-Client.exe` → `HUST-Exam-Client-App.exe`，
+ *        debug 版 `HUST-Exam-Client-Debug.exe` → `HUST-Exam-Client-Debug-App.exe`）
  *   2. 若退出码是 0x80000003（沙箱起不来）或 0xC0000005（启动期崩溃），
  *      设 HUST_EXAM_NO_SANDBOX=1 并加 --no-sandbox 重试一次
  *      —— 应用读到这个环境变量会在界面底部挂一条"已降级运行"的提示，不静默降级
@@ -18,20 +20,25 @@
 
 /* 用 winnt.h 里的 STATUS_BREAKPOINT / STATUS_ACCESS_VIOLATION，别自己再定义（会重定义告警） */
 
-static void exe_path(wchar_t *out, int cap, const wchar_t *suffix)
+static void app_exe_path(wchar_t *out, int cap)
 {
     wchar_t self[MAX_PATH];
+    int dot;
+    int i;
+
     GetModuleFileNameW(NULL, self, MAX_PATH);
 
-    /* 取最后一个反斜杠，截出目录 */
-    int cut = -1;
-    for (int i = 0; self[i] != 0; i++) {
-        if (self[i] == L'\\') cut = i;
+    /* 找最后一个点，但只在最后一段文件名里找：目录名里的点不算 */
+    dot = -1;
+    for (i = 0; self[i] != 0; i++) {
+        if (self[i] == L'\\' || self[i] == L'/') dot = -1;
+        else if (self[i] == L'.') dot = i;
     }
-    self[cut + 1] = 0;
+    if (dot < 0) dot = i;   /* 没有扩展名：整段保留，直接接后缀 */
 
+    self[dot] = 0;
     lstrcpynW(out, self, cap);
-    lstrcatW(out, suffix);
+    lstrcatW(out, L"-App.exe");
 }
 
 static DWORD run_app(const wchar_t *exe, wchar_t *cmdline, BOOL no_sandbox)
@@ -70,7 +77,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmdline, int show)
     (void)hPrev;
     (void)show;
 
-    exe_path(exe, MAX_PATH, L"HUST-Exam-Client-App.exe");
+    app_exe_path(exe, MAX_PATH);
 
     lstrcpynW(base, L"\"", 32768);
     lstrcatW(base, exe);

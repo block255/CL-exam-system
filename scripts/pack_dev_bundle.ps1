@@ -7,11 +7,12 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipRuntime   # 复用运行时，只换应用
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipBuild     # 复用前端产物
 #
-# 包内形状（现在只有这三个程序；client-debug / editor / grader 等实现后再加）：
+# 包内形状（现在是这四个目录；editor / grader 实现后再加）：
 #
 #   hust-exam-dev\
 #   ├─ console\     控制台（壳 + 后端 + 页面）           ← pack_console.ps1
 #   ├─ client\      客户端正常版（工具链**真拷贝**）      ← pack_client.ps1 -CopyTools
+#   ├─ client-debug\ 客户端 debug 版（策略面板 + 退出全屏锁定）← pack_client.ps1 -CopyTools -Edition debug
 #   ├─ server\      服务端（管理端壳 + 页面 + 后端）      ← pack_admin.ps1
 #   ├─ samples\     样卷与名单
 #   ├─ start-console.cmd
@@ -53,6 +54,7 @@ if ($OutDir.TrimEnd('\') -eq $repo.TrimEnd('\')) { throw '大包不能就是仓�
 
 $consoleDir = Join-Path $OutDir 'console'
 $clientDir = Join-Path $OutDir 'client'
+$clientDebugDir = Join-Path $OutDir 'client-debug'
 $serverDir = Join-Path $OutDir 'server'
 $samplesDir = Join-Path $OutDir 'samples'
 
@@ -72,6 +74,11 @@ Step '1/3 控制台（壳 + 后端 + 页面）'
 
 Step '2/3 客户端（正常版，工具链真拷贝 —— junction 搬走会断链）'
 & (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDir -CopyTools @clientArg
+
+# debug 版**总是重新构建**：前端与壳的产物是按版本编出来的，复用正常版那就是发错包
+# （自检里那条"分发版搜不到面板标记"会当场把它拦下）。代价是工具链要拷第二份（约 400 MB）。
+Step '2b/3 客户端（debug 版：策略面板 + 退出全屏锁定 + 留痕）'
+& (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDebugDir -CopyTools -Edition debug
 
 Step '3/3 服务端（管理端壳 + 页面 + 后端单文件）'
 & (Join-Path $PSScriptRoot 'pack_admin.ps1') -OutDir $serverDir -NoShortcut @runtimeArg
@@ -144,11 +151,17 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
  管理端    server\data\、server\profile\
  **拷走整个文件夹 = 带走数据。**
 
+两个客户端版本
+----------------
+  client\        正常版：行为与分发版一致，学生用这个
+  client-debug\  debug 版：从左下角的「调试」面板改策略、退出全屏锁定；
+                 它改过的卷会在交卷包里留痕（debugOverride），别拿它的成绩当真
+  两者都占 5731，**不要同时开**（控制台里那张客户端卡是二选一下拉）
+
 这一版没有的东西（别当成坏了）
 ----------------
  · 补全 / 悬停 / 跳转：代码在，clangd / pyright 还没打进客户端包
  · 判题器、试卷编辑器（代码为零，各有设计）
- · debug 版客户端（正常版只有一份）
  · 首页的「检查更新」按钮
 
 出问题看哪里
@@ -167,6 +180,7 @@ $fail = New-Object System.Collections.Generic.List[string]
 $exes = @(
   @{ Path = (Join-Path $consoleDir 'runtime\HUST-Exam-Console.exe'); What = '控制台壳' },
   @{ Path = (Join-Path $clientDir 'HUST-Exam-Client.exe'); What = '客户端入口' },
+  @{ Path = (Join-Path $clientDebugDir 'HUST-Exam-Client-Debug.exe'); What = '客户端 debug 版入口' },
   @{ Path = (Join-Path $serverDir 'runtime\HUST-Exam-Admin.exe'); What = '服务端（管理端）壳' }
 )
 foreach ($item in $exes) {
@@ -230,6 +244,7 @@ $devRoots = @($repo, $workspace, 'C:\Users\')
 $scanDirs = @(
   (Join-Path $consoleDir 'app'),
   (Join-Path $clientDir 'resources\app'),
+  (Join-Path $clientDebugDir 'resources\app'),
   (Join-Path $serverDir 'app')
 )
 foreach ($dir in $scanDirs) {
@@ -254,7 +269,7 @@ if ($fail.Count -gt 0) {
 
 # ── 5. 收尾 ────────────────────────────────────────────
 $total = 0
-foreach ($dir in @('console', 'client', 'server', 'samples')) {
+foreach ($dir in @('console', 'client', 'client-debug', 'server', 'samples')) {
   $full = Join-Path $OutDir $dir
   if (-not (Test-Path -LiteralPath $full)) { continue }
   $sum = (Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum

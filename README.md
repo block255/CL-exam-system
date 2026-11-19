@@ -8,7 +8,7 @@
 > **判题器与试卷编辑器还没有代码**（各三份设计已定稿）。
 > **开发测试版大包**（`scripts\pack_dev_bundle.ps1`）已打完并搬走验过全链路；
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，但 clangd / pyright 还没打进客户端包；
-> **debug 版客户端**（策略面板 + 退出全屏锁定 + 留痕）还没做。
+> **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
 >
 > 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261119.md)。
 

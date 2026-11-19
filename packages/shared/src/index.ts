@@ -533,6 +533,38 @@ export function withPolicyField<K extends PolicyField>(
   return normalizePolicy(out)
 }
 
+/** 12 个策略变量的**人话名**：调试面板与编辑器的策略行都读这一份，别各写一套 */
+export const POLICY_LABELS: Record<PolicyField, string> = {
+  compile: '允许编译',
+  run: '允许运行',
+  test: '允许跑可见样例',
+  hint: '语言智能（补全 / 悬停 / 跳转）',
+  completion: '补全',
+  paste: '允许粘贴',
+  debug: '允许调试',
+  drawer: '草稿抽屉',
+  gate: '阶段门控',
+  diagnostics: '编译细节',
+  diff: '比对细节',
+  languages: '可用语言',
+}
+
+/**
+ * 这一项**为什么不生效**：沿依赖链往上找，返回最近的那个关着的上游；都开着返回 `null`。
+ *
+ * 界面上只说"灰了"等于没写 —— 读不出原因的人会去改错那一项
+ * （判据见 `notes/design/客户端/功能与策略.md` §11）。
+ */
+export function whyOff(policy: ExamPolicy, field: PolicyField): PolicyField | null {
+  let dep = dependsOn(field)
+  let guard = 0
+  while (dep !== undefined && guard++ <= POLICY_DEPENDS.length) {
+    if (!policyFieldOn(policy, dep)) return dep
+    dep = dependsOn(dep)
+  }
+  return null
+}
+
 /** 附件引用：试卷里附带的图片 / 数据文件。（一期未实现，字段先留） */
 export interface AssetRef {
   id: string
@@ -751,6 +783,14 @@ export type AnswerValue =
   | { kind: 'blank'; value: string[] }
   | { kind: 'code'; language: string; entryFile?: string; files: SubmittedFile[] }
 
+/**
+ * 客户端版本：`release` = 发给学生的正常版；`debug` = 带调试面板的内部版，不进考场。
+ *
+ * 它是**编译期常量**（`__EDITION__`），不是运行时开关：分发版里 debug 代码被整块剔除
+ * （ADR-040 / ADR-041）。
+ */
+export type Edition = 'release' | 'debug'
+
 export type AuditEventType =
   | 'run'
   | 'policy-blocked'
@@ -760,6 +800,10 @@ export type AuditEventType =
   | 'focus-lost'
   /** 区段锁定 */
   | 'gate-locked'
+  /** debug 版改了策略覆盖（每次改都记一条） */
+  | 'policy-override'
+  /** debug 版退出了全屏锁定 */
+  | 'kiosk-unlocked'
 
 /** 审计事件：运行测试、被拦下的操作、切屏、区段锁定等。 */
 export interface AuditEvent {
@@ -790,6 +834,13 @@ export interface SubmissionPackage {
   /** 客户端交卷时刻；**只作参考**，权威时间由服务端盖 */
   submittedAt: string
   reason: 'manual' | 'timeup'
+  /** 哪个版本交的。老客户端没有这个字段 → 一律按 `release` 看 */
+  edition?: Edition
+  /**
+   * 这一场真的用过 debug 能力。**没有这个字段 = 当时没有任何覆盖**，
+   * 所以 `policySnapshot` 就是那台机器的真实策略（ADR-041）
+   */
+  debugOverride?: { policy: boolean; unlocked: boolean }
   client: ClientInfo
   /** 交卷时刻生效的完整策略，事后复盘用 */
   policySnapshot?: ExamPolicy

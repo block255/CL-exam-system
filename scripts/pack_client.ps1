@@ -6,13 +6,14 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -CopyTools     # 工具链真拷贝（给别的机器）
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -SkipBuild     # 复用已有产物，只重装目录
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -Edition debug  # debug 版：HUST-Exam-Client-Debug.exe + dist-client-debug\
 #
 # 为什么默认**目录联接**而不是拷贝工具链：tools\mingw 有 398 MB / 4344 个文件，
 # 每次构建都拷一遍太慢。要拿出去分发时加 -CopyTools。
 #
 # 目录形状（Electron 的约定：exe 旁边的 resources\app 就是应用根）：
 #   dist-client\
-#   ├─ HUST-Exam-Client.exe        ← 由 electron.exe 改名而来
+#   ├─ HUST-Exam-Client.exe        ← 由 electron.exe 改名而来（debug 版是 HUST-Exam-Client-Debug.exe）
 #   ├─ *.dll / locales / resources\default_app.asar ...
 #   ├─ resources\
 #   │  ├─ app\
@@ -27,14 +28,24 @@
 param(
   [string]$OutDir = '',
   [switch]$CopyTools,
-  [switch]$SkipBuild
+  [switch]$SkipBuild,
+  # release = 发给学生的正常版；debug = 带调试面板的内部版（ADR-040）。
+  # 它只做一件事：设一个环境变量。前端（vite）与壳（esbuild）各读一次，两边不会分叉。
+  [ValidateSet('release', 'debug')][string]$Edition = 'release'
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
 $repo = Split-Path -Parent $PSScriptRoot
-if ($OutDir -eq '') { $OutDir = Join-Path $repo 'dist-client' }
+
+# 版本：一次设好，vite（app/vite.config.ts）与 esbuild（desktop/build.mjs）各读一次
+$env:HUST_EXAM_EDITION = $Edition
+$suffix = if ($Edition -eq 'debug') { '-Debug' } else { '' }
+$exeName = "HUST-Exam-Client$suffix.exe"
+$appExeName = "HUST-Exam-Client$suffix-App.exe"
+$dirName = if ($Edition -eq 'debug') { 'dist-client-debug' } else { 'dist-client' }
+if ($OutDir -eq '') { $OutDir = Join-Path $repo $dirName }
 
 function Step([string]$text) { Write-Host "`n[pack] $text" -ForegroundColor Cyan }
 function Copy-Dir([string]$from, [string]$to) {
@@ -76,8 +87,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $electronDist 'electron.exe'))) {
 }
 Copy-Dir $electronDist $OutDir
 # Electron 本体改名成 -App：对外的 HUST-Exam-Client.exe 是下面编译的启动器
-# （启动器负责"沙箱起不来就降级重试一次"，见 desktop\launcher\launcher.c）
-Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Path $OutDir 'HUST-Exam-Client-App.exe')
+# （启动器按**自己的名字**算 -App.exe，所以两个版本共用同一份 launcher.c）
+Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Path $OutDir $appExeName)
 
 Step '编译启动器（用随包 gcc）'
 $gcc = Join-Path $repo 'tools\mingw\bin\gcc.exe'
@@ -91,7 +102,7 @@ New-Item -ItemType Directory -Force -Path $launcherBuild | Out-Null
 $launcherExe = Join-Path $launcherBuild 'HUST-Exam-Client.exe'
 & $gcc -O2 -municode -mwindows -o $launcherExe (Join-Path $repo 'desktop\launcher\launcher.c')
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（gcc 退出码 $LASTEXITCODE）" }
-Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $OutDir 'HUST-Exam-Client.exe') -Force
+Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $OutDir $exeName) -Force
 
 # ── 4. 应用目录 ────────────────────────────────────────
 $app = Join-Path $OutDir 'resources\app'
@@ -200,19 +211,21 @@ $diagnose = @'
 @echo off
 cd /d "%~dp0"
 echo Running Electron directly (no launcher, no fallback)...
-start /wait "" "%~dp0HUST-Exam-Client-App.exe" --enable-logging=file --log-file="%~dp0chrome-debug.log" %*
+start /wait "" "%~dp0__APP__" --enable-logging=file --log-file="%~dp0chrome-debug.log" %*
 echo.
 echo Exit code: %ERRORLEVEL%   ^(0 = ok, -2147483645 = chromium sandbox could not start^)
 echo Logs: %LOCALAPPDATA%\hust-exam-client\logs
 pause
 '@
+# 单引号 here-string 不展开变量，所以名字用占位符换（debug 版要指向 -Debug-App.exe）
+$diagnose = $diagnose.Replace('__APP__', $appExeName)
 Set-Content -LiteralPath (Join-Path $OutDir 'diagnose.cmd') -Value $diagnose -Encoding ascii
 
 # ── 7. 自检 ────────────────────────────────────────────
 Step '自检'
 $checks = @(
-  'HUST-Exam-Client.exe',
-  'HUST-Exam-Client-App.exe',
+  $exeName,
+  $appExeName,
   'resources\app\main.cjs',
   'resources\app\preload.cjs',
   'resources\app\package.json',
@@ -232,10 +245,27 @@ foreach ($rel in $checks) {
 }
 if ($missing.Count -gt 0) { throw ("自检失败，缺少：" + ($missing -join '、')) }
 
+# 版本裁剪（ADR-040 的判据，也是这条最容易悄悄坏的地方）：面板上的字只许出现在 debug 版。
+# release 里搜得到 = 没剔干净；debug 里搜不到 = `__EDITION__` 没传进去（前端与壳两处都要看）。
+$marker = '退出全屏锁定'
+$webAssets = Join-Path $OutDir 'resources\app\web\assets'
+$hits = 0
+if (Test-Path -LiteralPath $webAssets) {
+  $hits = (Get-ChildItem -LiteralPath $webAssets -Filter '*.js' -ErrorAction SilentlyContinue |
+    Select-String -Pattern $marker -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
+}
+if ($Edition -eq 'debug' -and $hits -eq 0) {
+  throw "debug 版产物里搜不到「$marker」——调试面板没打进去（HUST_EXAM_EDITION 没传到 vite？）"
+}
+if ($Edition -eq 'release' -and $hits -gt 0) {
+  throw "分发版产物里搜得到「$marker」（$hits 处）——debug 代码没被剔干净"
+}
+Write-Host "[pack] 版本裁剪核对：$Edition 版 · 面板标记 $hits 处" -ForegroundColor Green
+
 $sizeMb = [math]::Round(((Get-ChildItem -LiteralPath $OutDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB, 1)
 Write-Host ""
-Write-Host "[pack] 完成：$OutDir" -ForegroundColor Green
+Write-Host "[pack] 完成：$OutDir（$Edition 版）" -ForegroundColor Green
 Write-Host "[pack] 体积约 $sizeMb MB（工具链联接时不含其 398 MB）"
-Write-Host "[pack] 双击：$(Join-Path $OutDir 'HUST-Exam-Client.exe')"
+Write-Host "[pack] 双击：$(Join-Path $OutDir $exeName)"
 
 exit 0

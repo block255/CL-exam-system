@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ExamPolicy, PolicyField, Question } from '@hust-exam/shared'
 import { recordAudit } from './audit/audit'
+import Dock from './devtools/Dock'
 import EndedPage from './pages/EndedPage'
 import HomePage from './pages/HomePage'
 import LockNotice from './pages/LockNotice'
@@ -7,9 +9,11 @@ import LoginPage from './pages/LoginPage'
 import SubmittedPage from './pages/SubmittedPage'
 import SubmittingPage from './pages/SubmittingPage'
 import WaitingPage from './pages/WaitingPage'
-import { onCloseBlocked, onFocusLost, setLocked } from './shell'
+import { IS_DEBUG } from './edition'
+import { policyOf } from './policy/policy'
 import { shouldLock } from './session/lock'
 import { useSession } from './session/useSession'
+import { onCloseBlocked, onFocusLost, setLocked } from './shell'
 import ShellBanner from './shell/ShellBanner'
 import Workbench from './workbench/Workbench'
 
@@ -28,6 +32,9 @@ import Workbench from './workbench/Workbench'
  *
  * **全屏锁定也挂在这里**：它只看 `phase`，属于"按状态决定外壳行为"，不属于任何一页
  * （规格见 notes/design/客户端/全屏锁定.md）。
+ *
+ * **debug 版的三样也都挂在这里**（分发版会被整块剔掉，ADR-040）：本地策略覆盖、
+ * 退出全屏锁定、左下角的调试面板。面板挂在 `App` 而不是答题页，因为锁定从登录页就开始了。
  */
 export default function App() {
   const session = useSession()
@@ -38,13 +45,39 @@ export default function App() {
   /** 转成计数：学生点两次 X，这句话要出现两次 */
   const [closeBlocked, setCloseBlocked] = useState(0)
 
-  // 进入登录页就锁、回首页/交完卷就解。浏览器里 setLocked 是空操作
+  // ── debug 版：本地策略覆盖 + 退出全屏锁定 ────────────────
+  /** 本地覆盖层（只活在内存里：刷新即回试卷设定，§11） */
+  const [override, setOverride] = useState<Partial<ExamPolicy>>({})
+  /** 这一场动过覆盖没有（**一旦为真不再回落**：中途撤销也算动过，留痕宁可多记） */
+  const [overrideUsed, setOverrideUsed] = useState(false)
+  /** 退出过全屏锁定没有（同样一次置真：切题、换阶段都不再上锁） */
+  const [lockOff, setLockOff] = useState(false)
+  /** 当前题（工作台报上来的）：面板要按它算"题目级"来源层 */
+  const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null)
+
+  const changeOverride = useCallback(
+    (field: PolicyField, value: ExamPolicy[PolicyField] | undefined) => {
+      setOverride((prev) => {
+        const next: Partial<ExamPolicy> = { ...prev }
+        if (value === undefined) delete next[field]
+        else (next as Record<string, unknown>)[field] = value
+        return next
+      })
+      setOverrideUsed(true)
+    },
+    [],
+  )
+
+  const unlockKiosk = useCallback(() => setLockOff(true), [])
+
+  // 进入登录页就锁、回首页/交完卷就解。浏览器里 setLocked 是空操作。
+  // debug 版退出过锁定之后（`lockOff`）本次运行不再上锁——这也是"调试卷"的一部分。
   useEffect(() => {
-    const next = shouldLock(phase)
+    const next = shouldLock(phase) && !lockOff
     if (next === lockedRef.current) return
     lockedRef.current = next
     setLocked(next)
-  }, [phase])
+  }, [phase, lockOff])
 
   // 锁定期间点关闭：壳已经把窗口拦下了，界面负责说话
   useEffect(() => onCloseBlocked(() => setCloseBlocked((count) => count + 1)), [])
@@ -52,6 +85,11 @@ export default function App() {
   // 锁定期间切屏：只记录，界面上什么都不显示
   useEffect(() => onFocusLost(() => recordAudit('focus-lost')), [])
 
+  /** 面板要的"生效策略 + 来源层"；分发版里这个 useMemo 返回 null，Dock 也不存在 */
+  const debugView = useMemo(
+    () => (IS_DEBUG ? policyOf(paper, currentQuestion, override) : null),
+    [paper, currentQuestion, override],
+  )
   /**
    * "考试中但没有卷"不是一个能渲染的状态（工作台要 paper + student）。
    * 以前这里会一路掉到首页，而首页只说"正在连接"，还会把待考页的补拉轮询一起卸载掉
@@ -74,7 +112,16 @@ export default function App() {
         offsetMs={offsetMs}
         notice={inExamError ?? notice}
         forceSubmitAt={forceSubmitAt}
-        onSubmit={(examState, reason) => void session.submit(examState, reason)}
+        policyOverride={IS_DEBUG ? override : undefined}
+        onCurrentQuestion={IS_DEBUG ? setCurrentQuestion : undefined}
+        onSubmit={(examState, reason) =>
+          void session.submit(
+            examState,
+            reason,
+            // 交卷时把"这一场用过 debug 能力"一并交上去（留痕，ADR-041）
+            IS_DEBUG ? { override, overrideUsed, unlocked: lockOff } : undefined,
+          )
+        }
       />
     ) : phase === 'ended' ? (
       <EndedPage exam={exam} />
@@ -93,6 +140,15 @@ export default function App() {
       <ShellBanner />
       <LockNotice trigger={closeBlocked} />
       {page}
+      {IS_DEBUG && debugView !== null ? (
+        <Dock
+          view={debugView}
+          override={override}
+          onOverrideChange={changeOverride}
+          lockOff={lockOff}
+          onUnlock={unlockKiosk}
+        />
+      ) : null}
     </>
   )
 }

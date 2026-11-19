@@ -13,7 +13,6 @@
  *   3. 待考/考试期每 10 秒一次心跳：校时 + 收指令 + 报位置 + 拿最新时间轴
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { mergePolicy } from '@hust-exam/shared'
 import type {
   ExamInfo,
   ExamMeta,
@@ -24,6 +23,7 @@ import type {
   Student,
   SubmitReceipt,
 } from '@hust-exam/shared'
+import { policyOf } from '../policy/policy'
 import { bestSample, isStarted, offsetOf, type TimeSample } from './clock'
 import { PROBE_MS, shouldDropToHome, submitOfflineOf } from './connectivity'
 import { flushBeforeLeaving } from './flush'
@@ -119,8 +119,17 @@ export interface Session {
   enterExam(): void
   /** 还没拉到卷时（被 too-early 挡过），由待考页轮询重试 */
   resumePaper(): Promise<void>
-  /** 交卷。需要当前作答状态，由调用方（考试页）给。 */
-  submit(examState: ExamState, reason: 'manual' | 'timeup'): Promise<void>
+  /**
+   * 交卷。需要当前作答状态，由调用方（考试页）给。
+   *
+   * `debug` **只有 debug 版会传**：本地策略覆盖（并进 `policySnapshot`）与留痕
+   * （`debugOverride`，见 ADR-041）。分发版里这个参数永远是 `undefined`。
+   */
+  submit(
+    examState: ExamState,
+    reason: 'manual' | 'timeup',
+    debug?: { override: Partial<ExamPolicy>; overrideUsed: boolean; unlocked: boolean },
+  ): Promise<void>
   /** 丢弃一场残留（删它的存档与编译产物） */
   discardStale(examId: string): Promise<void>
 }
@@ -385,7 +394,11 @@ export function useSession(): Session {
    * （`客户端/流程与状态.md` §6.2/6.3）。
    */
   const submit = useCallback(
-    async (examState: ExamState, reason: 'manual' | 'timeup') => {
+    async (
+      examState: ExamState,
+      reason: 'manual' | 'timeup',
+      debug?: { override: Partial<ExamPolicy>; overrideUsed: boolean; unlocked: boolean },
+    ) => {
       const { paper, student, exam } = state
       if (paper === null || student === null || exam === null) {
         setState((s) => ({ ...s, error: { scope: 'inExam', text: '交卷失败：会话信息不全' } }))
@@ -415,7 +428,14 @@ export function useSession(): Session {
         state: examState,
         startedAt: state.startedAt ?? new Date().toISOString(),
         reason,
-        policy: policyOf(paper),
+        // 交卷时没有"当前题目"的概念，所以按试卷级算；debug 版的本地覆盖压在最上面。
+        // 这里**必须**用 `policy/policy.ts` 那一份：另写一份就会出现
+        // "面板显示的和交上去的不一样"（以前这里确实有两份）
+        policy: policyOf(paper, null, debug?.override).policy,
+        debugOverride:
+          debug !== undefined && (debug.overrideUsed || debug.unlocked)
+            ? { policy: debug.overrideUsed, unlocked: debug.unlocked }
+            : undefined,
       })
       const packed = packSubmission(built.pkg, built.contents)
       if (!alive()) return
@@ -742,9 +762,4 @@ export function useSession(): Session {
     () => ({ state, login, enterExam, resumePaper, submit, discardStale }),
     [state, login, enterExam, resumePaper, submit, discardStale],
   )
-}
-
-/** 试卷级策略与内置默认合并（题目级覆盖与本地调试覆盖还没做） */
-export function policyOf(paper: Paper): ExamPolicy {
-  return mergePolicy(paper.policy)
 }

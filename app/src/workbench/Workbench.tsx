@@ -1,6 +1,6 @@
 /** 工作台：顶栏 / 左栏 / 题面 / 编辑器 / 底部面板 / 状态栏 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Paper, SourceFile, Student } from '@hust-exam/shared'
+import type { ExamPolicy, Paper, Question, SourceFile, Student } from '@hust-exam/shared'
 import { answerViewOf, codeSubOf, isQuestionAnswered, questionUsesEditor, useExam, type ExamState } from '../state/exam'
 import { remainingSec } from '../session/clock'
 import { registerFlush } from '../session/flush'
@@ -46,6 +46,13 @@ export interface WorkbenchProps {
   forceSubmitAt?: string | null
   /** 交给会话层去打包与上传；考试页不自己发请求 */
   onSubmit: (state: ExamState, reason: 'manual' | 'timeup') => void
+  /**
+   * 本地策略覆盖（**只有 debug 版会传**）：压在试卷级与题目级之上，
+   * 由 `App` 的调试面板改（ADR-040）。分发版里永远是 `undefined`。
+   */
+  policyOverride?: Partial<ExamPolicy>
+  /** 把"当前是哪一题"报给上层：调试面板要按它算题目级来源层 */
+  onCurrentQuestion?: (question: Question | null) => void
 }
 
 export default function Workbench({
@@ -56,6 +63,8 @@ export default function Workbench({
   notice,
   forceSubmitAt = null,
   onSubmit,
+  policyOverride,
+  onCurrentQuestion,
 }: WorkbenchProps) {
   const exam = useExam(paper)
   const { state, current } = exam
@@ -101,8 +110,14 @@ export default function Workbench({
   const question = current?.question ?? null
 
   // ── 生效策略 + 门控 ──────────────────────────────────
-  // 策略：内置默认 < 试卷 < 题目 <（future）本地调试覆盖，合并完只往"关"收敛
-  const policyView = useMemo(() => policyOf(state.paper, question), [state.paper, question])
+  // 策略：内置默认 < 试卷 < 题目 < 本地调试覆盖，合并完只往"关"收敛
+  const policyView = useMemo(
+    () => policyOf(state.paper, question, policyOverride),
+    [state.paper, question, policyOverride],
+  )
+
+  // 面板在 App 那一层（登录页也要能开），题目在这里才知道 → 主动报上去
+  useEffect(() => onCurrentQuestion?.(question), [question, onCurrentQuestion])
   const gateOn = policyView.policy.gate
   const [gateStop, setGateStop] = useState<GateStop | null>(null)
   const [lockedSections, setLockedSections] = useState<string[]>([])
@@ -584,25 +599,28 @@ export default function Workbench({
       }
 
       // 调试键位（沿用 VS Code 习惯；按钮是主入口，这几个给熟手）
-      if (event.key === 'F5') {
+      // **带修饰键的一律不接**：Ctrl+Shift+F10 是 debug 版的「退出全屏锁定」，
+      // 不排除的话按下去会变成"单步跳过"（2026-11-19 加面板时才发现）
+      const plain = !event.ctrlKey && !event.altKey && !event.metaKey
+      if (event.key === 'F5' && plain) {
         event.preventDefault()
         if (event.shiftKey) void current.dbg.stop()
         else if (current.dbg.active) void current.dbg.continueRun()
         else void current.startDebug()
         return
       }
-      if (event.key === 'F9') {
+      if (event.key === 'F9' && plain && !event.shiftKey) {
         event.preventDefault()
         const path = current.activeCodePath
         if (path !== undefined) current.dbg.toggleBreakpoint(path, current.cursor.line)
         return
       }
-      if (event.key === 'F10') {
+      if (event.key === 'F10' && plain && !event.shiftKey) {
         event.preventDefault()
         void current.dbg.stepOver()
         return
       }
-      if (event.key === 'F11') {
+      if (event.key === 'F11' && plain) {
         event.preventDefault()
         if (event.shiftKey) void current.dbg.stepOut()
         else void current.dbg.stepInto()

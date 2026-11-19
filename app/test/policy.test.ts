@@ -11,7 +11,10 @@ import { test } from 'node:test'
 import {
   DEFAULT_POLICY,
   normalizePolicy,
+  POLICY_FIELDS,
+  POLICY_LABELS,
   policyFieldOn,
+  whyOff,
   withPolicyField,
   type ExamPolicy,
 } from '@hust-exam/shared'
@@ -138,4 +141,40 @@ test('本地覆盖压过一切（debug 版用）', () => {
   const view = policyOf(paperWith({ hint: false }), null, { hint: true })
   assert.equal(view.policy.hint, true)
   assert.equal(view.sources.hint, '本地')
+})
+
+// ── 不生效归因（调试面板要说人话）──────────────────────
+
+test('whyOff：completion 因 hint 关闭而不生效', () => {
+  const p = normalizePolicy({ ...base(), hint: false })
+  assert.equal(whyOff(p, 'completion'), 'hint')
+})
+
+test('whyOff：整条链都关时归因到最近的那个上游', () => {
+  const p = normalizePolicy({ ...base(), compile: false })
+  assert.equal(p.test, false, '前提：compile 关掉时 test 跟着关')
+  assert.equal(whyOff(p, 'diff'), 'test', '最近关着的是 test，不是 compile')
+})
+
+test('whyOff：全开时没有原因', () => {
+  const p = { ...base(), hint: true, completion: true, debug: true, drawer: true }
+  for (const field of POLICY_FIELDS) {
+    assert.equal(whyOff(p, field), null, `${field} 全开时不该给出原因`)
+  }
+})
+
+test('whyOff：自己关掉不算"不生效"，原因只指上游', () => {
+  const p = normalizePolicy({ ...base(), paste: false })
+  assert.equal(whyOff(p, 'paste'), null)
+})
+
+// ── 人话名完备性 ────────────────────────────────────────
+
+test('12 个策略字段都有人话名，且没有多余的键', () => {
+  assert.deepEqual(Object.keys(POLICY_LABELS).sort(), [...POLICY_FIELDS].sort())
+  for (const field of POLICY_FIELDS) {
+    const label = POLICY_LABELS[field]
+    assert.ok(label.trim().length > 0, `${field} 的名字不能为空`)
+    assert.notEqual(label, field, `${field} 不能直接拿英文名当人话名`)
+  }
 })

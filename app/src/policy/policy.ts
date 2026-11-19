@@ -34,13 +34,17 @@ function emptySources(): Record<PolicyField, PolicySourceLabel> {
   return out
 }
 
+/**
+ * 算生效策略。`paper` 可以是 `null`：登录页还没拿到卷时，调试面板照样要能开
+ * （那里的策略只有"内置默认 + 本地覆盖"两层）。
+ */
 export function policyOf(
-  paper: Paper,
+  paper: Paper | null,
   question: Question | null,
   override?: Partial<ExamPolicy>,
 ): PolicyView {
   const layers: Array<[PolicySourceLabel, Partial<ExamPolicy> | undefined]> = [
-    ['试卷', paper.policy],
+    ['试卷', paper?.policy],
     ['题目', question?.policy],
     ['本地', override],
   ]
@@ -54,7 +58,7 @@ export function policyOf(
   }
 
   return {
-    policy: normalizePolicy(mergePolicy(DEFAULT_POLICY, paper.policy, question?.policy, override)),
+    policy: normalizePolicy(mergePolicy(DEFAULT_POLICY, paper?.policy, question?.policy, override)),
     sources,
   }
 }

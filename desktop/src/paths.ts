@@ -13,9 +13,18 @@
  */
 import { app } from 'electron'
 import { join, resolve } from 'node:path'
+import { IS_DEBUG } from './edition'
 
 /** 开发期仓库根：本文件被打包到 `desktop\dist\main.cjs`，往上两级就是仓库 */
 const DEV_REPO = resolve(__dirname, '..', '..')
+
+/**
+ * 数据根目录名：`hust-exam` / `hust-exam-debug`。
+ *
+ * 两个版本**绝不共用** `sessions\`：debug 版会关 gcc 诊断、退全屏锁定，交出来的卷是脏的，
+ * 混进正常版的存档里连"哪份是脏的"都分不出来（ADR-040）。
+ */
+const DATA_DIR = IS_DEBUG ? 'hust-exam-debug' : 'hust-exam'
 
 export interface AppPaths {
   dev: boolean
@@ -51,7 +60,7 @@ export function resolvePaths(homeDir: string): AppPaths {
       toolsRoot: process.env.HUST_EXAM_TOOLS ?? join(DEV_REPO, 'tools'),
       runnerHost: join(DEV_REPO, '_cache', 'runner-host', 'runner-host.exe'),
       // 沙箱里 gcc 的孙子进程只能写工作区 → 开发期数据落在项目 _cache 里（工程配置 §3.1）
-      dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '_cache', 'desktop-data'),
+      dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '_cache', IS_DEBUG ? 'desktop-data-debug' : 'desktop-data'),
       logDir: join(userData, 'logs'),
       userData,
     }
@@ -65,7 +74,7 @@ export function resolvePaths(homeDir: string): AppPaths {
     toolsRoot: join(resources, 'tools'),
     runnerHost: join(resources, 'runner-host.exe'),
     // 正式机器上放 LOCALAPPDATA：机房若开漫游配置，APPDATA 会被同步到服务器导致登录卡死
-    dataRoot: process.env.HUST_EXAM_DATA ?? join(localAppData, 'hust-exam'),
+    dataRoot: process.env.HUST_EXAM_DATA ?? join(localAppData, DATA_DIR),
     logDir: join(userData, 'logs'),
     userData,
   }

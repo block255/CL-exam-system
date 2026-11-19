@@ -14,7 +14,10 @@ import type {
   SubQuestion,
 } from '@hust-exam/shared'
 import type { ExamState } from '../state/exam'
-import { auditEvents } from '../audit/audit'
+// 相对 import 带 `.ts`：`node --test` 里会被直接 import（类型剥离不补扩展名），
+// 而 vite 打包时也认这种写法（tsconfig 开了 allowImportingTsExtensions）
+import { auditEvents } from '../audit/audit.ts'
+import { EDITION } from '../edition.ts'
 import type { SubmissionContents } from './package'
 
 /** 客户端版本，随提交上报 */
@@ -44,6 +47,11 @@ export interface BuildSubmissionInput {
   reason: 'manual' | 'timeup'
   /** 合并后的完整策略（事后复盘"当时允许什么"） */
   policy: ExamPolicy
+  /**
+   * debug 版这一场真用过的覆盖。**没有就不写进包里**——那一份 `policySnapshot`
+   * 才等于那台机器的真实策略（ADR-041）。
+   */
+  debugOverride?: { policy: boolean; unlocked: boolean }
   /** 便于测试注入；缺省用当前时间 */
   now?: Date
 }
@@ -140,6 +148,8 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Buil
     startedAt,
     submittedAt: now.toISOString(),
     reason,
+    // 哪个版本交的：分发版也照写（`release`），判题侧才不用猜
+    edition: EDITION,
     client: {
       version: CLIENT_VERSION,
       platform: typeof navigator === 'undefined' ? 'unknown' : (navigator.platform || 'unknown'),
@@ -152,6 +162,9 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Buil
     events: auditEvents(),
     answers,
   }
+
+  // 只在真用过时写：这个字段的存在本身就是"这份卷的策略不可当环境证据"的标记
+  if (input.debugOverride !== undefined) pkg.debugOverride = input.debugOverride
 
   return { pkg, contents }
 }

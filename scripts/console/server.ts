@@ -25,7 +25,7 @@ import {
 } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
 
@@ -104,6 +104,21 @@ interface ProcDef {
   openUrl?: string
   env?: Record<string, string>
   prepare?: string
+  /**
+   * 同一张卡的**可选变体**（现在只有客户端：正常版 / debug 版）。
+   * 选中项是后端状态：起停都用选中的那一项，刷新页面不丢（`开发控制台.md` §3.2）。
+   */
+  variants?: VariantDef[]
+}
+
+interface VariantDef {
+  id: string
+  name: string
+  /** 覆盖卡片自己的 entry / args / env / port；没写的沿用外层 */
+  entry?: string
+  args?: string[]
+  port?: number
+  env?: Record<string, string>
 }
 
 interface GroupDef {
@@ -165,8 +180,19 @@ const manifest: Manifest = expand(JSON.parse(readFileSync(join(HERE, manifestNam
  * 清单指到 `<大包>\console\client\…`）。错了就当场喊，别等人点了按钮才发现。
  */
 if (manifestName === 'processes.bundle.json') {
-  const missing = manifest.processes
-    .map((def) => /^\$\{BUNDLE\}[/\\]([^/\\]+)/.exec(def.entry ?? '')?.[1])
+  // 注意：清单**已经展开过**（`${BUNDLE}` 换成绝对路径了），所以这里比的是相对位置，
+  // 不能再拿 `${BUNDLE}` 去匹配（那样永远匹配不上，等于这条自检从来没跑过）
+  const entries = manifest.processes.flatMap((def) => [
+    def.entry,
+    ...(def.variants ?? []).map((variant) => variant.entry),
+  ])
+  const missing = entries
+    .map((entry) => {
+      if (entry === undefined) return undefined
+      const rel = relative(BUNDLE_ROOT, entry)
+      if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined
+      return rel.split(/[\\/]/)[0]
+    })
     .filter((segment): segment is string => segment !== undefined)
     .filter((segment, index, all) => all.indexOf(segment) === index)
     .filter((segment) => !existsSync(join(BUNDLE_ROOT, segment)))
@@ -193,11 +219,41 @@ class Proc {
   /** true = 是我们主动停的（不是自己崩的），页面据此显示"已停止"而不是退出码 */
   stoppedByUser = false
   logs: string[] = []
+  /** 选中的变体 id（没有变体的卡片永远是 null） */
+  variant: string | null
 
   // 注意：不能用 TS 的"参数属性"写法（constructor(readonly def: ProcDef)），
   // Node 的类型擦除只做删除、不做转换，那种写法会直接报 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX
   constructor(def: ProcDef) {
     this.def = def
+    this.variant = def.variants?.[0]?.id ?? null
+  }
+
+  /** 选中的变体定义（没有就是 undefined） */
+  get variantDef(): VariantDef | undefined {
+    const id = this.variant
+    return id === null ? undefined : this.def.variants?.find((item) => item.id === id)
+  }
+
+  /** 真正要起的 exe：变体优先，其次卡片自己 */
+  get entry(): string | undefined {
+    return this.variantDef?.entry ?? this.def.entry
+  }
+
+  get args(): string[] {
+    return this.variantDef?.args ?? this.def.args ?? []
+  }
+
+  get env(): Record<string, string> | undefined {
+    const base = this.def.env
+    const extra = this.variantDef?.env
+    if (base === undefined) return extra
+    if (extra === undefined) return base
+    return { ...base, ...extra }
+  }
+
+  get port(): number | undefined {
+    return this.variantDef?.port ?? this.def.port
   }
 
   push(line: string): void {
@@ -256,7 +312,10 @@ function snapshot(): unknown {
         group: def.group ?? '',
         hint: def.hint ?? '',
         implemented: def.implemented !== false,
-        port: def.port ?? null,
+        variants: (def.variants ?? []).map((variant) => ({ id: variant.id, name: variant.name })),
+        /** 当前选中的变体（没有变体就是 null） */
+        selected: p.variant,
+        port: p.port ?? null,
         health: def.health ?? null,
         openUrl: def.openUrl ?? null,
         prepare: def.prepare ?? null,
@@ -298,8 +357,32 @@ function broadcastState(): void {
  * → 客户端、管理端这些 Electron 程序被当成 Node 跑，把 app 目录当脚本 → 立刻退出。
  * 2026-11-19 实测：管理端 `code 1`、一个字日志都没有（手工双击同一个 exe 却正常）。
  */
-function envOf(def: ProcDef): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...(def.env ?? {}) }
+/**
+ * 客户端那张卡当前选的是哪个版本：打包动作要跟着它走。
+ * 没有变体的清单（比如只打包服务端）一律按 release。
+ */
+function clientEdition(): 'release' | 'debug' {
+  for (const proc of procs.values()) {
+    if (proc.def.variants === undefined) continue
+    return proc.variant === 'debug' ? 'debug' : 'release'
+  }
+  return 'release'
+}
+
+/** 换变体：**必须先停**（两个版本都占 5731，同时起就是自己踩自己） */
+function setVariant(id: string, variantId: string): void {
+  const proc = procs.get(id)
+  if (proc === undefined) throw new Error(`没有这个进程：${id}`)
+  if (proc.def.variants?.some((item) => item.id === variantId) !== true) {
+    throw new Error(`${proc.def.name} 没有这个变体：${variantId}`)
+  }
+  if (proc.state !== 'stopped') throw new Error('先停止再换版本')
+  proc.variant = variantId
+  broadcastState()
+}
+
+function envOf(proc: Proc): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...(proc.env ?? {}) }
   delete env.ELECTRON_RUN_AS_NODE
   return env
 }
@@ -307,13 +390,14 @@ function envOf(def: ProcDef): NodeJS.ProcessEnv {
 function spawnProc(proc: Proc): void {
   const def = proc.def
   const isExe = def.kind === 'exe'
-  if (isExe && def.entry === undefined) throw new Error(`${def.id} 缺少 entry`)
+  const entry = proc.entry
+  if (isExe && entry === undefined) throw new Error(`${def.id} 缺少 entry`)
 
   const child = isExe
-    ? spawn(def.entry!, def.args ?? [], { cwd: dirname(def.entry!), env: envOf(def), windowsHide: false })
+    ? spawn(entry!, proc.args, { cwd: dirname(entry!), env: envOf(proc), windowsHide: false })
     : spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `pnpm.cmd run ${def.script ?? ''}`], {
         cwd: REPO,
-        env: envOf(def),
+        env: envOf(proc),
         windowsHide: true,
       })
 
@@ -322,7 +406,7 @@ function spawnProc(proc: Proc): void {
   proc.exitCode = null
   proc.healthy = false
   proc.startedAt = Date.now()
-  proc.push(`$ ${isExe ? [def.entry, ...(def.args ?? [])].join(' ') : `pnpm run ${def.script}`}`)
+  proc.push(`$ ${isExe ? [entry, ...proc.args].join(' ') : `pnpm run ${def.script}`}`)
 
   const pipe = (chunk: Buffer, tag: string): void => {
     for (const line of chunk.toString('utf8').split('\n')) proc.push(tag === 'err' ? `[err] ${line}` : line)
@@ -696,7 +780,13 @@ function runAction(id: string): void {
   state.logs = []
   broadcastState()
 
-  const child = spawn(def.command, def.args, {
+  // 动作参数里的 `${EDITION}` / `${EDITION_SUFFIX}` 在**点的时候**才换：
+  // 打包哪一份取决于客户端卡当时选的是哪个变体（清单里不能写死）。
+  const edition = clientEdition()
+  const args = def.args.map((item) =>
+    item.replaceAll('${EDITION}', edition).replaceAll('${EDITION_SUFFIX}', edition === 'debug' ? '-debug' : ''),
+  )
+  const child = spawn(def.command, args, {
     cwd: REPO,
     windowsHide: true,
     // 动作也要能拿到自己的配置（例如打批次包要读 server.json）
@@ -770,6 +860,17 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       await stopProc(restartMatch[1]!)
       await sleep(800)
       await startProc(restartMatch[1]!)
+      return sendJson(res, 200, { ok: true })
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: (err as Error).message })
+    }
+  }
+
+  // 换变体（正常版 / debug 版）：必须先停
+  const variantMatch = /^\/api\/processes\/([\w-]+)\/variant$/.exec(path)
+  if (method === 'POST' && variantMatch !== null) {
+    try {
+      setVariant(variantMatch[1]!, url.searchParams.get('v') ?? '')
       return sendJson(res, 200, { ok: true })
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: (err as Error).message })

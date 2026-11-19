@@ -76,6 +76,9 @@
       .dot.running { background: var(--green); }
       .dot.bad { background: var(--red); }
       .state-text { color: var(--dim); font-size: 12px; }
+      /* 变体下拉（正常版 / debug 版）：放在卡片标题行，启动前就能看见起的是哪一个 */
+      .variant { margin-left: 4px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--card); color: var(--fg); font-size: 12px; }
+      .variant:disabled { color: var(--dim); }
       .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--dim); font-family: Consolas, monospace; margin-bottom: 6px; }
       .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
       .row button { padding: 4px 9px; font-size: 12px; }
@@ -188,6 +191,8 @@
       const logBuffers = new Map() // id -> string
       /** 「已运行 xx 秒」的文本节点：每 5 秒只改这几个字，不重建 DOM */
       const uptimeNodes = new Map() // id -> { node, startedAt }
+      /** 变体下拉框：**跨重绘复用同一个节点**，否则正拉开的会消失 */
+      const variantSelects = new Map() // id -> select
       /** 测试数据里的"还有 xx 分"文本节点：同上，只改字不重建 */
       const countdown = { node: null, startAt: '' }
 
@@ -275,6 +280,35 @@
         return proc.healthy ? 'dot running' : 'dot starting'
       }
 
+      /**
+       * 变体下拉（正常版 / debug 版）。
+       *
+       * **元素复用，不重建**：卡片是整块重绘的，探活一变就可能重绘一次；把 `<select>`
+       * 换掉的话，正拉开的那个会当场消失（§6.1 ⑧ 是同一个坑）。所以从 `variantSelects`
+       * 里取出同一个节点塞回去，只有选项集合变了才重设 `<option>`。
+       */
+      function viewVariants(proc) {
+        if (!proc.variants || proc.variants.length < 2) return null
+        let sel = variantSelects.get(proc.id)
+        if (sel === undefined) {
+          sel = el('select', {
+            class: 'variant',
+            onChange: (event) =>
+              void post('/api/processes/' + proc.id + '/variant?v=' + encodeURIComponent(event.target.value)),
+          })
+          variantSelects.set(proc.id, sel)
+        }
+        const names = proc.variants.map((item) => item.id + ':' + item.name).join('|')
+        if (sel.dataset.names !== names) {
+          sel.replaceChildren(...proc.variants.map((item) => el('option', { value: item.id }, item.name)))
+          sel.dataset.names = names
+        }
+        sel.value = proc.selected || proc.variants[0].id
+        sel.disabled = proc.state !== 'stopped'
+        sel.title = sel.disabled ? '先停止再换版本（两个版本都占 5731）' : '换成这个版本再启动'
+        return sel
+      }
+
       function renderUnit(proc) {
         const unit = el('div', { class: 'unit' })
         const running = proc.state !== 'stopped'
@@ -287,6 +321,7 @@
           proc.port ? el('span', { class: 'state-text' }, ':' + proc.port) : null,
           proc.pid ? el('span', { class: 'state-text' }, 'pid ' + proc.pid) : null,
           uptime,
+          viewVariants(proc),
         )
         unit.append(head)
         if (proc.hint) unit.append(el('div', { class: 'unit-hint' }, proc.hint))

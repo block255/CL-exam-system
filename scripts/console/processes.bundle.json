@@ -19,9 +19,13 @@
       "id": "client",
       "name": "客户端（桌面）",
       "group": "client",
-      "hint": "引擎随客户端一起起（:5731）；登录要靠服务端已发布的场次",
+      "hint": "引擎随客户端一起起（:5731）；登录要靠服务端已发布的场次。两个变体二选一，别同时开",
       "kind": "exe",
       "entry": "${BUNDLE}/client/HUST-Exam-Client.exe",
+      "variants": [
+        { "id": "release", "name": "正常版", "entry": "${BUNDLE}/client/HUST-Exam-Client.exe" },
+        { "id": "debug", "name": "debug 版", "entry": "${BUNDLE}/client-debug/HUST-Exam-Client-Debug.exe" }
+      ],
       "port": 5731,
       "health": "http://127.0.0.1:5731/health"
     }

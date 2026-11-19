@@ -24,6 +24,7 @@ import {
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
 import { EngineSupervisor, type EngineStatus } from './engine-supervisor'
+import { EDITION, IS_DEBUG } from './edition'
 import { bootLog, initLogs, logEngine, logInfo } from './log'
 import { resolvePaths } from './paths'
 import { decideSandbox } from './sandbox'
@@ -35,7 +36,12 @@ import { decideSandbox } from './sandbox'
  * 常规日志一行都不会有 —— 而 WER 也不会记，事后什么都查不到。
  * boot 日志写在壳自己的目录下；写不进去时 `desktop-kit` 会退到 `%TEMP%`。
  */
-const HOME = resolveHomeDir({ name: 'hust-exam-client', explicit: process.env.HUST_EXAM_CLIENT_HOME })
+const HOME = resolveHomeDir({
+  // debug 版用**自己的壳目录**：profile、日志、窗口状态都不与正常版共用，
+  // 否则两个版本交替启动时 Chromium profile 会互相踩（ADR-040）
+  name: IS_DEBUG ? 'hust-exam-client-debug' : 'hust-exam-client',
+  explicit: process.env.HUST_EXAM_CLIENT_HOME,
+})
 const logs = initLogs(HOME)
 
 bootLog('① main.cjs 已加载')
@@ -51,7 +57,7 @@ const sandbox = decideSandbox()
 enableUiaBridge()
 
 bootLog(
-  `② 路径解析完成 dev=${String(paths.dev)} 沙箱=${sandbox.enabled ? 'on' : '降级'}（${sandbox.reason}） userData=${paths.userData}`,
+  `② 路径解析完成 版本=${EDITION} dev=${String(paths.dev)} 沙箱=${sandbox.enabled ? 'on' : '降级'}（${sandbox.reason}） userData=${paths.userData}`,
 )
 
 // 越早越好：Chromium 的 profile 位置一旦定下就改不了
@@ -86,7 +92,7 @@ async function bootstrap(): Promise<void> {
   // 开发者工具改 DOM、能重载把状态机打回首页。没有菜单就没有这些入口。
   removeAppMenu()
 
-  logInfo('app', `版本 ${app.getVersion()}（dev=${String(paths.dev)}）`)
+  logInfo('app', `版本 ${app.getVersion()}（${EDITION} 版，dev=${String(paths.dev)}）`)
   logInfo('app', `沙箱 ${sandbox.enabled ? '开' : '关（已降级）'}：${sandbox.reason}`)
   logInfo('app', `前端 ${paths.webIndex}`)
   logInfo('app', `工具链 ${paths.toolsRoot}`)
