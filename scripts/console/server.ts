@@ -64,11 +64,11 @@ const HEALTH_INTERVAL_MS = 1000
 /**
  * 自己的日志写文件，不依赖外面怎么起我。
  *
- * 为什么：这个后端常被 `start.cmd` 以**隐藏窗口**拉起，而隐藏窗口里的进程如果只是
+ * 为什么：这个后端常被**壳**以隐藏窗口拉起（包态是大包的 `start-console.cmd` → 壳），而隐藏窗口里的进程如果只是
  * `console.log`，输出会跑进启动它的那个控制台（在 DSH 里就是 launcher 窗口），
  * 把别人的日志搅乱；在那儿按 Ctrl+C 还会把整组一起终止。
  *
- * `HUST_CONSOLE_QUIET=1` 时**只写文件、不打屏**（给 start.cmd 用）；
+ * `HUST_CONSOLE_QUIET=1` 时**只写文件、不打屏**（给壳用）；
  * 命令行前台跑（`dev.cmd console`）时照常打屏，方便看。
  */
 const LOG_DIR = BUNDLED

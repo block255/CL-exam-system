@@ -7,7 +7,8 @@
  * 两条硬约束（都是实测的，别改回去）：
  *  1. **必须在工作区外运行**。工作区根有 `Everyone:(CI)(DENY)(DC)`，Chromium 在初始化阶段
  *     就以 `0x80000003` 死掉，连主进程代码都跑不到（探针实测：区内无日志、区外 3.1 秒正常起落）。
- *     所以运行时和 app 目录都在 `D:\hust-exam-run\console\`，由 `scripts\pack_console.ps1` 产出。
+ *     所以运行时和 app 目录都在工作区外的 `-OutDir` 里（现在由 `pack_dev_bundle.ps1` 打进大包的
+ *     `console\`，由 `scripts\pack_console.ps1` 产出；**单独打出来是包态**，见 `开发控制台.md` §2）。
  *  2. **关窗口是显式动作**：有程序在跑就先确认，确认后请后端自己收尾（它 taskkill 受管进程），
  *     超时才强杀。不许留后端、更不许留受管进程。
  */

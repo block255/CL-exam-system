@@ -1,12 +1,16 @@
 ﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
 #
-# 打「开发控制台」绿色目录（壳 + 运行时）：
+# 打「控制台」绿色目录（**包态**：壳 + 后端 + 页面 + 运行时）：
 #
-#   D:\hust-exam-run\console\
+#   <OutDir>\
 #   ├─ runtime\             Electron 运行时（electron.exe 已改名 HUST-Exam-Console.exe）
-#   ├─ app\                 main.cjs + package.json + config.json
+#   ├─ app\                 main.cjs + server\（server.mjs / 页面 / 进程清单）
 #   ├─ start-console.cmd    双击入口
-#   └─ HUST 开发控制台.lnk   快捷方式（可拖到桌面 / 任务栏）
+#   └─ HUST 开发控制台.lnk   快捷方式（-NoShortcut 时跳过）
+#
+# ★ **打出来的一律是包态**：后端看"旁边有没有 scripts\console"来判定（`server.ts` 的 BUNDLED），
+#   于是它读 `processes.bundle.json`，要求 `<OutDir>` 的上一级有 `client\` 与 `server\`。
+#   要在仓库里开发调试，用 `scripts\console\start-web.cmd`（6 张卡 + 测试数据），别打成绿色目录。
 #
 # **为什么必须放工作区外**：工作区根有 `Everyone:(CI)(DENY)(DC)`，Chromium 在初始化阶段就以
 # `0x80000003` 崩掉，连主进程代码都跑不到（探针实测：区内无日志、区外 3.1 秒正常起落）。
@@ -158,4 +162,7 @@ Write-Host ('  双击      {0}' -f (Join-Path $OutDir 'start-console.cmd'))
 if (-not $NoShortcut) { Write-Host ('  快捷方式  {0}' -f (Join-Path $OutDir 'HUST 开发控制台.lnk')) }
 Write-Host ''
 Write-Host '注意：壳的代码在 console-shell\src\，改完要**重跑本脚本**（几秒）；只改面板页面不用重打。'
+Write-Host ''
+Write-Host '★ 打出来的是**包态**控制台：它按本目录的上一级找 client\ 与 server\（读 processes.bundle.json）。' -ForegroundColor Yellow
+Write-Host '  要在仓库里开发调试，用 scripts\console\start-web.cmd（6 张卡 + 测试数据），不要打成绿色目录。' -ForegroundColor Yellow
 Write-Host ''
