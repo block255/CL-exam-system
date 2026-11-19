@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { CaseResult, CaseStatus } from '../engine/useRun'
 import type { DiffSegment } from '../engine/compare'
+import { usePolicy } from '../policy/policy'
 
 const STATUS_MARK: Record<CaseStatus, string> = {
   pending: '○',
@@ -51,6 +52,8 @@ export interface CaseTableProps {
 
 export default function CaseTable({ cases }: CaseTableProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(null)
+  // diff: verdict 只给 ✓/✗ + 耗时：藏的是细节，不是结果（\u5951\u7ea6 §5）
+  const detail = usePolicy().policy.diff === 'detail'
 
   if (cases.length === 0) {
     return <div className="wb-term-empty">点「运行测试（预设）」跑本题附带的用例；判分在服务端，这里只给差异提示。</div>
@@ -78,13 +81,13 @@ export default function CaseTable({ cases }: CaseTableProps) {
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">期望</span>
-                  <pre>{item.diff !== undefined ? renderSegments(item.diff.expected) : item.expected || '（无）'}</pre>
+                  <pre>{detail && item.diff !== undefined ? renderSegments(item.diff.expected) : item.expected || '（无）'}</pre>
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">实际</span>
-                  <pre>{item.diff !== undefined ? renderSegments(item.diff.actual) : item.actual || '（无输出）'}</pre>
+                  <pre>{detail && item.diff !== undefined ? renderSegments(item.diff.actual) : item.actual || '（无输出）'}</pre>
                 </div>
-                {item.diff !== undefined && (
+                {detail && item.diff !== undefined && (
                   <div className="wb-case-legend">
                     <span className="wb-diff-miss">绿色</span> 缺少的字符 · <span className="wb-diff-extra">红色</span> 多出的字符
                     <span className="wb-case-note">末尾空格与换行不影响判定</span>

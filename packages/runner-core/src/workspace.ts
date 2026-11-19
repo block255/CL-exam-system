@@ -184,6 +184,28 @@ export async function savePaperCache(examId: string, paper: unknown): Promise<st
 }
 
 /**
+ * 门控进度落盘（`sessions/<examId>/progress.json`）。
+ *
+ * 只增不减的"锁过哪几段 / 通过了哪几个门控段"。**必须落盘**：
+ * 只放内存的话按一下 F5 就解锁了，"不可逆"就成了假的。
+ */
+export async function saveProgress(examId: string, progress: unknown): Promise<string> {
+  const dir = sessionDirOf(examId)
+  await mkdir(dir, { recursive: true })
+  await writeFileAtomic(join(dir, 'progress.json'), JSON.stringify(progress, null, 2))
+  return new Date().toISOString()
+}
+
+/** 读门控进度；没有存档时返回 null（不是空进度，两者含义不同） */
+export async function readProgress(examId: string): Promise<unknown | null> {
+  try {
+    return JSON.parse(await readFile(join(sessionDirOf(examId), 'progress.json'), 'utf8')) as unknown
+  } catch {
+    return null
+  }
+}
+
+/**
  * 交卷回执落盘。
  *
  * **不放在 sessions/ 里**：sessions 交卷成功后整目录删掉，而回执要永久保留

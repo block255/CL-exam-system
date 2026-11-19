@@ -4,6 +4,7 @@ import type { BuildDiagnostic, ExitInfo } from '@hust-exam/shared'
 import type { CaseResult, PanelTab, RunPhase, TerminalLine } from '../engine/useRun'
 import CaseTable from './CaseTable'
 import TerminalView from './TerminalView'
+import { usePolicy } from '../policy/policy'
 
 export interface BottomPanelProps {
   tab: PanelTab
@@ -55,7 +56,10 @@ export default function BottomPanel({
   const problemCount = diagnostics.filter((d) => d.severity !== 'note').length
   const passed = useMemo(() => cases.filter((c) => c.status === 'pass').length, [cases])
   // 「调试」页签一直显示：调试输入要在开始之前填，页签不能等会话开了才出现
-  const activeTab: PanelTab = tab
+  // `diagnostics: none` 时整个「编译问题」页签消失（三处必须同时生效，这是第三处）
+  const { policy } = usePolicy()
+  const showProblems = policy.diagnostics === 'all'
+  const activeTab: PanelTab = tab === 'problems' && !showProblems ? 'terminal' : tab
 
   return (
     <section className="wb-panel" style={collapsed ? { height: 34 } : { height }}>
@@ -96,14 +100,16 @@ export default function BottomPanel({
         >
           终端
         </button>
-        <button
-          type="button"
-          className={`wb-panel-tab${activeTab === 'problems' ? ' is-active' : ''}`}
-          onClick={() => onTab('problems')}
-        >
-          编译问题
-          {problemCount > 0 && <span className="wb-panel-badge is-warn">{problemCount}</span>}
-        </button>
+        {showProblems && (
+          <button
+            type="button"
+            className={`wb-panel-tab${activeTab === 'problems' ? ' is-active' : ''}`}
+            onClick={() => onTab('problems')}
+          >
+            编译问题
+            {problemCount > 0 && <span className="wb-panel-badge is-warn">{problemCount}</span>}
+          </button>
+        )}
 
         <div className="wb-panel-actions">
           {activeTab === 'terminal' && (

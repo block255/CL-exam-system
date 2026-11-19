@@ -10,6 +10,12 @@ import { useRun, type RunRequest } from '../engine/useRun'
 import { useDebug } from '../debug/useDebug'
 import { useLsp } from '../lsp/useLsp'
 import { setLspNavigator } from '../lsp/navigate'
+import { setLspPolicy } from '../lsp/registry'
+import { recordAudit } from '../audit/audit'
+import { loadGateProgress, saveGateProgress } from '../gate/progress'
+import { firstQuestionOf, isLockedQuestion, pendingGate, sectionsLockedBy, type GateStop } from '../gate/route'
+import { PolicyContext, policyOf } from '../policy/policy'
+import GatePage from './GatePage'
 import DebugPanel from './DebugPanel'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
@@ -92,9 +98,32 @@ export default function Workbench({
   const panelHeight = Math.max(PANEL_MIN, Math.round(columnHeight * panelRatio))
 
   const question = current?.question ?? null
+
+  // ── 生效策略 + 门控 ──────────────────────────────────
+  // 策略：内置默认 < 试卷 < 题目 <（future）本地调试覆盖，合并完只往"关"收敛
+  const policyView = useMemo(() => policyOf(state.paper, question), [state.paper, question])
+  const gateOn = policyView.policy.gate
+  const [gateStop, setGateStop] = useState<GateStop | null>(null)
+  const [lockedSections, setLockedSections] = useState<string[]>([])
+  const [passedGates, setPassedGates] = useState<string[]>([])
+
+  // 门控进度落盘在引擎那边（sessions/<examId>/progress.json）：刷新不会退回"未锁"
+  useEffect(() => {
+    let alive = true
+    void loadGateProgress(state.paper.examId).then((progress) => {
+      if (!alive) return
+      setLockedSections(progress.locked)
+      setPassedGates(progress.passedGates)
+    })
+    return () => {
+      alive = false
+    }
+  }, [state.paper.examId])
+
   // 题面渲染只看这个窄视图；组件本身在 packages/exam-ui（编辑器预览用同一份）
   const answerView = useMemo(() => answerViewOf(state), [state])
-  const hasEditor = question !== null && questionUsesEditor(question)
+  // gate 页出现时没有"当前题"：右栏编辑器收起
+  const hasEditor = gateStop === null && question !== null && questionUsesEditor(question)
   const codeFound = question ? codeSubOf(question) : null
   const presets = codeFound?.answer.presets ?? []
 
@@ -103,6 +132,11 @@ export default function Workbench({
 
   /** 开始调试：把内存里的文件交给引擎（引擎自己落盘再编译，和运行测试同一条前置） */
   const startDebug = useCallback(async () => {
+    if (!policyView.policy.compile || !policyView.policy.debug) {
+      // 按钮已经禁用了，这里挡的是 F5（快捷键不能绕过策略）
+      recordAudit('policy-blocked', { questionId: question?.id, action: 'debug' })
+      return
+    }
     if (!question || !codeFound) return
     const files = state.codeFiles[codeFound.sub.id] ?? {}
     const started = await dbg.start({
@@ -140,10 +174,10 @@ export default function Workbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentQuestionId])
 
-  // 编译诊断 → 编辑器波浪线
+  // 编译诊断 → 编辑器波浪线（`policy.diagnostics: none` 时一条都不给：三处必须同时生效）
   useEffect(() => {
-    editorApiRef.current?.setMarkers(run.diagnostics)
-  }, [run.diagnostics])
+    editorApiRef.current?.setMarkers(policyView.policy.diagnostics === 'none' ? [] : run.diagnostics)
+  }, [run.diagnostics, policyView.policy.diagnostics])
 
   // ── 作答存档（真的写盘，经引擎）──────────────────────
   //
@@ -257,6 +291,67 @@ export default function Workbench({
     [flushSave, exam],
   )
 
+  /** 锁定的题：能看不能改。UI 只读 + 写入口拒写，两层都要（只拦 UI 挡不住恢复路径） */
+  const lockedNow = gateOn && question !== null && isLockedQuestion(state.paper, question.id, lockedSections)
+
+  /** 切题的**唯一入口**：先问门控，再放行（左栏所有点击都走这里） */
+  const routeTo = useCallback(
+    (questionId: string) => {
+      if (!gateOn) {
+        gotoWithSave(questionId)
+        return
+      }
+      const stop = pendingGate(state.paper, questionId, passedGates)
+      if (stop === null) {
+        gotoWithSave(questionId)
+        return
+      }
+      // 被挡住了：不改当前题，只把 gate 页顶上来
+      void flushSave()
+      setGateStop(stop)
+    },
+    [gateOn, passedGates, state.paper, gotoWithSave, flushSave],
+  )
+
+  /** gate 页上「继续答题」：锁住前段、记通过、进入该段第一题 */
+  const onGateContinue = useCallback(() => {
+    const stop = gateStop
+    if (stop === null) return
+    const nextLocked = [...new Set([...lockedSections, ...sectionsLockedBy(state.paper, stop.section.id)])]
+    const nextPassed = [...new Set([...passedGates, stop.section.id])]
+    setLockedSections(nextLocked)
+    setPassedGates(nextPassed)
+    setGateStop(null)
+    recordAudit('gate-locked', { questionId: stop.section.id })
+    void saveGateProgress(state.paper.examId, { locked: nextLocked, passedGates: nextPassed })
+    const first = firstQuestionOf(stop.section)
+    if (first !== null) gotoWithSave(first)
+  }, [gateStop, lockedSections, passedGates, state.paper, gotoWithSave])
+
+  /** gate 页确认框里那句"前面还有 N 题未作答" */
+  const unansweredBefore = useMemo(() => {
+    if (gateStop === null) return 0
+    let count = 0
+    for (let index = 0; index < gateStop.index; index++) {
+      for (const item of state.paper.sections[index]?.questions ?? []) {
+        if (!isQuestionAnswered(state, item)) count += 1
+      }
+    }
+    return count
+  }, [gateStop, state])
+
+  /** 左栏要标 🔒 的题：被未通过的 gate 挡住 */
+  const blockedQuestions = useMemo(() => {
+    const out = new Set<string>()
+    if (!gateOn) return out
+    for (const section of state.paper.sections) {
+      for (const item of section.questions) {
+        if (pendingGate(state.paper, item.id, passedGates) !== null) out.add(item.id)
+      }
+    }
+    return out
+  }, [gateOn, passedGates, state.paper])
+
 
   // 时间到：自动交卷。只触发一次，之后会话层会把这一屏整个换成交卷屏。
   const timeUpFired = useRef(false)
@@ -277,21 +372,33 @@ export default function Workbench({
 
   const onChoose = useCallback(
     (subId: string, value: number[]) => {
+      if (lockedNow) {
+        recordAudit('policy-blocked', { questionId: question?.id, action: 'answer' })
+        return
+      }
       choose(subId, value)
     },
-    [choose],
+    [choose, lockedNow, question],
   )
   const onFill = useCallback(
     (subId: string, index: number, value: string) => {
+      if (lockedNow) {
+        recordAudit('policy-blocked', { questionId: question?.id, action: 'answer' })
+        return
+      }
       fill(subId, index, value)
     },
-    [fill],
+    [fill, lockedNow, question],
   )
   const onEditFile = useCallback(
     (subId: string, path: string, content: string) => {
+      if (lockedNow) {
+        recordAudit('policy-blocked', { questionId: question?.id, action: 'answer' })
+        return
+      }
       editFile(subId, path, content)
     },
-    [editFile],
+    [editFile, lockedNow, question],
   )
 
   const flatQuestions = useMemo(() => state.paper.sections.flatMap((s) => s.questions), [state.paper])
@@ -391,8 +498,10 @@ export default function Workbench({
       files: Object.entries(files).map(([path, content]) => ({ path, content })),
       compileArgs: codeFound.answer.compileArgs,
       timeLimitMs: codeFound.answer.timeLimitMs,
+      // 策略只允许编译（run:false）：让引擎编完就收，不 spawn 学生程序
+      compileOnly: !policyView.policy.run,
     }
-  }, [question, codeFound, state.codeFiles, state.paper.examId])
+  }, [question, codeFound, state.codeFiles, state.paper.examId, policyView.policy.run])
 
   // ── 语言智能（LSP） ───────────────────────────────────
   // 挂出一道代码题就起、切题就收。失败只在状态栏留一行（规格 §8 旁路），
@@ -404,7 +513,13 @@ export default function Workbench({
     language: codeFound?.answer.language ?? null,
     files: codeFound ? state.codeFiles[codeFound.sub.id] ?? {} : {},
     activePath: codeFound ? state.activeFile[codeFound.sub.id] : undefined,
+    enabled: policyView.policy.hint,
   })
+
+  // provider 是模块级回调，读不到 context：策略值在这里同步过去
+  useEffect(() => {
+    setLspPolicy(policyView.policy.hint, policyView.policy.completion)
+  }, [policyView.policy.hint, policyView.policy.completion])
 
   // 语言智能的"跳到定义"由工作台执行：只有编辑器 API 知道怎么建模型、切标签、定位。
   // 跳到只读文件（题目下发的 util.h 之类）时要把标签条切到「源文件」那一组，
@@ -418,18 +533,26 @@ export default function Workbench({
   }, [readonlyPaths])
 
   const runCustom = useCallback(() => {
+    if (!policyView.policy.compile) {
+      recordAudit('policy-blocked', { questionId: question?.id, action: 'compile' })
+      return
+    }
     const request = buildRequest()
     if (request === null) return
     setPanelCollapsed(false)
     void run.startCustom(request)
-  }, [buildRequest, run])
+  }, [buildRequest, run, policyView.policy.compile, question])
 
   const runPreset = useCallback(() => {
+    if (!policyView.policy.compile || !policyView.policy.test) {
+      recordAudit('policy-blocked', { questionId: question?.id, action: 'test' })
+      return
+    }
     const request = buildRequest()
     if (request === null || presets.length === 0) return
     setPanelCollapsed(false)
     void run.startPresets(request, presets)
-  }, [buildRequest, presets, run])
+  }, [buildRequest, presets, run, policyView.policy.compile, policyView.policy.test, question])
 
   // 快捷键：只在这里注册"编辑器之外"的键；编辑器内的交给 Monaco
   const handlersRef = useRef({ runCustom, setKeysOpen, keysOpen, setPanelCollapsed, startDebug, dbg, cursor, activeCodePath })
@@ -533,7 +656,8 @@ export default function Workbench({
   const markedCount = Object.values(state.marks).filter(Boolean).length
 
   return (
-    <div className="wb">
+    <PolicyContext.Provider value={policyView}>
+      <div className="wb">
       {notice !== null && <div className="wb-notice">{notice}</div>}
 
       <TopBar
@@ -555,7 +679,8 @@ export default function Workbench({
             currentQuestion={question}
             view={leftView}
             onViewChange={setLeftView}
-            onGoto={gotoWithSave}
+            onGoto={routeTo}
+            blocked={blockedQuestions}
             onToggleMark={exam.toggleMark}
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
             onCreateFile={onCreateFile}
@@ -568,7 +693,13 @@ export default function Workbench({
           className={`wb-main${hasEditor ? '' : ' no-editor'}`}
           style={hasEditor ? { gridTemplateColumns: `${ratio * 100}fr 6px ${(1 - ratio) * 100}fr` } : undefined}
         >
-          {question ? (
+          {gateStop !== null ? (
+            <GatePage
+              title={gateStop.section.title}
+              unansweredBefore={unansweredBefore}
+              onContinue={onGateContinue}
+            />
+          ) : question ? (
             <QuestionView
               question={question}
               number={questionNumber}
@@ -626,6 +757,7 @@ export default function Workbench({
                 onDebugStepOut={() => void dbg.stepOut()}
                 onDebugStop={() => void dbg.stop()}
           debugMessage={dbg.message}
+                locked={lockedNow}
                 panel={
                   <BottomPanel
                     tab={run.tab}
@@ -710,6 +842,7 @@ export default function Workbench({
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </PolicyContext.Provider>
   )
 }

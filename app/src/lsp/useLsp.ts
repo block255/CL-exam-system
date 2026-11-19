@@ -27,6 +27,8 @@ export interface LspInput {
   files: Record<string, string>
   /** 正在编辑的文件 */
   activePath: string | undefined
+  /** 语言智能总开关（policy.hint）：关掉就连服务都不起 */
+  enabled: boolean
 }
 
 export interface LspView {
@@ -65,7 +67,7 @@ export function useLsp(input: LspInput): LspView {
       if (id !== null) void engine.call(Rpc.lspStop, { sessionId: id }).catch(() => undefined)
     }
 
-    if (examId === null || questionId === null || subId === null || language === null) {
+    if (!input.enabled || examId === null || questionId === null || subId === null || language === null) {
       setView({ status: 'off', message: null })
       return
     }
@@ -104,7 +106,7 @@ export function useLsp(input: LspInput): LspView {
       cancelled = true
       stop()
     }
-  }, [examId, questionId, subId, language])
+  }, [examId, questionId, subId, language, input.enabled])
 
   // 换文件：didClose 上一个、didOpen 这个（内容一起带过去）
   useEffect(() => {

@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BuildDiagnostic, CodeAnswer, SubQuestion } from '@hust-exam/shared'
 import { ensureTheme, languageFromPath, monaco, THEME_NAME } from '../editor/monaco'
+import { usePolicy } from '../policy/policy'
+import { recordAudit } from '../audit/audit'
 import type { RunPhase } from '../engine/useRun'
 
 /** 给外部（问题列表、快捷键）用的编辑器能力 */
@@ -68,6 +70,8 @@ export interface EditorPaneProps {
   onDebugStop: () => void
   /** 调试启动/单步失败的原因；显示在「运行测试」那一条上，别让失败静默 */
   debugMessage?: string | null
+  /** 所在区段已被 gate 锁定：能看、不能改、不许下断点 */
+  locked: boolean
 }
 
 function markerSeverity(severity: BuildDiagnostic['severity']): monaco.MarkerSeverity {
@@ -113,7 +117,14 @@ export default function EditorPane({
   onDebugStepOut,
   onDebugStop,
   debugMessage,
+  locked,
 }: EditorPaneProps) {
+  const { policy } = usePolicy()
+  // 语言白名单（`policy.languages`）：试卷指定的语言不在名单里 → 这门题整组不可用
+  const langAllowed = policy.languages.includes(answer.language)
+  const canCompile = policy.compile && langAllowed
+  const lockedRef = useRef(locked)
+  lockedRef.current = locked
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const currentPathRef = useRef<string | undefined>(activePath)
@@ -179,6 +190,8 @@ export default function EditorPane({
       const path = currentPathRef.current
       if (line === undefined || path === undefined) return
       if (readonlyPathsRef.current.has(path)) return
+      // 锁定的段不给下断点：断点等于"接着改代码"的入口
+      if (lockedRef.current) return
       onToggleBreakpointRef.current(path, line)
     })
 
@@ -284,7 +297,7 @@ export default function EditorPane({
       suppressRef.current = false
     }
     // 只读文件：能点、能选、能复制，但改不了
-    editor.updateOptions({ readOnly: readonlyPathsRef.current.has(activePath) })
+    editor.updateOptions({ readOnly: readonlyPathsRef.current.has(activePath) || lockedRef.current })
 
     // 装饰集合绑的是当时那个模型：切文件后必须重建，否则 set 了也不显示
     bpCollectionRef.current = editor.createDecorationsCollection()
@@ -364,7 +377,15 @@ export default function EditorPane({
   }
 
   return (
-    <section className="wb-editor">
+    <section
+      className={`wb-editor${locked ? ' is-locked' : ''}`}
+      onPaste={(event) => {
+        if (policy.paste) return
+        // 粘贴是策略项：拦截要让学生看得见，并留一条审计
+        event.preventDefault()
+        recordAudit('policy-blocked', { questionId: sub.id, action: 'paste' })
+      }}
+    >
       <div className="wb-editor-tabs">
         <button
           type="button"
@@ -539,20 +560,41 @@ export default function EditorPane({
             type="button"
             className="wb-run"
             onClick={onRunPreset}
-            disabled={busy || !hasPresets}
-            title={hasPresets ? '跑本题附带的预设用例，只给差异提示' : '本题没有预设用例'}
+            disabled={busy || !hasPresets || !canCompile || !policy.test}
+            title={
+              !canCompile
+                ? '本场不允许编译'
+                : !policy.test
+                  ? '本场不提供预设用例'
+                  : hasPresets
+                    ? '跑本题附带的预设用例，只给差异提示'
+                    : '本题没有预设用例'
+            }
           >
             ▶ 预设
           </button>
-          <button type="button" className="wb-run" onClick={onRunCustom} disabled={busy} title="用你输入的 stdin 跑一次，只看输出">
-            ▶ 自定义 <kbd>Ctrl+Alt+N</kbd>
+          <button
+            type="button"
+            className="wb-run"
+            onClick={onRunCustom}
+            disabled={busy || !canCompile}
+            title={!canCompile ? '本场不允许编译' : policy.run ? '用你输入的 stdin 跑一次，只看输出' : '本场只允许编译，不运行'}
+          >
+            {policy.run ? '▶ 自定义' : '⚙ 仅编译'} <kbd>{policy.run ? 'Ctrl+Alt+N' : ''}</kbd>
           </button>
-          <button type="button" className="wb-run" onClick={onDebugStart} disabled={busy} title="打断点、单步看变量（F5）">
+          <button
+            type="button"
+            className="wb-run"
+            onClick={onDebugStart}
+            disabled={busy || !canCompile || !policy.debug}
+            title={!policy.debug ? '本场不允许调试' : '打断点、单步看变量（F5）'}
+          >
             ▶ 调试 <kbd>F5</kbd>
           </button>
           <button type="button" className="wb-run wb-run-stop" onClick={onStop} disabled={!busy}>
             ■ 停止
           </button>
+          {!canCompile && <span className="wb-run-hint">本场不允许编译</span>}
           {busy && <span className="wb-run-hint">{runPhase === 'building' ? '编译中…' : '运行中…'}</span>}
           {!busy && debugMessage ? (
             <span className="wb-run-err" title={debugMessage}>

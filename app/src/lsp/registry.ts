@@ -56,3 +56,26 @@ export function monacoIdOf(path: string): string {
   if (ext === '.py') return 'python'
   return 'plaintext'
 }
+
+/**
+ * 语言智能的能力开关（由工作台按生效策略写入）。
+ *
+ * provider 是模块级注册的回调，读不到 React context，所以策略值落在这里：
+ * - hint 关 → 连服务都不起（补全/悬停/跳转/诊断全没有）
+ * - completion 关 → 只关补全，其余按 hint
+ */
+let hintsEnabled = true
+let completionOn = true
+
+export function setLspPolicy(hint: boolean, completion: boolean): void {
+  hintsEnabled = hint
+  completionOn = hint && completion
+}
+
+export function lspHintEnabled(): boolean {
+  return hintsEnabled
+}
+
+export function lspCompletionEnabled(): boolean {
+  return hintsEnabled && completionOn
+}

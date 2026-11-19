@@ -85,6 +85,11 @@ export const Rpc = {
   lspCompletion: 'lsp.completion',
   lspHover: 'lsp.hover',
   lspDefinition: 'lsp.definition',
+
+  // ── 门控进度 ─────────────────────────────────────────
+  /** 门控进度落盘（locked / 通过的 gate）；崩溃恢复靠它 */
+  progressSave: 'progress.save',
+  progressLoad: 'progress.load',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
@@ -133,6 +138,8 @@ export interface RunStartParams {
   stdin?: string
   /** 复用该题上一次成功的编译产物，不重新编译（同一批用例的第 2 个开始用） */
   reuseBuild?: boolean
+  /** 只编译不运行（`policy.run: false` 时用）；编译通过就当作正常结束 */
+  compileOnly?: boolean
 }
 
 export interface RunStartResult {
@@ -424,6 +431,8 @@ export interface ExamPolicy {
   debug: boolean
   /** 允许随时打开的全局代码抽屉（半开卷）——一期未实现 */
   drawer: boolean
+  /** 区段门控总闸：关掉则所有 `gate` 段按 `open` 处理（不拦、不锁） */
+  gate: boolean
   /** 编译诊断可见度：all = 原文 + markers + 列表；none = 只告成败 */
   diagnostics: 'all' | 'none'
   /** 比对详细度：detail = 色块定位差异；verdict = 只告通过与否 */
@@ -442,9 +451,86 @@ export const DEFAULT_POLICY: ExamPolicy = {
   paste: false,
   debug: false,
   drawer: false,
+  gate: true,
   diagnostics: 'all',
   diff: 'detail',
   languages: ['c', 'cpp'],
+}
+
+// ── 开关依赖与收敛 ──────────────────────────────────────
+//
+// 有的开关离开别人就没有意义（不能编译就谈不上运行）。依赖写成 `A → B`。
+// **两个场景方向不同**（ADR-038）：
+//  · 编辑时（debug 面板 / 试卷编辑器勾选）**双向联动**：开 A 连带开 B、关 B 连带关 A
+//  · 求值时**只往"关"收敛**：B 关 ⇒ A 不生效，**绝不自动打开 B**
+//    否则手写卷里残留的默认值会把老师明确关掉的开关又打开
+
+export type PolicyField = keyof ExamPolicy
+
+/** 全部字段（顺序与界面一致）；面板与"来源层"遍历用它 */
+export const POLICY_FIELDS = Object.keys(DEFAULT_POLICY) as PolicyField[]
+
+/** 单跳依赖：`[A, B]` 表示 A 依赖 B；链式向上找（见 `withPolicyField`） */
+export const POLICY_DEPENDS: ReadonlyArray<readonly [PolicyField, PolicyField]> = [
+  ['run', 'compile'],
+  ['test', 'run'],
+  ['debug', 'compile'],
+  ['drawer', 'compile'],
+  ['diagnostics', 'compile'],
+  ['diff', 'test'],
+  ['completion', 'hint'],
+]
+
+function dependsOn(field: PolicyField): PolicyField | undefined {
+  return POLICY_DEPENDS.find((pair) => pair[0] === field)?.[1]
+}
+
+/** 这一项算不算"开着"（枚举按更细的那一档算开） */
+export function policyFieldOn(policy: ExamPolicy, field: PolicyField): boolean {
+  const value: unknown = policy[field]
+  if (typeof value === 'boolean') return value
+  if (field === 'diagnostics') return value === 'all'
+  if (field === 'diff') return value === 'detail'
+  // languages：非空就算有
+  return Array.isArray(value) && value.length > 0
+}
+
+/** 求值用：只往"关"收敛，幂等 */
+export function normalizePolicy(policy: ExamPolicy): ExamPolicy {
+  const out: ExamPolicy = { ...policy }
+  if (!out.compile) {
+    out.run = false
+    out.debug = false
+    out.drawer = false
+    out.diagnostics = 'none'
+  }
+  if (!out.run) out.test = false
+  if (!out.test) out.diff = 'verdict'
+  if (!out.hint) out.completion = false
+  return out
+}
+
+/** 编辑用：先把依赖链打开，再按"关"收敛（两个方向都要） */
+export function withPolicyField<K extends PolicyField>(
+  policy: ExamPolicy,
+  field: K,
+  value: ExamPolicy[K],
+): ExamPolicy {
+  const out = { ...policy, [field]: value } as ExamPolicy
+
+  if (policyFieldOn(out, field)) {
+    // 打开一项 ⇒ 把它依赖的整条链一起打开
+    let dep = dependsOn(field)
+    let guard = 0
+    while (dep !== undefined && guard++ < POLICY_DEPENDS.length + 1) {
+      if (dep === 'diagnostics') out.diagnostics = 'all'
+      else if (dep === 'diff') out.diff = 'detail'
+      else (out as unknown as Record<string, boolean>)[dep] = true
+      dep = dependsOn(dep)
+    }
+  }
+
+  return normalizePolicy(out)
 }
 
 /** 附件引用：试卷里附带的图片 / 数据文件。（一期未实现，字段先留） */
@@ -1306,4 +1392,32 @@ export interface LspStatePush {
   sessionId: string
   state: 'ready' | 'stopped' | 'failed'
   reason?: string
+}
+
+// ── 门控进度 ────────────────────────────────────────────
+//
+// 只增不减：锁过哪几段、通过了哪几个门控段。
+// **必须落盘**——只放内存的话按一下 F5 就解锁了，"不可逆"就成了假的。
+
+export interface GateProgress {
+  /** 已锁定的区段 id */
+  locked: string[]
+  /** 已通过的 gate 段 id */
+  passedGates: string[]
+}
+
+export const EMPTY_GATE_PROGRESS: GateProgress = { locked: [], passedGates: [] }
+
+export interface ProgressSaveParams {
+  examId: string
+  progress: GateProgress
+}
+
+export interface ProgressLoadParams {
+  examId: string
+}
+
+export interface ProgressLoadResult {
+  /** 没有存档时是 null（不是空进度，两者含义不同） */
+  progress: GateProgress | null
 }

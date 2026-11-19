@@ -53,6 +53,8 @@ export interface RunRequest {
   compileArgs?: string[]
   /** 题目给的时限（毫秒），只有预设运行用它；不给则走引擎默认 */
   timeLimitMs?: number
+  /** 策略只允许编译（policy.run: false）：编译通过就收尾，不运行 */
+  compileOnly?: boolean
 }
 
 /** 自定义运行不限时：学生要边看提示边敲，任何"总时长"都会惩罚认真思考 */
@@ -225,6 +227,7 @@ export function useRun() {
           timeoutMs: opts.timeoutMs,
           stdin: opts.stdin,
           reuseBuild: opts.reuseBuild,
+          compileOnly: req.compileOnly,
         })
 
         activeRun.current = result.runId

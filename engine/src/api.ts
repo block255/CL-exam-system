@@ -24,6 +24,9 @@ import {
   type LspStatePush,
   type LspTextParams,
   type PaperSaveParams,
+  type ProgressLoadParams,
+  type ProgressLoadResult,
+  type ProgressSaveParams,
   type ReceiptPruneParams,
   type ReceiptSaveParams,
   type RunEvent,
@@ -47,8 +50,10 @@ import {
   MAX_TIMEOUT_MS,
   pathsOf,
   pruneReceipts,
+  readProgress,
   readSnapshot,
   savePaperCache,
+  saveProgress,
   saveReceipt,
   scanSessions,
   startProcess,
@@ -255,6 +260,16 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
         return
       }
 
+      // ── 门控进度 ──────────────────────────────────────
+      case Rpc.progressSave: {
+        void handleProgressSave(id, params as unknown as ProgressSaveParams, ctx)
+        return
+      }
+      case Rpc.progressLoad: {
+        void handleProgressLoad(id, params as unknown as ProgressLoadParams, ctx)
+        return
+      }
+
       // ── 语言智能（LSP）────────────────────────────────
       case Rpc.lspStart: {
         void handleLspStart(id, params as unknown as LspStartParams, ctx)
@@ -357,6 +372,13 @@ async function handleRunStart(id: unknown, params: RunStartParams, ctx: ApiConte
       console.warn(`[engine] 编译失败 ${key}: ${built.reason ?? '未知原因'}`)
       release()
       emit({ type: 'exited', exitCode: null, stopReason: 'exit', durationMs: built.durationMs })
+      return
+    }
+
+    // 策略只允许编译（`policy.run: false`）：编译通过就当正常收尾，不 spawn 学生程序
+    if (params.compileOnly === true) {
+      release()
+      emit({ type: 'exited', exitCode: 0, stopReason: 'exit', durationMs: built.durationMs })
       return
     }
 
@@ -476,6 +498,38 @@ async function handlePaperSave(
     ctx.reply(id, { savedAt })
   } catch (err) {
     ctx.replyError(id, -32000, `试卷缓存失败：${(err as Error).message}`)
+  }
+}
+
+// ── 门控进度 ────────────────────────────────────────────
+//
+// 只增不减的"锁过哪几段 / 通过了哪几个 gate"。落盘是刚需：
+// 不落的话刷新一次就解锁，等于门控没做。
+
+async function handleProgressSave(
+  id: unknown,
+  params: ProgressSaveParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    const savedAt = await saveProgress(params.examId, params.progress)
+    ctx.reply(id, { savedAt })
+  } catch (err) {
+    ctx.replyError(id, -32000, `门控进度落盘失败：${(err as Error).message}`)
+  }
+}
+
+async function handleProgressLoad(
+  id: unknown,
+  params: ProgressLoadParams,
+  ctx: ApiContext,
+): Promise<void> {
+  try {
+    const progress = await readProgress(params.examId)
+    const result: ProgressLoadResult = { progress: progress as ProgressLoadResult['progress'] }
+    ctx.reply(id, result)
+  } catch (err) {
+    ctx.replyError(id, -32000, `读门控进度失败：${(err as Error).message}`)
   }
 }
 

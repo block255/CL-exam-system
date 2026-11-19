@@ -1363,3 +1363,48 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── 门控页（gate）─────────────────────────────────────
+   与题面同层级：被挡住的题点进来就是这一屏，右栏编辑器收起。 */
+.wb-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 40px 24px;
+  text-align: center;
+}
+.wb-gate-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #e6e6e6;
+}
+.wb-gate-note {
+  margin: 0;
+  max-width: 420px;
+  color: #9a9a9a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wb-gate-btn {
+  padding: 8px 18px;
+}
+
+/* 被未通过的 gate 挡住：灰掉 + 🔒，点了会被路由到 gate 页（不是禁用） */
+.wb-q.is-blocked .wb-q-main {
+  opacity: 0.45;
+}
+.wb-q-lock {
+  margin-left: 2px;
+  font-size: 11px;
+}
+
+/* 锁定的段：编辑器只读，运行条上也要看得出来 */
+.wb-editor.is-locked .wb-editor-host {
+  opacity: 0.92;
+}
+.wb-editor.is-locked .wb-run-label::after {
+  content: ' · 已锁定';
+  color: #d19a66;
+}

@@ -10,6 +10,9 @@ import {
 
 export type LeftView = 'questions' | 'files'
 
+/** 没有门控时的默认值（常量，避免每次都新建 Set 让子组件重渲染） */
+const EMPTY_BLOCKED: ReadonlySet<string> = new Set<string>()
+
 export interface LeftPanelProps {
   paper: Paper
   state: ExamState
@@ -23,6 +26,8 @@ export interface LeftPanelProps {
   onCreateFile: () => void
   /** 打开题目提供的只读源文件（在编辑器里只读打开） */
   onOpenOriginal: (path: string) => void
+  /** 被未通过的 gate 挡住的题：标 🔒（点了会被路由到 gate 页，不是禁用） */
+  blocked?: ReadonlySet<string>
 }
 
 export default function LeftPanel({
@@ -36,6 +41,7 @@ export default function LeftPanel({
   onActivateFile,
   onCreateFile,
   onOpenOriginal,
+  blocked,
 }: LeftPanelProps) {
   const canShowFiles = questionUsesEditor(currentQuestion)
   const effectiveView: LeftView = canShowFiles ? view : 'questions'
@@ -69,6 +75,7 @@ export default function LeftPanel({
           onGoto={onGoto}
           onToggleMark={onToggleMark}
           progress={progress}
+          blocked={blocked ?? EMPTY_BLOCKED}
         />
       ) : (
         <FileList
@@ -89,12 +96,14 @@ function QuestionList({
   onGoto,
   onToggleMark,
   progress,
+  blocked,
 }: {
   paper: Paper
   state: ExamState
   onGoto: (questionId: string) => void
   onToggleMark: (questionId: string) => void
   progress: { answered: number; total: number }
+  blocked: ReadonlySet<string>
 }) {
   let index = 0
   return (
@@ -109,19 +118,21 @@ function QuestionList({
               const answered = isQuestionAnswered(state, question)
               const marked = state.marks[question.id] === true
               const current = state.currentQuestionId === question.id
+              const blockedNow = blocked.has(question.id)
               return (
                 <div
                   key={question.id}
-                  className={`wb-q${current ? ' is-current' : ''}${answered ? ' is-answered' : ''}`}
+                  className={`wb-q${current ? ' is-current' : ''}${answered ? ' is-answered' : ''}${blockedNow ? ' is-blocked' : ''}`}
                 >
                   <button
                     type="button"
                     className="wb-q-main"
                     onClick={() => onGoto(question.id)}
-                    title={`第 ${no} 题`}
+                    title={blockedNow ? `第 ${no} 题 · 需先完成前面的部分` : `第 ${no} 题`}
                   >
                     <span className="wb-q-no">{no}</span>
                     <span className={`wb-q-dot${answered ? ' is-answered' : ''}`} />
+                    {blockedNow && <span className="wb-q-lock">🔒</span>}
                   </button>
                   <button
                     type="button"

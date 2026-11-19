@@ -92,7 +92,7 @@ export const mockPaper: Paper = {
     {
       id: 'part-b',
       title: '二、编程题',
-      access: 'open',
+      access: 'gate',
       questions: [
         {
           id: 'q3',

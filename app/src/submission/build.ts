@@ -14,6 +14,7 @@ import type {
   SubQuestion,
 } from '@hust-exam/shared'
 import type { ExamState } from '../state/exam'
+import { auditEvents } from '../audit/audit'
 import type { SubmissionContents } from './package'
 
 /** 客户端版本，随提交上报 */
@@ -147,6 +148,8 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Buil
       buildAt: typeof __BUILD_AT__ === 'string' ? __BUILD_AT__ : 'unknown',
     },
     policySnapshot: policy,
+    // 审计事件：区段锁定、被拦下的操作、降级——事后核对用（契约里本来就是可选字段）
+    events: auditEvents(),
     answers,
   }
 

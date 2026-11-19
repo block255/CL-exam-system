@@ -16,7 +16,7 @@ import { Rpc } from '@hust-exam/shared'
 import { monaco } from '../editor/monaco'
 import { engine } from '../engine/client'
 import { openDefinition } from './navigate'
-import { activeLsp, pathOfUri } from './registry'
+import { activeLsp, lspCompletionEnabled, lspHintEnabled, pathOfUri } from './registry'
 
 const KIND: Record<string, monaco.languages.CompletionItemKind> = {
   text: monaco.languages.CompletionItemKind.Text,
@@ -64,6 +64,7 @@ export function registerLspProviders(): void {
     monaco.languages.registerCompletionItemProvider(language, {
       triggerCharacters: ['.', '>', ':', '_'],
       async provideCompletionItems(model, position) {
+        if (!lspCompletionEnabled()) return null
         const context = contextOf(model)
         if (context === null) return null
         try {
@@ -97,6 +98,7 @@ export function registerLspProviders(): void {
 
     monaco.languages.registerHoverProvider(language, {
       async provideHover(model, position) {
+        if (!lspHintEnabled()) return null
         const context = contextOf(model)
         if (context === null) return null
         try {
@@ -123,6 +125,7 @@ export function registerLspProviders(): void {
 
     monaco.languages.registerDefinitionProvider(language, {
       async provideDefinition(model, position) {
+        if (!lspHintEnabled()) return null
         const context = contextOf(model)
         if (context === null) return null
         try {
