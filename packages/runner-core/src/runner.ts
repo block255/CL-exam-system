@@ -109,6 +109,19 @@ function watchMemory(pid: number, limitBytes: number, onExceed: () => void): () 
   }
 }
 
+/**
+ * 沙箱参数：给了就通过 `runner-host.exe` 起进程（学生程序进 AppContainer + Job Object）。
+ *
+ * 不给就直连——开发机上引擎跑在工作区里，容器起不来（见 `notes/design/共享/沙箱.md` §7），
+ * 那时由引擎那边的自检自动降级。
+ */
+export interface SandboxSpec {
+  /** `runner-host.exe` 的绝对路径 */
+  host: string
+  /** 进程数上限（Job Object 的 ActiveProcessLimit） */
+  maxProcs?: number
+}
+
 export function startProcess(
   input: {
     command: string[]
@@ -118,11 +131,30 @@ export function startProcess(
     outputLimitBytes?: number
     /** 内存上限（MB）；不给就不盯 */
     memoryLimitMb?: number
+    /** 给了就走容器（编译与运行都该给） */
+    sandbox?: SandboxSpec
   },
   hooks: RunnerHooks,
 ): Runner {
   const [file, ...args] = input.command
   if (file === undefined) throw new Error('运行命令为空')
+
+  const sandbox = input.sandbox
+  const spawnTarget = sandbox === undefined ? file : sandbox.host
+  const spawnArgs =
+    sandbox === undefined
+      ? args
+      : [
+          '--exe',
+          file,
+          '--cwd',
+          input.cwd,
+          ...(input.memoryLimitMb !== undefined && input.memoryLimitMb > 0
+            ? ['--memory-mb', String(input.memoryLimitMb)]
+            : []),
+          ...(sandbox.maxProcs !== undefined ? ['--max-procs', String(sandbox.maxProcs)] : []),
+          ...(args.length > 0 ? ['--', ...args] : []),
+        ]
 
   const limitBytes = input.outputLimitBytes ?? MAX_OUTPUT_BYTES
   const started = Date.now()
@@ -130,7 +162,7 @@ export function startProcess(
   let settled = false
   let stopReason: StopReason = 'exit'
 
-  const child = spawn(file, args, {
+  const child = spawn(spawnTarget, spawnArgs, {
     cwd: input.cwd,
     env: input.env,
     windowsHide: true,

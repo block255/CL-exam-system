@@ -160,6 +160,36 @@ if ($CopyTools) {
   }
 }
 
+# ── 5.1 容器宿主 + 沙箱授权 ────────────────────────────
+# runner-host.exe 把学生程序关进 AppContainer + Job Object（规格 notes\design\共享\沙箱.md）。
+# 它是 C# 编的 .NET Framework 程序，Windows 10/11 自带运行时。
+Step '编译容器宿主（runner-host）'
+$rhCache = Join-Path $repo '_cache\runner-host'
+& powershell -ExecutionPolicy Bypass -File (Join-Path $repo 'runner-host\build.ps1') -OutDir $rhCache
+$rhExe = Join-Path $rhCache 'runner-host.exe'
+if (-not (Test-Path -LiteralPath $rhExe)) { throw 'runner-host 编译失败（没有产物）' }
+Copy-Item -LiteralPath $rhExe -Destination (Join-Path $OutDir 'resources\runner-host.exe') -Force
+
+# 授权 = 往工具链目录的 ACL 上加一条"允许容器身份只读"。
+# 只对真拷贝做：联接指向开发机的工作区，授权会写到工作区里去。
+# 失败不致命 —— 引擎启动时会自己再补一次（规格 §6），这里只是省掉那几秒。
+if ($CopyTools) {
+  Step '给工具链授权（容器身份只读）'
+  try {
+    $sid = (& (Join-Path $OutDir 'resources\runner-host.exe') --print-sid 2>$null) -join ''
+    $sid = $sid.Trim()
+    if ($sid -notmatch '^S-1-15-2-') { throw "算不出容器身份 SID（拿到「$sid」）" }
+    & icacls.exe (Join-Path $toolsOut 'mingw') /grant "*${sid}:(OI)(CI)RX" /T /C | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls 退出码 $LASTEXITCODE" }
+    Write-Host "[pack] 工具链已授权给 $sid"
+  } catch {
+    Write-Host "[pack] 授权跳过：$($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host '        引擎首次启动时会自己补（规格 §6），不影响使用' -ForegroundColor Yellow
+  }
+} else {
+  Write-Host '[pack] 工具链是联接，跳过授权（分发时用 -CopyTools）' -ForegroundColor Yellow
+}
+
 # ── 6. 诊断启动器 ──────────────────────────────────────
 # 纯 ASCII 内容（避免 .cmd 的编码坑）；双击它会等客户端退出并打印退出码，
 # 同时把 Chromium 自己的日志写到 chrome-debug.log —— 定位"双击没反应"就靠它。

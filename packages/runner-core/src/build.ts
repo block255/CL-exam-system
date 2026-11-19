@@ -12,6 +12,7 @@ import { basename, extname, isAbsolute, join, relative } from 'node:path'
 import type { BuildDiagnostic } from '@hust-exam/shared'
 import { BUILD_TIMEOUT_MS, options } from './config.ts'
 import { envWithToolchain, expandArgs, type ExpandContext, type LanguagePack } from './languages.ts'
+import type { SandboxSpec } from './runner.ts'
 import type { QuestionPaths } from './workspace.ts'
 
 export interface BuildResult {
@@ -35,6 +36,8 @@ export async function compileQuestion(input: {
   paths: QuestionPaths
   entryFile: string
   extraArgs?: string[]
+  /** 给了就让编译器也进容器（`#include "绝对路径"` 能把任意文件读进二进制，必须一起罩） */
+  sandbox?: SandboxSpec
 }): Promise<BuildResult> {
   const { pack, paths, entryFile } = input
   const ctx: ExpandContext = {
@@ -87,6 +90,7 @@ export async function compileQuestion(input: {
     paths.workspaceDir,
     envWithToolchain(pack, join(paths.buildDir, 'tmp')),
     BUILD_TIMEOUT_MS,
+    input.sandbox,
   )
   const diagnostics = parseDiagnostics(run.stderr, paths.workspaceDir)
   const ok = run.exitCode === 0 && existsSync(exePath)
@@ -123,6 +127,7 @@ function execCapture(
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  sandbox?: SandboxSpec,
 ): Promise<CaptureResult> {
   return new Promise((resolvePromise) => {
     if (file === '') {
@@ -130,7 +135,13 @@ function execCapture(
       return
     }
 
-    const child = spawn(file, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const target = sandbox === undefined ? file : sandbox.host
+    const targetArgs =
+      sandbox === undefined
+        ? args
+        : ['--exe', file, '--cwd', cwd, ...(args.length > 0 ? ['--', ...args] : [])]
+
+    const child = spawn(target, targetArgs, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     let timedOut = false

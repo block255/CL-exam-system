@@ -25,6 +25,11 @@ export interface AppPaths {
   engineEntry: string
   /** 第三方二进制根（语言包里的 `{tools}`） */
   toolsRoot: string
+  /**
+   * 容器宿主 `runner-host.exe`（沙箱用，规格 `notes/design/共享/沙箱.md`）。
+   * 开发期在 `_cache` 里 —— 那个位置**起不了容器**（工作区标记），引擎自检会降级。
+   */
+  runnerHost: string
   /** 会话数据根（作答存档、编译产物） */
   dataRoot: string
   /** 日志目录 */
@@ -44,6 +49,7 @@ export function resolvePaths(homeDir: string): AppPaths {
       webIndex: join(DEV_REPO, 'app', 'dist', 'index.html'),
       engineEntry: join(DEV_REPO, 'engine', 'src', 'index.ts'),
       toolsRoot: process.env.HUST_EXAM_TOOLS ?? join(DEV_REPO, 'tools'),
+      runnerHost: join(DEV_REPO, '_cache', 'runner-host', 'runner-host.exe'),
       // 沙箱里 gcc 的孙子进程只能写工作区 → 开发期数据落在项目 _cache 里（工程配置 §3.1）
       dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '_cache', 'desktop-data'),
       logDir: join(userData, 'logs'),
@@ -57,6 +63,7 @@ export function resolvePaths(homeDir: string): AppPaths {
     webIndex: join(resources, 'app', 'web', 'index.html'),
     engineEntry: join(resources, 'app', 'engine', 'src', 'index.ts'),
     toolsRoot: join(resources, 'tools'),
+    runnerHost: join(resources, 'runner-host.exe'),
     // 正式机器上放 LOCALAPPDATA：机房若开漫游配置，APPDATA 会被同步到服务器导致登录卡死
     dataRoot: process.env.HUST_EXAM_DATA ?? join(localAppData, 'hust-exam'),
     logDir: join(userData, 'logs'),

@@ -101,6 +101,7 @@ async function bootstrap(): Promise<void> {
   supervisor = new EngineSupervisor({
     entry: paths.engineEntry,
     toolsRoot: paths.toolsRoot,
+    runnerHost: paths.runnerHost,
     dataRoot: paths.dataRoot,
     port: ENGINE_PORT,
     onChange: (status) => {

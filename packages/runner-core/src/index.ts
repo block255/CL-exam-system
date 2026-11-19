@@ -68,5 +68,6 @@ export {
   type Runner,
   type RunnerHooks,
   type RunResult,
+  type SandboxSpec,
   type StopReason,
 } from './runner.ts'

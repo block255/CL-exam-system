@@ -26,6 +26,8 @@ export interface EngineStatus {
 export interface SupervisorOptions {
   entry: string
   toolsRoot: string
+  /** 容器宿主（沙箱用）；引擎那边拿不到就自己按仓库 `_cache` 猜 */
+  runnerHost: string
   dataRoot: string
   port: number
   onChange: (status: EngineStatus) => void
@@ -146,6 +148,7 @@ export class EngineSupervisor {
         // 让 electron.exe 以纯 Node 身份跑：机房不需要另装 Node
         ELECTRON_RUN_AS_NODE: '1',
         HUST_EXAM_TOOLS: this.opts.toolsRoot,
+        HUST_EXAM_RUNNER_HOST: this.opts.runnerHost,
         HUST_EXAM_DATA: this.opts.dataRoot,
         HUST_EXAM_ENGINE_PORT: String(this.opts.port),
       },

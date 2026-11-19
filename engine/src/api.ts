@@ -4,7 +4,7 @@
  * 只做"转发与编排"，编译/运行/解析各自在 build.ts / runner.ts 里。
  */
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { WebSocket } from 'ws'
 import {
   Notify,
@@ -37,6 +37,7 @@ import {
 } from '@hust-exam/shared'
 import { startDebug, type DebugSession } from './debug.ts'
 import { LspSlot } from './lsp/index.ts'
+import { ensureWorkspaceGranted, sandboxSpec } from './sandbox.ts'
 import type { LspSession } from './lsp/server.ts'
 import {
   cleanBuild,
@@ -353,7 +354,15 @@ async function handleRunStart(id: unknown, params: RunStartParams, ctx: ApiConte
     emit({ type: 'build-started' })
     let built: Awaited<ReturnType<typeof compileQuestion>>
     try {
-      built = await compileQuestion({ pack, paths, entryFile, extraArgs: params.compileArgs })
+      // 这场考试的会话目录要先授权给容器身份：编译要读工作区、写 build\（prelude 也在那儿）
+      await ensureWorkspaceGranted(dirname(paths.sessionDir))
+      built = await compileQuestion({
+        pack,
+        paths,
+        entryFile,
+        extraArgs: params.compileArgs,
+        sandbox: sandboxSpec(),
+      })
     } catch (err) {
       release()
       emit({ type: 'failed', message: `编译异常：${(err as Error).message}` })
@@ -409,6 +418,7 @@ async function handleRunStart(id: unknown, params: RunStartParams, ctx: ApiConte
         env: envWithToolchain(pack, join(paths.buildDir, 'tmp')),
         timeoutMs,
         memoryLimitMb,
+        sandbox: sandboxSpec(),
       },
       {
         onStdout: (data) => emit({ type: 'stdout', data }),

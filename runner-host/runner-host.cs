@@ -22,6 +22,7 @@
 // 运行位置：runner-host.exe 必须放在**工作区之外**跑。工作区里的文件带
 // AppContainer capability 标记，从它启动的进程已经在半个容器里，再建容器进程会被拒。
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -295,16 +296,35 @@ internal static class RunnerHost
 
     private static IntPtr ContainerSid()
     {
+        // 先建：profile 不存在时它会把目录也建出来（临时文件要用）。
+        // 已存在时返回 ERROR_ALREADY_EXISTS，那就 derive 一个 SID。
         IntPtr sid;
-        int hr = DeriveAppContainerSidFromAppContainerName(ContainerName, out sid);
-        if (sid != IntPtr.Zero) return sid;
-        hr = CreateAppContainerProfile(ContainerName, ContainerName, "HUST exam sandbox", IntPtr.Zero, 0, out sid);
+        int hr = CreateAppContainerProfile(ContainerName, ContainerName, "HUST exam sandbox", IntPtr.Zero, 0, out sid);
+        if (sid == IntPtr.Zero)
+        {
+            hr = DeriveAppContainerSidFromAppContainerName(ContainerName, out sid);
+        }
         if (sid == IntPtr.Zero)
         {
             Console.Error.WriteLine("runner-host: cannot create app container profile (hr=0x" + hr.ToString("X8") + ")");
             Environment.Exit(2);
         }
+        // 系统会把 TEMP 指到 <profile>\AC\Temp；目录不在的话编译直接失败
+        // （Cannot create temporary file ... No such file or directory）
+        EnsureProfileDirs();
         return sid;
+    }
+
+    /// <summary>确保容器 profile 的目录在（AC\Temp 缺了 gcc 就编不了）。</summary>
+    private static void EnsureProfileDirs()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string ac = Path.Combine(local, "Packages", ContainerName, "AC");
+        foreach (string sub in new string[] { "Temp", "INetCache", "INetCookies", "INetHistory" })
+        {
+            try { Directory.CreateDirectory(Path.Combine(ac, sub)); }
+            catch { /* 建不了就没法编译，由 gcc 的报错说话 */ }
+        }
     }
 
     private static string SidToString(IntPtr sid)

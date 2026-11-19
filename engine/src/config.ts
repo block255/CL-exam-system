@@ -35,3 +35,23 @@ export const DATA_ROOT = resolve(
 /** 只监听本机：学生机上的引擎不给局域网用 */
 export const HOST = '127.0.0.1'
 export const PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
+
+/**
+ * 容器宿主 `runner-host.exe`（规格见 `notes/design/共享/沙箱.md`）。
+ *
+ * - 打包后：`<安装目录>\resources\runner-host.exe`，由壳通过 `HUST_EXAM_RUNNER_HOST` 传进来
+ * - 开发期：仓库 `_cache\runner-host\`。**这个位置跑不起来**（工作区里的文件带 AppContainer
+ *   capability 标记，从那起的进程不能创建容器进程），所以自检会失败、沙箱自动降级。
+ */
+export const RUNNER_HOST = resolve(
+  process.env.HUST_EXAM_RUNNER_HOST ?? join(REPO_ROOT, '_cache', 'runner-host', 'runner-host.exe'),
+)
+
+/**
+ * 容器宿主是不是还在仓库里（= 开发机）。
+ *
+ * 工作区里的文件带 AppContainer capability 标记，从它们起的进程**已经在半个容器里**，
+ * 再创建容器进程会被拒。所以开发机上的沙箱只能关掉——要验沙箱得用绿色目录。
+ * 显式设 `HUST_EXAM_SANDBOX=1` 可以强行试（排障用）。
+ */
+export const RUNNER_HOST_IN_REPO = RUNNER_HOST.startsWith(REPO_ROOT)
