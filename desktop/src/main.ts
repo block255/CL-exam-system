@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import {
   applyWindowState,
   DEFAULT_WINDOW_STATE,
+  enableUiaBridge,
   focusWindow,
   removeAppMenu,
   resolveHomeDir,
@@ -44,6 +45,10 @@ const ENGINE_PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
 
 // 沙箱判定必须在 app ready 之前做完（要能 appendSwitch）
 const sandbox = decideSandbox()
+
+// 同样必须在 ready 之前：让 Chromium 强制构建无障碍树。只有 ready 之后的
+// `setAccessibilitySupportEnabled(true)` 不够 —— 外部 UIA 仍然读不到控件。
+enableUiaBridge()
 
 bootLog(
   `② 路径解析完成 dev=${String(paths.dev)} 沙箱=${sandbox.enabled ? 'on' : '降级'}（${sandbox.reason}） userData=${paths.userData}`,

@@ -1,0 +1,31 @@
+{
+  "consolePort": 5740,
+  "comment": "包态（开发测试版大包）的进程清单：每一项都是包内 exe，不需要 pnpm，不依赖仓库。由 pack_console.ps1 拷进 console\\app\\server\\，后端在包态优先读它（见 scripts/console/server.ts 的 BUNDLED）。占位符只有 ${BUNDLE}＝大包根，由后端按自身位置算出；**本文件里不许出现盘符或开发机路径**。",
+  "groups": [
+    { "id": "server", "title": "服务端", "hint": "服务程序 + 管理端窗口" },
+    { "id": "client", "title": "客户端", "hint": "本机答题（桌面）" }
+  ],
+  "processes": [
+    {
+      "id": "server",
+      "name": "服务端（管理端窗口）",
+      "group": "server",
+      "hint": "开窗口；考试服务由它自己拉起（在所选场次目录里写 server.json）",
+      "kind": "exe",
+      "entry": "${BUNDLE}/server/runtime/HUST-Exam-Admin.exe",
+      "args": ["${BUNDLE}/server/app"]
+    },
+    {
+      "id": "client",
+      "name": "客户端（桌面）",
+      "group": "client",
+      "hint": "引擎随客户端一起起（:5731）；登录要靠服务端已发布的场次",
+      "kind": "exe",
+      "entry": "${BUNDLE}/client/HUST-Exam-Client.exe",
+      "port": 5731,
+      "health": "http://127.0.0.1:5731/health"
+    }
+  ],
+  "stack": [],
+  "actions": []
+}

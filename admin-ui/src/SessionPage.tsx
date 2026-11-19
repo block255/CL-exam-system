@@ -192,6 +192,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <button
           type="button"
           className="btn"
+          aria-label="选择试卷文件"
           disabled={busy || frozen}
           onClick={() =>
             void act(async () => {
@@ -223,6 +224,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <button
           type="button"
           className="btn"
+          aria-label="选择名单文件"
           disabled={busy || frozen}
           onClick={() =>
             void act(async () => {
@@ -259,6 +261,7 @@ export default function SessionPage(props: SessionProps): React.ReactElement {
         <button
           type="button"
           className="btn"
+          aria-label="选择批次包输出目录"
           disabled={busy || frozen}
           onClick={() =>
             void act(async () => {

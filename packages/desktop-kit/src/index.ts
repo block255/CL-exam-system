@@ -18,6 +18,7 @@
  * 4. `applyWindowState()` + `ready-to-show` 里 `restore()` —— 记住窗口位置、别继承最小化
  */
 export { removeAppMenu } from './menu.ts'
+export { enableUiaBridge } from './accessibility.ts'
 export { focusWindow, takeSingleInstance, type SingleInstanceOptions } from './single-instance.ts'
 export { createLogger, type Logger, type LoggerOptions } from './logging.ts'
 export { ensureDir, logDirOf, resolveHomeDir, type HomeDirOptions } from './paths.ts'

@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import {
   applyWindowState,
   createLogger,
+  enableUiaBridge,
   focusWindow,
   loadWindowState,
   removeAppMenu,
@@ -67,6 +68,10 @@ let backend: ConsoleBackend | null = null
 let closing = false
 /** 正在弹确认框 / 收尾 */
 let busy = false
+
+// 必须在 app ready 之前：让 Chromium 强制构建无障碍树，
+// 外部 UIA 才能读到按钮（ready 之后再开不够，实测只看到窗口框）。
+enableUiaBridge()
 
 if (
   !takeSingleInstance({

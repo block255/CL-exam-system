@@ -148,13 +148,14 @@
       <h1>HUST 考试系统 · 开发控制台</h1>
       <span class="path" id="runRoot"></span>
       <span class="spacer"></span>
-      <button class="primary" id="btnStack">起最小可测栈</button>
+      <button class="primary" id="btnStack" hidden>起最小可测栈</button>
       <button class="danger" id="btnStopAll">全部停止</button>
     </header>
 
     <main id="groups"></main>
 
-    <section id="fixtures">
+    <!-- 开发夹具那一块；包态由 applyMode() 藏掉（包里没有 _cache\server-test）-->
+    <section id="fixtures" hidden>
       <div class="head">
         <strong>测试数据</strong>
         <span class="badge" id="fxExam">—</span>
@@ -180,7 +181,10 @@
       const fxExam = document.getElementById('fxExam')
       const outEl = document.getElementById('outputLogs')
       const badgeEl = document.getElementById('actionBadge')
-      const state = { procs: [], groups: [], actions: [], runRoot: '', fixtures: null, open: new Set() }
+      const state = {
+        procs: [], groups: [], actions: [], runRoot: '', bundled: false, stack: [],
+        fixtures: null, fixturesLoaded: false, open: new Set(),
+      }
       const logBuffers = new Map() // id -> string
       /** 「已运行 xx 秒」的文本节点：每 5 秒只改这几个字，不重建 DOM */
       const uptimeNodes = new Map() // id -> { node, startedAt }
@@ -337,7 +341,26 @@
             return box
           }).filter(Boolean),
         )
-        document.getElementById('runRoot').textContent = '绿色目录 ' + (state.runRoot || '')
+        document.getElementById('runRoot').textContent =
+          (state.bundled ? '包根 ' : '绿色目录 ') + (state.runRoot || '')
+      }
+
+      /**
+       * 开发态 / 包态两种模式。
+       *
+       * 包态藏掉「测试数据」那一块：它的夹具在 `_cache\server-test`，包里没有，
+       * 留着就是一排点了会报错的按钮。首次收到状态时决定，之后不再变。
+       */
+      function applyMode(bundled) {
+        if (state.fixturesLoaded) return
+        state.bundled = bundled
+        document.getElementById('fixtures').hidden = bundled
+        if (bundled) {
+          state.fixturesLoaded = true
+          return
+        }
+        state.fixturesLoaded = true
+        void loadFixtures()
       }
 
       // ── 日志 ─────────────────────────────────────
@@ -376,6 +399,7 @@
       }
 
       async function loadFixtures() {
+        if (state.bundled) return
         const res = await fetch('/api/fixtures')
         const body = await res.json().catch(() => ({}))
         if (!res.ok || !body.ok) {
@@ -541,6 +565,10 @@
             state.procs = msg.data.processes
             state.groups = msg.data.groups || []
             state.runRoot = msg.data.runRoot
+            state.stack = msg.data.stack || []
+            // 包态的 stack 是空的（没有 pnpm）→ 这个按钮点了什么都不会发生，藏掉
+            document.getElementById('btnStack').hidden = state.stack.length === 0
+            applyMode(msg.data.bundled === true)
             render()
             paintAction(msg.data.actions)
           } else if (msg.type === 'log') {
@@ -577,7 +605,7 @@
       }, 5000)
 
       connect()
-      void loadFixtures()
+      // 夹具面板不在这里加载：由 applyMode() 收到第一份状态后再决定（包态没有夹具）
     </script>
   </body>
 </html>

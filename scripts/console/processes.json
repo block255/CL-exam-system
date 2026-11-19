@@ -1,6 +1,6 @@
 {
   "consolePort": 5740,
-  "comment": "开发用控制台的进程清单。**这是唯一事实源**：控制台与 scripts\\dev.ps1 都读它。占位符：${REPO} 仓库根、${RUN} 绿色目录根（默认 D:\\hust-exam-run，可用 HUST_EXAM_RUN 覆盖）",
+  "comment": "开发用控制台的进程清单。**这是唯一事实源**：控制台与 scripts\\dev.ps1 都读它。占位符：${REPO} 仓库根、${RUN} 绿色目录根（开发机在工作区外的 hust-exam-run，换机器用 HUST_EXAM_RUN 覆盖）",
   "groups": [
     {
       "id": "client",

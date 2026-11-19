@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import {
   applyWindowState,
   createLogger,
+  enableUiaBridge,
   focusWindow,
   loadWindowState,
   resolveHomeDir,
@@ -185,6 +186,11 @@ async function snapshot(): Promise<unknown> {
 }
 
 // ── 启动 ────────────────────────────────────────────────
+
+// 必须在 app ready 之前：让 Chromium 强制构建无障碍树，
+// 外部 UIA 才能读到按钮（ready 之后再开不够，实测只看到窗口框，
+// 于是每一步都得人手动点 —— 2026-11-19 卡在这上面）。
+enableUiaBridge()
 
 if (!takeSingleInstance({ log: bootLog, onSecond: () => focusWindow(win) })) {
   app.quit()

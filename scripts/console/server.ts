@@ -33,13 +33,29 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
 /**
  * 包态：后端被 esbuild 打成 `<包>\app\server\server.mjs`，旁边没有 `scripts\`。
- * 这时 `REPO` 指到的不是仓库，日志要改写到用户目录，清单可能换成包态那份。
+ * 这时 `REPO` 指到的不是仓库，而是**控制台这个包自己**（`<大包>\console\`）。
+ * 日志要改写到用户目录，清单换成包态那份。
  */
 const BUNDLED = !existsSync(join(REPO, 'scripts', 'console'))
-/** 大包根（`<包>`）；开发态就是仓库根 */
-const BUNDLE_ROOT = REPO
-// 开发机默认值：绿色目录在本工作区外。换机器用 $env:HUST_EXAM_RUN 指定；包态默认大包根。
-const RUN_ROOT = process.env.HUST_EXAM_RUN ?? (BUNDLED ? BUNDLE_ROOT : 'D:\\hust-exam-run')
+/**
+ * 大包根 —— 清单里 `${BUNDLE}` 展开成它。
+ *
+ * 包态**不是 `REPO`**：`REPO` 是控制台包（`<大包>\console\`），而 `${BUNDLE}\client\…`
+ * 指的是**大包根**下的兄弟目录，所以得上跳一级（`<大包>`）。大包约定
+ * `console\` 直接位于大包根下（见 `notes\design\交付形态.md` §2）。
+ * 开发态没有"大包"，就是仓库根。
+ */
+const BUNDLE_ROOT = BUNDLED ? resolve(REPO, '..') : REPO
+/**
+ * 绿色目录根。
+ *
+ * 包态就是大包根（包里只有一套程序，没有"另一个绿色目录"）。
+ * 开发态默认在工作区**外**的 `hust-exam-run`：从仓库往上三级再往下算，
+ * **不写字面盘符**——写死了换台机器就炸（见 `全局笔记/文档守则.md` §四）。
+ * 换机器/换布局用 `HUST_EXAM_RUN` 覆盖。
+ */
+const RUN_ROOT =
+  process.env.HUST_EXAM_RUN ?? (BUNDLED ? BUNDLE_ROOT : resolve(REPO, '..', '..', '..', 'hust-exam-run'))
 const PAGE = join(HERE, 'page', 'index.html')
 const LOG_TAIL = 500
 const HEALTH_TIMEOUT_MS = 1200
@@ -142,6 +158,26 @@ const manifestName =
   BUNDLED && existsSync(join(HERE, 'processes.bundle.json')) ? 'processes.bundle.json' : 'processes.json'
 const manifest: Manifest = expand(JSON.parse(readFileSync(join(HERE, manifestName), 'utf8')) as Manifest)
 
+/**
+ * 包态布局自检：清单里的 `${BUNDLE}\<兄弟目录>` 应当真的存在。
+ *
+ * 这里最容易错的是"`${BUNDLE}` 到底指哪一层"（2026-11-19 就多算了一层，
+ * 清单指到 `<大包>\console\client\…`）。错了就当场喊，别等人点了按钮才发现。
+ */
+if (manifestName === 'processes.bundle.json') {
+  const missing = manifest.processes
+    .map((def) => /^\$\{BUNDLE\}[/\\]([^/\\]+)/.exec(def.entry ?? '')?.[1])
+    .filter((segment): segment is string => segment !== undefined)
+    .filter((segment, index, all) => all.indexOf(segment) === index)
+    .filter((segment) => !existsSync(join(BUNDLE_ROOT, segment)))
+  if (missing.length > 0) {
+    log(
+      `[console] 警告：大包根 ${BUNDLE_ROOT} 下找不到 ${missing.join('、')} —— ` +
+        '清单里的 ${BUNDLE} 可能算错了一层（应当是 console\\ 的上一级）',
+    )
+  }
+}
+
 // ── 进程状态 ────────────────────────────────────────────
 
 type RunState = 'stopped' | 'starting' | 'running'
@@ -208,6 +244,8 @@ function snapshot(): unknown {
   return {
     consolePort: manifest.consolePort,
     runRoot: RUN_ROOT,
+    /** 包态：页面据此隐藏开发夹具那一块（包里没有 `_cache\server-test`）*/
+    bundled: BUNDLED,
     stack: manifest.stack,
     groups: manifest.groups,
     processes: manifest.processes.map((def) => {
@@ -251,8 +289,19 @@ function broadcastState(): void {
 
 // ── 启停 ────────────────────────────────────────────────
 
+/**
+ * 子进程的环境变量。
+ *
+ * **必须摘掉 `ELECTRON_RUN_AS_NODE`**：包态下这个后端自己就是
+ * `<包>\console\runtime\HUST-Exam-Console.exe` + `ELECTRON_RUN_AS_NODE=1` 跑起来的
+ * （壳这么干，见 `console-shell/src/backend.ts`），它拉起的 exe 会原样继承这个变量
+ * → 客户端、管理端这些 Electron 程序被当成 Node 跑，把 app 目录当脚本 → 立刻退出。
+ * 2026-11-19 实测：管理端 `code 1`、一个字日志都没有（手工双击同一个 exe 却正常）。
+ */
 function envOf(def: ProcDef): NodeJS.ProcessEnv {
-  return { ...process.env, ...(def.env ?? {}) }
+  const env: NodeJS.ProcessEnv = { ...process.env, ...(def.env ?? {}) }
+  delete env.ELECTRON_RUN_AS_NODE
+  return env
 }
 
 function spawnProc(proc: Proc): void {
