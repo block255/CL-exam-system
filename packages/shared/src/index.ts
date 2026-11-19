@@ -425,8 +425,6 @@ export interface ExamPolicy {
   hint: boolean
   /** 仅补全（hint 的细粒度子集） */
   completion: boolean
-  /** 允许粘贴 */
-  paste: boolean
   /** 允许调试（断点/单步/变量）；能力计划内，开关先留 */
   debug: boolean
   /** 允许随时打开的全局代码抽屉（半开卷）——一期未实现 */
@@ -448,11 +446,6 @@ export const DEFAULT_POLICY: ExamPolicy = {
   test: true,
   hint: false,
   completion: false,
-  /**
-   * 默认**允许**粘贴：题目里给出的代码片段就是要粘进去的，默认堵上等于每场考试都要老师
-   * 手动开一次。要防外带（半开卷制度）就在试卷里写 `paste: false`，那是个明确的教师决定。
-   */
-  paste: true,
   debug: false,
   drawer: false,
   gate: true,
@@ -544,7 +537,6 @@ export const POLICY_LABELS: Record<PolicyField, string> = {
   test: '允许跑可见样例',
   hint: '语言智能（补全 / 悬停 / 跳转）',
   completion: '补全',
-  paste: '允许粘贴',
   debug: '允许调试',
   drawer: '草稿抽屉',
   gate: '阶段门控',
@@ -1057,7 +1049,7 @@ export interface ExamInfo {
   questionCount: number
   sectionCount: number
   /** 给首页显示"本场允许编译运行"这类提示，完整策略在 paper 里 */
-  policySummary: Pick<ExamPolicy, 'compile' | 'run' | 'test' | 'hint' | 'paste' | 'debug'>
+  policySummary: Pick<ExamPolicy, 'compile' | 'run' | 'test' | 'hint' | 'debug'>
   /** 时间到自动交卷的错峰窗口（秒） */
   autosubmitJitterSec: number
 }

@@ -89,7 +89,7 @@ git config core.hooksPath .githooks
 - 不提交：`tools/`、`references/`、`test_data/`、`dist/`、任何 token/密钥
 - 真实学生数据、真实考卷，一律不进仓库
 - 引擎监听**只绑 127.0.0.1**；将来开浏览器访问要带握手 token，不做"裸奔"
-- 考试期禁用能力（粘贴/DevTools 等）走配置开关，不硬编码进业务逻辑
+- 考试期禁用能力（DevTools 等）走配置开关，不硬编码进业务逻辑
 
 ## 8. 发布
 

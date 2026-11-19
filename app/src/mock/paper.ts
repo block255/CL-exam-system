@@ -25,7 +25,6 @@ export const mockPaper: Paper = {
     test: true,
     hint: false,
     completion: false,
-    paste: true,
     debug: false,
     drawer: false,
     diagnostics: 'all',

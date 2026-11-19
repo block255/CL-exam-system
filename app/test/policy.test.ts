@@ -122,17 +122,17 @@ test('policyFieldOn：枚举按"更细那一档"算开', () => {
 // ── 合并与来源层 ────────────────────────────────────────
 
 test('题目级压过试卷级，来源层如实记录', () => {
-  const paper = { ...paperWith({ paste: false, hint: true }), sections: [] }
+  const paper = { ...paperWith({ gate: false, hint: true }), sections: [] }
   const question = {
     id: 'q1',
     editor: 'on' as const,
     content: [],
     subs: [],
-    policy: { paste: true },
+    policy: { gate: true },
   }
   const view = policyOf(paper, question)
-  assert.equal(view.policy.paste, true, '题目级赢')
-  assert.equal(view.sources.paste, '题目')
+  assert.equal(view.policy.gate, true, '题目级赢')
+  assert.equal(view.sources.gate, '题目')
   assert.equal(view.sources.hint, '试卷')
   assert.equal(view.sources.compile, '默认')
 })
@@ -164,8 +164,8 @@ test('whyOff：全开时没有原因', () => {
 })
 
 test('whyOff：自己关掉不算"不生效"，原因只指上游', () => {
-  const p = normalizePolicy({ ...base(), paste: false })
-  assert.equal(whyOff(p, 'paste'), null)
+  const p = normalizePolicy({ ...base(), drawer: false })
+  assert.equal(whyOff(p, 'drawer'), null)
 })
 
 // ── 人话名完备性 ────────────────────────────────────────

@@ -194,7 +194,6 @@ export function createMockSource(options: MockSourceOptions = {}): PaperSource {
       run: true,
       test: true,
       hint: false,
-      paste: false,
       debug: false,
     },
     autosubmitJitterSec: 0,

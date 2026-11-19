@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { BuildDiagnostic, CodeAnswer, SubQuestion } from '@hust-exam/shared'
 import { ensureTheme, languageFromPath, monaco, THEME_NAME } from '../editor/monaco'
 import { usePolicy } from '../policy/policy'
-import { recordAudit } from '../audit/audit'
 import type { RunPhase } from '../engine/useRun'
 
 /** 给外部（问题列表、快捷键）用的编辑器能力 */
@@ -377,15 +376,7 @@ export default function EditorPane({
   }
 
   return (
-    <section
-      className={`wb-editor${locked ? ' is-locked' : ''}`}
-      onPaste={(event) => {
-        if (policy.paste) return
-        // 粘贴是策略项：拦截要让学生看得见，并留一条审计
-        event.preventDefault()
-        recordAudit('policy-blocked', { questionId: sub.id, action: 'paste' })
-      }}
-    >
+    <section className={`wb-editor${locked ? ' is-locked' : ''}`}>
       <div className="wb-editor-tabs">
         <button
           type="button"
