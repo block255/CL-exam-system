@@ -106,6 +106,9 @@ export async function startDebug(
 
   const client = new DapClient({ input: adapter.input, output: adapter.output })
   const session = new Session(String(params.examId) + ':' + params.questionId, client, adapter, paths.workspaceDir, onEvent)
+  // C 侧握手期间先静音：gdb 会先吐版本横幅、再停在 main 入口（为了能绑断点），
+  // 这两件事都不是给学生看的。放行点见下面 `session.mute(false)`。
+  if (!isPython) session.mute(true)
 
   try {
     await client.request('initialize', {
@@ -148,8 +151,12 @@ export async function startDebug(
     } else {
       // C：先让 gdb 把程序载入并停在 main 入口，再设断点，然后放它跑到断点
       await client.request('configurationDone', {})
+      // 这一次 stopped 是"为了能设断点"的握手。转发给界面会让它闪一下 main 入口、
+      // 而且前端拿到它就去拉栈，那时程序已经 continue 了 —— gdb 回 `notStopped`，
+      // 界面上就留一条假错误（2026-11-19 真机上就是这么冒出来的）。
       const entryThread = await waitForStop(client, 5_000)
       await session.applyAllBreakpoints(params.breakpoints)
+      session.mute(false)
       if (entryThread !== null) await client.request('continue', { threadId: entryThread })
       await launched
     }
@@ -184,6 +191,8 @@ class Session implements DebugSession {
   /** 断点按文件存一份：`setBreakpoints` 是"整体替换该文件" */
   private readonly breakpoints = new Map<string, number[]>()
   private closed = false
+  /** 静音：握手期间适配器自己的事件（版本横幅、停在 main 入口）不给界面看 */
+  private muted = false
 
   constructor(
     id: string,
@@ -284,6 +293,11 @@ class Session implements DebugSession {
     return this.closed
   }
 
+  /** 握手期间静音：这段里的事件是调试器自己在说话，不是给学生看的 */
+  mute(on: boolean): void {
+    this.muted = on
+  }
+
   async stop(): Promise<void> {
     if (this.closed) return
     this.closed = true
@@ -311,6 +325,7 @@ class Session implements DebugSession {
   }
 
   private async handleDapEvent(event: DapEvent): Promise<void> {
+    if (this.muted) return
     switch (event.event) {
       case 'continued':
         this.onEvent({ type: 'continued', threadId: Number(event.body?.threadId ?? 1) })
@@ -318,10 +333,12 @@ class Session implements DebugSession {
 
       case 'output': {
         const category = String(event.body?.category ?? 'stdout')
+        const text = stripAdapterNoise(String(event.body?.output ?? ''))
+        if (text === '') return
         this.onEvent({
           type: 'output',
           category: category === 'stderr' ? 'stderr' : category === 'console' ? 'console' : 'stdout',
-          text: String(event.body?.output ?? ''),
+          text,
         })
         return
       }
@@ -380,6 +397,24 @@ class Session implements DebugSession {
   breakpointMap(): ReadonlyMap<string, number[]> {
     return this.breakpoints
   }
+}
+
+/**
+ * 调试器自己说的话（gdb 的线程/进程通知、断点落址），不该出现在学生的「终端」里。
+ * 只按行丢这些固定形状；学生程序打印的内容原样保留。
+ */
+const ADAPTER_NOISE =
+  /^(?:\[(?:New Thread|Thread|Inferior|Switching to)[^\]]*\]|Breakpoint \d+ at |No symbol table is loaded|Reading symbols from )/
+
+function stripAdapterNoise(text: string): string {
+  if (text === '') return ''
+  const kept: string[] = []
+  for (const line of text.split('\n')) {
+    if (line === '') continue
+    if (ADAPTER_NOISE.test(line)) continue
+    kept.push(line)
+  }
+  return kept.length === 0 ? '' : kept.join('\n') + '\n'
 }
 
 function resolveEntry(pack: LanguagePack, params: DebugStartParams): string {

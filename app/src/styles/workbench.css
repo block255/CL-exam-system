@@ -1144,6 +1144,23 @@
   margin-top: 6px;
 }
 
+/* 断点槽：glyph margin 只有 22px 宽，靠行号那一侧点不中——把"能点的地方"标出来。
+   hover 到某一行时只亮那一行的槽，整列常亮太吵。 */
+.wb-editor-host .monaco-editor .glyph-margin,
+.wb-editor-host .monaco-editor .margin {
+  cursor: pointer;
+}
+.wb-editor-host .monaco-editor .margin-view-overlays > div:hover::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 100%;
+  background: rgba(244, 135, 113, 0.16);
+  pointer-events: none;
+}
+
 /* 调试态的工具条：和"运行测试"那套区分开 */
 .wb-runbar.is-debug .wb-run-label {
   color: #ffd600;

@@ -129,7 +129,11 @@ export function useDebug(hooks: DebugHooks) {
           return
 
         case 'output':
-          if (event.text !== '') hooksRef.current.onOutput(event.category === 'stderr' ? 'err' : 'out', event.text)
+          // `console` 是调试器自己说的话（gdb 的版本横幅、"Breakpoint 2 at 0x…"、线程退出），
+          // 混进「终端」会让学生以为是自己程序打印的。终端只留程序真正的 stdout/stderr。
+          if (event.text !== '' && event.category !== 'console') {
+            hooksRef.current.onOutput(event.category === 'stderr' ? 'err' : 'out', event.text)
+          }
           return
 
         case 'exited':
