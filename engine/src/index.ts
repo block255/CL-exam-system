@@ -18,7 +18,7 @@ import {
   probePack,
 } from '@hust-exam/runner-core'
 import { attachApi } from './api.ts'
-import { DATA_ROOT, HOST, PORT as port, REPO_ROOT, RUNNER_HOST, RUNNER_HOST_IN_REPO, TOOLS_ROOT } from './config.ts'
+import { DATA_ROOT, HOST, PORT as port, REPO_ROOT, RUNNER_HOST, RUNNER_HOST_IN_REPO, TOOLS_IN_REPO, TOOLS_ROOT } from './config.ts'
 import { initSandbox } from './sandbox.ts'
 
 // 先把工具链与数据根告诉 runner-core，再加载语言包（探测要用到工具链）
@@ -30,7 +30,7 @@ loadBuiltinPacks()
  * （6997 个文件约 4 秒）。宁可启动慢几秒，也不要"第一题跑在沙箱外面"。
  * 开发机上它必然失败（工作区标记，见沙箱规格 §7），那就不隔离，日志里写明。
  */
-const sandbox = await initSandbox(RUNNER_HOST, TOOLS_ROOT, RUNNER_HOST_IN_REPO)
+const sandbox = await initSandbox(RUNNER_HOST, TOOLS_ROOT, RUNNER_HOST_IN_REPO || TOOLS_IN_REPO)
 
 const info: EngineInfo = {
   name: 'hust-exam-engine',

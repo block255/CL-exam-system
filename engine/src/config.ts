@@ -55,3 +55,12 @@ export const RUNNER_HOST = resolve(
  * 显式设 `HUST_EXAM_SANDBOX=1` 可以强行试（排障用）。
  */
 export const RUNNER_HOST_IN_REPO = RUNNER_HOST.startsWith(REPO_ROOT)
+
+/**
+ * 工具链是不是还在仓库里。
+ *
+ * 沙箱启动时会给工具链授只读权限，而 `icacls /T` 会**破坏 `tools\` 的 ACL 继承**：
+ * 之后 `tools\` 下的程序全部执行被拒（clangd 报 permission denied、gcc 找不到 cc1）。
+ * 所以只要工具链在仓库里，就**一律不开沙箱**——开发机用绿色目录验。
+ */
+export const TOOLS_IN_REPO = TOOLS_ROOT.startsWith(REPO_ROOT)

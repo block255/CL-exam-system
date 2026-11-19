@@ -5,7 +5,7 @@
  * 这种绝对路径会被翻成工作区相对路径，学生代码之外的帧直接丢）。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   cleanBuild,
   compileQuestion,
@@ -24,6 +24,7 @@ import type {
 } from '@hust-exam/shared'
 import { DapClient, type DapEvent } from './dap/client.ts'
 import { startDebugpyAdapter, startGdbAdapter, type AdapterHandle } from './dap/adapters.ts'
+import { ensureWorkspaceGranted, sandboxSpec } from './sandbox.ts'
 
 export interface DebugSession {
   readonly id: string
@@ -73,11 +74,14 @@ export async function startDebug(
   }
 
   // 编译：和运行测试同一条前置，只多一个 -g（解释型语言会忽略它）
+  // 会话目录先授权给容器身份——编译要写 build\，gdb 与 inferior 也要在里面读写
+  await ensureWorkspaceGranted(dirname(paths.sessionDir))
   const built = await compileQuestion({
     pack,
     paths,
     entryFile,
     extraArgs: [...(params.compileArgs ?? []), '-g'],
+    sandbox: sandboxSpec(),
   })
   if (!built.ok) {
     return { ok: false, diagnostics: built.diagnostics, message: built.reason ?? '编译失败' }
@@ -99,7 +103,7 @@ export async function startDebug(
           cwd: paths.workspaceDir,
           stdinText: params.stdin ?? '',
         })
-      : startGdbAdapter()
+      : startGdbAdapter({ sandbox: sandboxSpec(), cwd: paths.workspaceDir })
   } catch (err) {
     return { ok: false, diagnostics: [], message: `调试适配器起不来：${(err as Error).message}` }
   }

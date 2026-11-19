@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process'
 import { connect, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
+import type { SandboxSpec } from '@hust-exam/runner-core'
 import { TOOLS_ROOT } from '../config.ts'
 
 export interface AdapterHandle {
@@ -30,15 +31,26 @@ const DIAG_KEEP = 4000
  * No module named ''libstdcxx'' 并污染 stderr）；另两个环境是硬要求（少一个就 `Fatal Python error` 直接退出）：
  *  - `PYTHONHOME` 指向 mingw 根（下面有 `lib\python3.9`）
  *  - `--data-directory` 指向 `share\gdb`（DAP 服务器本身是 Python 脚本，就在那里）
+ *
+ * 给了 `sandbox` 就走容器：gdb 与它拉起的 inferior 一起关起来。DAP 帧走 stdin/stdout，
+ * `runner-host` 会原样转发（它的 stdin 继承自引擎的管道）。**实测容器里 gdb 能下断点、
+ * 能跑 inferior、能 print**；代价是 `libstdcxx` 的 pretty printer 告警（C++ 的 STL 变量
+ * 显示会退化，C 不受影响）。
  */
-export function startGdbAdapter(): AdapterHandle {
+export function startGdbAdapter(input: { sandbox?: SandboxSpec; cwd?: string } = {}): AdapterHandle {
   const root = join(TOOLS_ROOT, 'mingw')
   const exe = join(root, 'bin', 'gdb.exe')
-  const child = spawn(exe, ['-nx', '--interpreter=dap', `--data-directory=${join(root, 'share', 'gdb')}`], {
-    env: { ...process.env, PYTHONHOME: root },
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-  })
+  const args = ['-nx', '--interpreter=dap', `--data-directory=${join(root, 'share', 'gdb')}`]
+  const env = { ...process.env, PYTHONHOME: root }
+
+  const child =
+    input.sandbox === undefined
+      ? spawn(exe, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      : spawn(
+          input.sandbox.host,
+          ['--exe', exe, '--cwd', input.cwd ?? process.cwd(), ...(args.length > 0 ? ['--', ...args] : [])],
+          { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
+        )
 
   return wrapChild(child, 'gdb')
 }
