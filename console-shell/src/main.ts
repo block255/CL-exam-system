@@ -12,7 +12,7 @@
  *     超时才强杀。不许留后端、更不许留受管进程。
  */
 import { app, BrowserWindow, dialog } from 'electron'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   applyWindowState,
@@ -40,6 +40,7 @@ const shellLog = (line: string): void => logger.raw(line)
 bootLog('① main.cjs 已加载')
 
 interface ShellConfig {
+  /** 开发态：仓库根；包态为空（后端在 `app\server\server.mjs`，用 Electron 自带 Node 跑） */
   repo: string
   consolePort: number
 }
@@ -51,7 +52,9 @@ function loadConfig(): ShellConfig | null {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as { repo?: unknown; consolePort?: unknown }
     const repo = typeof raw.repo === 'string' ? raw.repo : ''
     const port = typeof raw.consolePort === 'number' ? raw.consolePort : DEFAULT_PORT
-    if (repo === '') return null
+    // 包态允许没有 repo：后端被 esbuild 打进 `app\server\server.mjs`
+    const bundled = existsSync(join(app.getAppPath(), 'server', 'server.mjs'))
+    if (repo === '' && !bundled) return null
     return { repo, consolePort: port }
   } catch {
     return null

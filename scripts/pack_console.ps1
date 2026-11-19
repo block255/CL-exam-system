@@ -58,10 +58,40 @@ $enc = New-Object System.Text.UTF8Encoding($false)
 $appPkg = [pscustomobject]@{ name = 'hust-exam-console'; version = '0.1.0'; main = 'main.cjs' } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'package.json'), $appPkg, $enc)
 
-# 壳靠这份配置找到仓库（起后端、读清单都在仓库里）。
-# 这里的 repo 是**开发机的绝对路径**：绿色目录是开发工具，本来就必须挨着仓库用，
-# 不是产品默认值（区别见 全局笔记\文档守则.md §四）。
-$config = [pscustomobject]@{ repo = $repo; consolePort = 5740 } | ConvertTo-Json
+# 控制台后端：esbuild 打成单文件，随包走 —— 别人的机器上既没有这个仓库，也不一定有系统 Node。
+# 壳用 Electron 自带的 Node 跑它（ELECTRON_RUN_AS_NODE），见 console-shell\src\backend.ts。
+Step '打包控制台后端（esbuild → app\server\server.mjs）'
+$esbuild = Join-Path $repo 'node_modules\.bin\esbuild.cmd'
+if (-not (Test-Path $esbuild)) { throw "找不到 esbuild：$esbuild（先跑 scripts\dev.cmd install）" }
+$serverDir = Join-Path $appDir 'server'
+New-Item -ItemType Directory -Force -Path $serverDir | Out-Null
+# 先打到区内再拷：这个环境里外部进程只能写工作区
+$bundleDir = Join-Path $repo '_cache\console-server'
+New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+$bundleOut = Join-Path $bundleDir 'server.mjs'
+# ws 是 CommonJS，直接 bundle 进 ESM 会在运行时报 Dynamic require of "events" is not supported"，
+# 所以当外置依赖：esbuild 不打包它，改由包内的 node_modules\ws 提供（ESM 能正常解析）。
+& $esbuild @(
+  (Join-Path $repo 'scripts\console\server.ts'),
+  '--bundle', '--platform=node', '--format=esm', '--target=node22', '--external:ws',
+  "--outfile=$bundleOut"
+)
+if (-not (Test-Path $bundleOut)) { throw "打包产物不存在：$bundleOut" }
+Copy-Item $bundleOut (Join-Path $serverDir 'server.mjs') -Force
+# 外置依赖跟着包走：app\server\node_modules\ws
+$wsSrc = Join-Path $repo 'node_modules\ws'
+if (-not (Test-Path $wsSrc)) { throw "找不到 ws：$wsSrc" }
+$wsDst = Join-Path $serverDir 'node_modules\ws'
+if (Test-Path $wsDst) { Remove-Item $wsDst -Recurse -Force }
+Copy-Item $wsSrc $wsDst -Recurse -Force
+Copy-Item (Join-Path $repo 'scripts\console\page') $serverDir -Recurse -Force
+Copy-Item (Join-Path $repo 'scripts\console\processes.json') $serverDir -Force
+$bundleManifest = Join-Path $repo 'scripts\console\processes.bundle.json'
+if (Test-Path $bundleManifest) { Copy-Item $bundleManifest $serverDir -Force }
+
+# 配置只剩端口：包态里后端在 app\server\server.mjs，不需要仓库路径。
+# 开发态（没打 -OutDir 的 dist 目录）仍然可以手写 repo 指回仓库。
+$config = [pscustomobject]@{ consolePort = 5740 } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'config.json'), $config, $enc)
 
 # ── 3. Electron 运行时（首次才拷）──────────────────────

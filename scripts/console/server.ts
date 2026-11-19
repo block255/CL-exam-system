@@ -24,14 +24,22 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
-// 开发机默认值：绿色目录在本工作区外。换机器用 $env:HUST_EXAM_RUN 指定。
-const RUN_ROOT = process.env.HUST_EXAM_RUN ?? 'D:\\hust-exam-run'
+/**
+ * 包态：后端被 esbuild 打成 `<包>\app\server\server.mjs`，旁边没有 `scripts\`。
+ * 这时 `REPO` 指到的不是仓库，日志要改写到用户目录，清单可能换成包态那份。
+ */
+const BUNDLED = !existsSync(join(REPO, 'scripts', 'console'))
+/** 大包根（`<包>`）；开发态就是仓库根 */
+const BUNDLE_ROOT = REPO
+// 开发机默认值：绿色目录在本工作区外。换机器用 $env:HUST_EXAM_RUN 指定；包态默认大包根。
+const RUN_ROOT = process.env.HUST_EXAM_RUN ?? (BUNDLED ? BUNDLE_ROOT : 'D:\\hust-exam-run')
 const PAGE = join(HERE, 'page', 'index.html')
 const LOG_TAIL = 500
 const HEALTH_TIMEOUT_MS = 1200
@@ -47,7 +55,9 @@ const HEALTH_INTERVAL_MS = 1000
  * `HUST_CONSOLE_QUIET=1` 时**只写文件、不打屏**（给 start.cmd 用）；
  * 命令行前台跑（`dev.cmd console`）时照常打屏，方便看。
  */
-const LOG_DIR = join(REPO, '_cache', 'console')
+const LOG_DIR = BUNDLED
+  ? join(process.env.LOCALAPPDATA ?? tmpdir(), 'hust-exam-console')
+  : join(REPO, '_cache', 'console')
 mkdirSync(LOG_DIR, { recursive: true })
 const logFile = createWriteStream(join(LOG_DIR, 'server.log'), { flags: 'a' })
 const quiet = process.env.HUST_CONSOLE_QUIET === '1'
@@ -106,10 +116,13 @@ interface Manifest {
   actions: ActionDef[]
 }
 
-/** 把 `${REPO}` / `${RUN}` 展开；对整份清单递归处理 */
+/** 把 `${REPO}` / `${RUN}` / `${BUNDLE}` 展开；对整份清单递归处理 */
 function expand<T>(value: T): T {
   if (typeof value === 'string') {
-    const out = value.replaceAll('${REPO}', REPO).replaceAll('${RUN}', RUN_ROOT)
+    const out = value
+      .replaceAll('${REPO}', REPO)
+      .replaceAll('${RUN}', RUN_ROOT)
+      .replaceAll('${BUNDLE}', BUNDLE_ROOT)
     // URL 里的 '/' 是协议分隔符，不能换成反斜杠 —— 换了以后 fetch 还能凑合，
     // 但交给 `start` 打开就会失败（health / openUrl 都会踩）
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(out)) return out as unknown as T
@@ -124,7 +137,10 @@ function expand<T>(value: T): T {
   return value
 }
 
-const manifest: Manifest = expand(JSON.parse(readFileSync(join(HERE, 'processes.json'), 'utf8')) as Manifest)
+// 包态优先用同目录的包态清单（里面全是 kind:exe 的大包内程序，不依赖 pnpm）
+const manifestName =
+  BUNDLED && existsSync(join(HERE, 'processes.bundle.json')) ? 'processes.bundle.json' : 'processes.json'
+const manifest: Manifest = expand(JSON.parse(readFileSync(join(HERE, manifestName), 'utf8')) as Manifest)
 
 // ── 进程状态 ────────────────────────────────────────────
 

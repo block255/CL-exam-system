@@ -8,7 +8,9 @@
  *  2. 退出走 `POST /api/quit`：Windows 上给子进程发 SIGINT 不可靠，这是最干净的口子。
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { app } from 'electron'
 
 export interface ProcView {
   id: string
@@ -74,13 +76,24 @@ export class ConsoleBackend {
       return null
     }
 
-    const entry = join(this.opts.repo, 'scripts', 'console', 'server.ts')
-    this.opts.log(`[backend] 拉起后端：node ${entry}`)
-    const child = spawn('node', [entry], {
-      cwd: this.opts.repo,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    // 包态：后端被 esbuild 打成 `<app>\server\server.mjs`，用 Electron 自带的 Node 跑
+    // （别人的机器既没有这个仓库，也不一定有系统 Node）
+    const bundled = join(app.getAppPath(), 'server', 'server.mjs')
+    const useBundled = existsSync(bundled)
+    const entry = useBundled ? bundled : join(this.opts.repo, 'scripts', 'console', 'server.ts')
+    this.opts.log(`[backend] 拉起后端：${useBundled ? '包内' : 'node'} ${entry}`)
+    const child = useBundled
+      ? spawn(process.execPath, [bundled], {
+          cwd: dirname(bundled),
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        })
+      : spawn('node', [entry], {
+          cwd: this.opts.repo,
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
     this.child = child
     this.stopping = false
 
