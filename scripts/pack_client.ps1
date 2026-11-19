@@ -8,7 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -SkipBuild     # 复用已有产物，只重装目录
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_client.ps1 -Edition debug  # debug 版：HUST-Exam-Client-Debug.exe + dist-client-debug\
 #
-# 为什么默认**目录联接**而不是拷贝工具链：tools\mingw 有 398 MB / 4344 个文件，
+# 为什么默认**目录联接**而不是拷贝工具链：tools\mingw 有 460 MB / 6761 个文件，
 # 每次构建都拷一遍太慢。要拿出去分发时加 -CopyTools。
 #
 # 目录形状（Electron 的约定：exe 旁边的 resources\app 就是应用根）：
@@ -22,7 +22,11 @@
 #   │  │  ├─ web\                  ← app/dist 的全部产物
 #   │  │  ├─ engine\               ← 引擎 TS 源码 + 自己的 package.json（type=module）
 #   │  │  └─ node_modules\         ← 只带 ws 与两个内部包
-#   │  └─ tools\mingw\             ← 语言包里的 {tools}
+#   │  └─ tools\                  ← 语言包里的 {tools}
+#   │     ├─ mingw\               编译器（gcc / g++），跑在容器里
+#   │     ├─ python\              Python 运行时
+#   │     ├─ clangd\              语言服务（C / C++），**不进容器**
+#   │     └─ pyright\             语言服务（Python），**不进容器**
 #   └─ ...
 
 param(
@@ -145,7 +149,7 @@ foreach ($pkg in @('shared', 'runner-core')) {
 }
 
 # ── 5. 工具链 ──────────────────────────────────────────
-# C/C++ 必带；Python 有了就一起带（没有不报错，只是这门语言在包里不可用）。
+# 工具链：编译器（mingw）与 Python 运行时；语言服务（clangd / pyright）在下面单独校验。
 $toolsOut = Join-Path $OutDir 'resources\tools'
 New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
 $mingwSrc = Join-Path $repo 'tools\mingw'
@@ -159,8 +163,20 @@ if (Test-Path -LiteralPath (Join-Path $pythonSrc 'python.exe')) {
 } else {
   Write-Host '[pack] 没有 tools\python：包里不带 Python（跑一次 fetch_tools.ps1 可生成）'
 }
+# 语言服务（clangd / pyright）：**必带**。缺了照样能编译运行，但补全/悬停/跳转/波浪线全没有
+# ——2026-11-19 实测：成品里 clangd 起不来，界面只能报「语言服务初始化失败」。
+foreach ($svc in @(
+    @{ dir = 'clangd'; probe = 'bin\clangd.exe' },
+    @{ dir = 'pyright'; probe = 'dist\pyright-langserver.js' }
+  )) {
+  $src = Join-Path $repo "tools\$($svc.dir)"
+  if (-not (Test-Path -LiteralPath (Join-Path $src $svc.probe))) {
+    throw "缺少语言服务：$src\$($svc.probe)`n先跑 scripts\fetch_tools.ps1"
+  }
+  $toolDirs += $svc.dir
+}
 if ($CopyTools) {
-  Step "拷贝工具链（$($toolDirs -join ' + ')，398 MB+，会慢）"
+  Step "拷贝工具链（$($toolDirs -join ' + ')，约 630 MB，会慢）"
   foreach ($dir in $toolDirs) { Copy-Dir (Join-Path $repo "tools\$dir") (Join-Path $toolsOut $dir) }
 } else {
   Step "联接工具链（$($toolDirs -join ' + ')；不拷贝，分发时加 -CopyTools）"
@@ -237,7 +253,10 @@ $checks = @(
   'resources\app\node_modules\@hust-exam\runner-core\dist\index.js',
   'resources\app\node_modules\@hust-exam\runner-core\languages\c.json',
   'resources\app\node_modules\@hust-exam\runner-core\runtime\stdio-unbuffered.h',
-  'resources\tools\mingw\bin\gcc.exe'
+  'resources\tools\mingw\bin\gcc.exe',
+  # 语言服务：缺了不会崩，只是语言智能全无（2026-11-19 就是这么漏出去的）
+  'resources\tools\clangd\bin\clangd.exe',
+  'resources\tools\pyright\dist\pyright-langserver.js'
 )
 $missing = @()
 foreach ($rel in $checks) {

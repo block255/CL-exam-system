@@ -344,9 +344,9 @@
    层级压在所有页面之上，但避开 LockNotice（z-index 400）那条提示。 */
 .dbg-tab {
   position: fixed;
-  /* 抬到状态栏（24 px）之上、右挪 10 px：贴在左下角会盖住状态栏那行字 */
+  /* 抬到状态栏（24 px）与左栏「已答 N/M」之上：贴左下角会把那行数字盖住 */
   left: 10px;
-  bottom: 32px;
+  bottom: 88px;
   z-index: 500;
   padding: 3px 10px 3px 8px;
   border: 1px solid var(--border);
@@ -366,7 +366,7 @@
 .dbg-panel {
   position: fixed;
   left: 10px;
-  bottom: 64px;
+  bottom: 120px;
   z-index: 500;
   width: 372px;
   max-height: 62vh;

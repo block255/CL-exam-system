@@ -177,6 +177,10 @@ export default function EditorPane({
       smoothScrolling: true,
       padding: { top: 8, bottom: 8 },
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+      // **关掉 Monaco 自带的词法补全**：它会把当前文件里出现过的词当候选，
+      // 于是 `completion: false` 只关掉 LSP 那一半、弹窗照样出现（`语言智能.md` §9）。
+      // 补全只有一条来源：语言服务；服务没起或策略关了，就是没有补全。
+      wordBasedSuggestions: 'off',
     })
     editorRef.current = editor
 
