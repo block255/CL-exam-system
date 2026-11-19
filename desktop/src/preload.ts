@@ -2,7 +2,7 @@
  * 预加载脚本：渲染进程唯一的对外通道。
  *
  * 安全基线：`contextIsolation` + `sandbox`，**不暴露通配接口**（没有 `invoke(method, ...)` 这种东西）。
- * 只给五样只读信息 + 一个状态订阅，见 `app/src/shell.ts` 的 ShellBridge —— 两边必须对得上。
+ * 只给五样只读信息 + 一个状态订阅 + 三条锁定通道，见 `app/src/shell.ts` 的 ShellBridge —— 两边必须对得上。
  *
  * 注意：这里**不要** import 主进程的模块（会把 node:child_process 之类带进渲染进程的 bundle）。
  * 状态类型在两处各写一份，是很小的重复，换的是"预加载脚本不依赖主进程代码"。
@@ -22,10 +22,22 @@ function argValue(prefix: string, fallback: string): string {
 
 let last: EngineStatus = { state: 'starting', port: 5731 }
 const listeners = new Set<(status: EngineStatus) => void>()
+const closeBlockedListeners = new Set<() => void>()
+const focusLostListeners = new Set<() => void>()
 
 ipcRenderer.on('engine:status', (_event, status: EngineStatus) => {
   last = status
   for (const listener of listeners) listener(status)
+})
+
+// 锁定期间点关闭：主进程已经 `preventDefault` 了窗口，这里只负责让界面说话
+ipcRenderer.on('lock:close-blocked', () => {
+  for (const listener of closeBlockedListeners) listener()
+})
+
+// 锁定期间切屏：主进程只在锁定态发这条，界面记一条审计（规格 §3.3）
+ipcRenderer.on('lock:focus-lost', () => {
+  for (const listener of focusLostListeners) listener()
 })
 
 contextBridge.exposeInMainWorld('hustExam', {
@@ -43,6 +55,24 @@ contextBridge.exposeInMainWorld('hustExam', {
     listeners.add(listener)
     return () => {
       listeners.delete(listener)
+    }
+  },
+  /** 进入 / 退出全屏锁定（单向下行：什么时候锁由界面按阶段决定） */
+  setLocked: (locked: boolean): void => {
+    ipcRenderer.send('lock:set', locked === true)
+  },
+  /** 锁定期间点关闭被拦下 */
+  onCloseBlocked: (listener: () => void): (() => void) => {
+    closeBlockedListeners.add(listener)
+    return () => {
+      closeBlockedListeners.delete(listener)
+    }
+  },
+  /** 锁定期间切屏 */
+  onFocusLost: (listener: () => void): (() => void) => {
+    focusLostListeners.add(listener)
+    return () => {
+      focusLostListeners.delete(listener)
     }
   },
 })

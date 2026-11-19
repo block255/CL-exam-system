@@ -1,9 +1,14 @@
+import { useEffect, useRef, useState } from 'react'
+import { recordAudit } from './audit/audit'
 import EndedPage from './pages/EndedPage'
 import HomePage from './pages/HomePage'
+import LockNotice from './pages/LockNotice'
 import LoginPage from './pages/LoginPage'
 import SubmittedPage from './pages/SubmittedPage'
 import SubmittingPage from './pages/SubmittingPage'
 import WaitingPage from './pages/WaitingPage'
+import { onCloseBlocked, onFocusLost, setLocked } from './shell'
+import { shouldLock } from './session/lock'
 import { useSession } from './session/useSession'
 import ShellBanner from './shell/ShellBanner'
 import Workbench from './workbench/Workbench'
@@ -20,10 +25,32 @@ import Workbench from './workbench/Workbench'
  *
  * 壳的状态条常驻在所有页面之上：它在浏览器里什么都不渲染，
  * 在桌面壳里只在"引擎没就绪"或"沙箱被降级"时出现（见 shell/ShellBanner.tsx）。
+ *
+ * **全屏锁定也挂在这里**：它只看 `phase`，属于"按状态决定外壳行为"，不属于任何一页
+ * （规格见 notes/design/客户端/全屏锁定.md）。
  */
 export default function App() {
   const session = useSession()
   const { phase, paper, student, exam, offsetMs, error, forceSubmitAt, notice } = session.state
+
+  /** 上一次发给壳的"该锁"值：只在变化时过桥，不用每帧发 IPC */
+  const lockedRef = useRef(false)
+  /** 转成计数：学生点两次 X，这句话要出现两次 */
+  const [closeBlocked, setCloseBlocked] = useState(0)
+
+  // 进入登录页就锁、回首页/交完卷就解。浏览器里 setLocked 是空操作
+  useEffect(() => {
+    const next = shouldLock(phase)
+    if (next === lockedRef.current) return
+    lockedRef.current = next
+    setLocked(next)
+  }, [phase])
+
+  // 锁定期间点关闭：壳已经把窗口拦下了，界面负责说话
+  useEffect(() => onCloseBlocked(() => setCloseBlocked((count) => count + 1)), [])
+
+  // 锁定期间切屏：只记录，界面上什么都不显示
+  useEffect(() => onFocusLost(() => recordAudit('focus-lost')), [])
 
   /**
    * "考试中但没有卷"不是一个能渲染的状态（工作台要 paper + student）。
@@ -64,6 +91,7 @@ export default function App() {
   return (
     <>
       <ShellBanner />
+      <LockNotice trigger={closeBlocked} />
       {page}
     </>
   )

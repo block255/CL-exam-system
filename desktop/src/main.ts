@@ -61,6 +61,10 @@ bootLog('③ userData 已设置')
 let win: BrowserWindow | null = null
 let supervisor: EngineSupervisor | null = null
 let lastStatus: EngineStatus = { state: 'starting', port: ENGINE_PORT }
+/** 全屏锁定开着。由界面按会话阶段驱动（`app/src/session/lock.ts`），壳只照办 */
+let locked = false
+/** 正在退出：只有它能放行 close，否则锁定会把自己拦在门外 */
+let quitting = false
 
 if (!takeSingleInstance({ log: bootLog, onSecond: () => focusWindow(win) })) {
   // 已有一个实例：直接退出，由那个实例把窗口提到前面
@@ -90,6 +94,8 @@ async function bootstrap(): Promise<void> {
   logInfo('app', `日志 ${logs.main} / ${logs.engine}`)
 
   ipcMain.handle('engine:status', () => lastStatus)
+  // 全屏锁定：界面按阶段决定锁不锁，壳只照办（规格见 notes/design/客户端/全屏锁定.md）
+  ipcMain.on('lock:set', (_event, value: unknown) => applyLock(value === true))
   createWindow()
 
   supervisor = new EngineSupervisor({
@@ -107,6 +113,33 @@ async function bootstrap(): Promise<void> {
   })
 
   void supervisor.start()
+}
+
+/**
+ * 进入 / 退出全屏锁定。
+ *
+ * 顺序不能反：**进入时先置顶再全屏，退出时先退全屏再撤置顶** —— 反过来做，
+ * 切换动画那几百毫秒里窗口既不是全屏、又还压在别人上面。
+ *
+ * 只做窗口这一层（全屏 / 置顶 / 拒绝关闭）。卷面门控（`gate`）在界面里，两者互不依赖。
+ */
+function applyLock(next: boolean): void {
+  if (next === locked) return
+  locked = next
+  if (win === null || win.isDestroyed()) return
+  if (next) {
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setFullScreen(true)
+    logInfo('lock', '进入全屏锁定：全屏 + 置顶 + 拒绝关闭')
+    return
+  }
+  win.setFullScreen(false)
+  win.setAlwaysOnTop(false)
+  // 解锁后窗口必须在学生眼前：他交完卷要找得到它才能关。
+  // 从全屏退回来时窗口偶尔会留在最小化/不可见状态（前台已被别的程序拿走时见过一次）。
+  if (win.isMinimized()) win.restore()
+  win.show()
+  logInfo('lock', '解除全屏锁定')
 }
 
 function createWindow(): void {
@@ -147,6 +180,24 @@ function createWindow(): void {
     win = null
   })
 
+  // 锁定期间不许关窗：点 X 与 Alt+F4 都走这里。`quitting` 是唯一的放行条件——
+  // 没有它，`app.quit()` 会被我们自己拦下，程序再也退不出去。
+  win.on('close', (event) => {
+    if (!locked || quitting) return
+    event.preventDefault()
+    logInfo('lock', '锁定期间点了关闭，已拦下')
+    if (win !== null && !win.isDestroyed()) win.webContents.send('lock:close-blocked')
+  })
+
+  // 切屏记录：只在锁定期间上报。学生切走去哪儿不重要，重要的是"切过几次"，
+  // 所以只记时刻、不记时长，界面上什么都不显示（规格 §3.3）。
+  // 壳这边留一行日志：验的时候只能从日志看它到底有没有触发。
+  win.on('blur', () => {
+    if (!locked) return
+    logInfo('lock', '切屏（窗口失焦）')
+    if (win !== null && !win.isDestroyed()) win.webContents.send('lock:focus-lost')
+  })
+
   const devUrl = process.env.HUST_EXAM_DEV_URL
   if (devUrl !== undefined && devUrl !== '') {
     logInfo('app', `加载开发服务器 ${devUrl}`)
@@ -162,5 +213,7 @@ app.on('window-all-closed', () => {
 
 // 退出前收干净：不复用的话，引擎一起结束（复用的那个不归我们管）
 app.on('before-quit', () => {
+  // 先撤锁：不撤的话 close 会被拦下，`app.quit()` 永远退不出去
+  quitting = true
   supervisor?.stop()
 })

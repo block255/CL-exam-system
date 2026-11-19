@@ -6,7 +6,8 @@
  *
  * 壳的职责边界（见 notes/design/客户端/架构.md §壳）：
  * 只管窗口、进程、日志、生命周期；**不掺和任何产品逻辑**。
- * 所以这里只有五个只读信息 + 一个状态订阅，没有"随便什么都能调"的通配接口。
+ * 所以这里只有五样只读信息 + 一个状态订阅 + 三条锁定通道（进/出、被拦下的关闭、切屏），
+ * 没有"随便什么都能调"的通配接口。
  */
 
 /** 引擎在壳里的一生。`ready` 之外的状态，界面上都该让用户看见。 */
@@ -33,6 +34,15 @@ interface ShellBridge {
   getEngineStatus(): EngineStatus
   /** 订阅引擎状态；返回取消订阅函数 */
   onEngineStatus(listener: (status: EngineStatus) => void): () => void
+  /**
+   * 进入 / 退出全屏锁定。什么时候该锁由界面决定（`session/lock.ts`），壳只照办
+   * （规格见 notes/design/客户端/全屏锁定.md）。
+   */
+  setLocked(locked: boolean): void
+  /** 锁定期间点了关闭、被壳拦下：界面要显示那句提示 */
+  onCloseBlocked(listener: () => void): () => void
+  /** 锁定期间窗口失去焦点（切屏）：界面记一条 `focus-lost`。返回取消订阅函数 */
+  onFocusLost(listener: () => void): () => void
 }
 
 declare global {
@@ -89,4 +99,26 @@ export function onEngineStatus(listener: (status: EngineStatus) => void): () => 
   if (bridge === undefined) return () => {}
   listener(bridge.getEngineStatus())
   return bridge.onEngineStatus(listener)
+}
+
+/**
+ * 进入 / 退出全屏锁定。
+ *
+ * 浏览器里没有壳：这个调用是空操作，于是开发时那一份代码照常跑（锁定只在桌面壳里存在，
+ * 见 `客户端/架构.md` §2）。判断该不该锁的是 `session/lock.ts`，这里不做任何判断。
+ */
+export function setLocked(locked: boolean): void {
+  bridge?.setLocked(locked)
+}
+
+/** 锁定期间点关闭被拦下。浏览器里返回空取消函数。 */
+export function onCloseBlocked(listener: () => void): () => void {
+  if (bridge === undefined) return () => {}
+  return bridge.onCloseBlocked(listener)
+}
+
+/** 锁定期间窗口失焦（切屏）。浏览器里返回空取消函数。 */
+export function onFocusLost(listener: () => void): () => void {
+  if (bridge === undefined) return () => {}
+  return bridge.onFocusLost(listener)
 }

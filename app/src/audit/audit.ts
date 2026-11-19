@@ -2,9 +2,8 @@
  * 审计事件：**只记事实，不做判断**。
  *
  * 交卷时整份写进 `submission.events`（[`契约/提交格式.md`](../../../notes/design/契约/提交格式.md)）。
- * 目前会产生四类：`gate-locked`（通过一个门控段）、`policy-blocked`（拦截）、
- * `policy-suppress`（降级）、`run`（跑了一次测试）。
- * `focus-lost`（切屏）等 kiosk 那批再接。
+ * 目前会产生五类：`gate-locked`（通过一个门控段）、`policy-blocked`（拦截）、
+ * `policy-suppress`（降级）、`run`（跑了一次测试）、`focus-lost`（切屏，只记时刻）。
  */
 import type { AuditEvent, AuditEventType } from '@hust-exam/shared'
 
