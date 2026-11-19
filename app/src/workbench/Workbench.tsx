@@ -14,6 +14,7 @@ import { setLspPolicy } from '../lsp/registry'
 import { recordAudit } from '../audit/audit'
 import { loadGateProgress, saveGateProgress } from '../gate/progress'
 import { firstQuestionOf, isLockedQuestion, pendingGate, sectionsLockedBy, type GateStop } from '../gate/route'
+import { navigate } from '../gate/view'
 import { PolicyContext, policyOf } from '../policy/policy'
 import GatePage from './GatePage'
 import DebugPanel from './DebugPanel'
@@ -297,20 +298,20 @@ export default function Workbench({
   /** 切题的**唯一入口**：先问门控，再放行（左栏所有点击都走这里） */
   const routeTo = useCallback(
     (questionId: string) => {
-      if (!gateOn) {
-        gotoWithSave(questionId)
-        return
-      }
-      const stop = pendingGate(state.paper, questionId, passedGates)
-      if (stop === null) {
-        gotoWithSave(questionId)
-        return
-      }
-      // 被挡住了：不改当前题，只把 gate 页顶上来
-      void flushSave()
-      setGateStop(stop)
+      // 决策交给纯函数（`gate/view.ts` 有守卫测试）：
+      // 任何一次成功导航都会把 gate 页收掉——包括"点回原来那道题"（题号没变）
+      const next = navigate(
+        { gate: gateStop, questionId: state.currentQuestionId },
+        state.paper,
+        questionId,
+        passedGates,
+        gateOn,
+      )
+      setGateStop(next.gate)
+      if (next.gate === null) gotoWithSave(questionId)
+      else void flushSave()
     },
-    [gateOn, passedGates, state.paper, gotoWithSave, flushSave],
+    [gateStop, gateOn, passedGates, state.paper, state.currentQuestionId, gotoWithSave, flushSave],
   )
 
   /** gate 页上「继续答题」：锁住前段、记通过、进入该段第一题 */
