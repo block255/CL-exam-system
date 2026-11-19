@@ -34,9 +34,11 @@ export {
   getPack,
   loadBuiltinPacks,
   probePack,
+  resolveLsp,
   toolchainDir,
   type ExpandContext,
   type LanguagePack,
+  type LspSpec,
   type PreludeSpec,
 } from './languages.ts'
 

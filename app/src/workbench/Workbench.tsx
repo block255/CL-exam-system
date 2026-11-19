@@ -8,6 +8,8 @@ import { loadQuestion, saveQuestion, snapshotOf } from '../session/persist'
 import SaveBadge, { type SaveState } from './SaveBadge'
 import { useRun, type RunRequest } from '../engine/useRun'
 import { useDebug } from '../debug/useDebug'
+import { useLsp } from '../lsp/useLsp'
+import { setLspNavigator } from '../lsp/navigate'
 import DebugPanel from './DebugPanel'
 import BottomPanel from './BottomPanel'
 import EditorPane, { type EditorApi, type FileMode } from './EditorPane'
@@ -392,6 +394,29 @@ export default function Workbench({
     }
   }, [question, codeFound, state.codeFiles, state.paper.examId])
 
+  // ── 语言智能（LSP） ───────────────────────────────────
+  // 挂出一道代码题就起、切题就收。失败只在状态栏留一行（规格 §8 旁路），
+  // 不影响运行、调试、存档与交卷。
+  const lsp = useLsp({
+    examId: question ? state.paper.examId : null,
+    questionId: question?.id ?? null,
+    subId: codeFound?.sub.id ?? null,
+    language: codeFound?.answer.language ?? null,
+    files: codeFound ? state.codeFiles[codeFound.sub.id] ?? {} : {},
+    activePath: codeFound ? state.activeFile[codeFound.sub.id] : undefined,
+  })
+
+  // 语言智能的"跳到定义"由工作台执行：只有编辑器 API 知道怎么建模型、切标签、定位。
+  // 跳到只读文件（题目下发的 util.h 之类）时要把标签条切到「源文件」那一组，
+  // 否则编辑器显示的是 util.h、标签条还停在 main.c（2026-11-19 实测过这个别扭）。
+  useEffect(() => {
+    setLspNavigator((path, line, column) => {
+      setFileMode(readonlyPaths.has(path) ? 'original' : 'workspace')
+      editorApiRef.current?.goto(path, line, column)
+    })
+    return () => setLspNavigator(null)
+  }, [readonlyPaths])
+
   const runCustom = useCallback(() => {
     const request = buildRequest()
     if (request === null) return
@@ -653,6 +678,7 @@ export default function Workbench({
         column={cursor.column}
         saveState={saveState}
         hasEditor={hasEditor}
+        lsp={lsp.status === 'unavailable' ? lsp.message ?? '语言智能不可用' : undefined}
       />
 
       {keysOpen && <ShortcutsModal onClose={() => setKeysOpen(false)} />}

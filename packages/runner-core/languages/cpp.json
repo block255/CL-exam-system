@@ -24,6 +24,11 @@
   },
   "run": { "command": ["{out}"] },
   "timeoutMs": 10000,
+  "lsp": {
+    "command": ["{tools}/clangd/bin/clangd.exe"],
+    "args": ["--clang-tidy=0", "--background-index=0"],
+    "flagsFile": "compile_flags.txt"
+  },
   "capabilities": ["highlight", "diagnostics", "run"],
   "template": "#include <iostream>\n\nint main() {\n    return 0;\n}\n"
 }

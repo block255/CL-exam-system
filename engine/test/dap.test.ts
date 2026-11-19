@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
-import { createFrameReader, encodeFrame } from '../src/dap/protocol.ts'
+import { createFrameReader, encodeFrame } from '../src/frames.ts'
 import { DapClient, type DapEvent } from '../src/dap/client.ts'
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))

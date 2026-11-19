@@ -14,6 +14,14 @@ export interface QuestionPaths {
   sessionDir: string
   workspaceDir: string
   buildDir: string
+  /**
+   * 语言服务的镜像目录：这一题文件的影子 + 编译参数文件。
+   *
+   * **不能和 workspaceDir 合用**（ADR-036）：自动存档按"目录 = 快照"删多余文件，
+   * 会把 `compile_flags.txt` 当成残留删掉；`cleanBuild()` 每次运行前清空 build，
+   * 会把 prelude 副本一起删掉。两件事都会让语言服务开始乱报。
+   */
+  lspDir: string
 }
 
 /** 只接受朴素相对路径：挡住 `..`、绝对路径、盘符 */
@@ -38,6 +46,7 @@ export function pathsOf(examId: string, questionId: string): QuestionPaths {
     sessionDir,
     workspaceDir: join(sessionDir, 'workspace', safeSegment(questionId)),
     buildDir: join(sessionDir, 'build', safeSegment(questionId)),
+    lspDir: join(sessionDir, 'lsp', safeSegment(questionId)),
   }
 }
 
@@ -234,7 +243,12 @@ export async function scanSessions(): Promise<StaleSession[]> {
   const out: StaleSession[] = []
   for (const examId of names) {
     const dir = join(root, examId)
-    const snapshot = await readSnapshot({ sessionDir: dir, workspaceDir: join(dir, 'workspace'), buildDir: join(dir, 'build') })
+    const snapshot = await readSnapshot({
+      sessionDir: dir,
+      workspaceDir: join(dir, 'workspace'),
+      buildDir: join(dir, 'build'),
+      lspDir: join(dir, 'lsp'),
+    })
     const questions = (await readdir(join(dir, 'workspace')).catch(() => [] as string[])).slice()
     const hasBuild = await stat(join(dir, 'build')).then(() => true).catch(() => false)
     const { fileCount, bytes } = await measure(dir)

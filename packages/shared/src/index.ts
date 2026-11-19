@@ -72,6 +72,19 @@ export const Rpc = {
   debugStackTrace: 'debug.stackTrace',
   debugScopes: 'debug.scopes',
   debugVariables: 'debug.variables',
+
+  // ── 语言智能（LSP）───────────────────────────────────
+  /** 起该题的语言服务：铺镜像 + initialize + didOpen 当前文件 */
+  lspStart: 'lsp.start',
+  /** 收掉语言服务（shutdown + kill） */
+  lspStop: 'lsp.stop',
+  /** 换一个正在编辑的文件：didClose 上一个、didOpen 这个 */
+  lspFocus: 'lsp.focus',
+  /** 缓冲区变更（内容走协议，不落盘） */
+  lspChange: 'lsp.change',
+  lspCompletion: 'lsp.completion',
+  lspHover: 'lsp.hover',
+  lspDefinition: 'lsp.definition',
 } as const
 
 export type RpcMethodName = (typeof Rpc)[keyof typeof Rpc]
@@ -81,6 +94,10 @@ export const Notify = {
   runEvent: 'run.event',
   /** 调试事件：stopped / continued / output / exited / terminated / failed */
   debugEvent: 'debug.event',
+  /** 语言服务的诊断：整份替换某个文件的波浪线（空数组 = 清空） */
+  lspDiagnostics: 'lsp.diagnostics',
+  /** 语言服务自身状态：ready / stopped / failed。失败是正常事，见规格 §8 */
+  lspState: 'lsp.state',
 } as const
 
 // ── 运行测试 ────────────────────────────────────────────
@@ -1184,4 +1201,109 @@ export function mergePolicy(...layers: (Partial<ExamPolicy> | undefined)[]): Exa
     Object.assign(out, layer)
   }
   return out
+}
+
+// ══════════════════════════════════════════════════════════
+// 九、语言智能（LSP）—— 客户端引擎 ⇄ 前端
+// ══════════════════════════════════════════════════════════
+//
+// 行列**一律 1 起**（与 DebugBreakpoint 同一约定）；0 起只活在引擎内部。
+// 路径**一律工作区相对路径**：前端永远不知道磁盘绝对路径。
+// 完整形态见 notes/design/客户端/语言智能.md。
+
+/** 1 起：行号、列号 */
+export interface LspPosition {
+  line: number
+  column: number
+}
+
+export interface LspRange {
+  /** 起点（含） */
+  start: LspPosition
+  /** 终点（不含） */
+  end: LspPosition
+}
+
+export interface LspStartParams {
+  examId: string
+  questionId: string
+  /** 语言包 id：c / cpp / python */
+  language: string
+  /** 该题当前的全部文件：整份落进镜像，好让 `#include "util.h"` 解析得到 */
+  files: SourceFile[]
+  /** 先打开哪个文件（编辑器正在显示的那个） */
+  activePath: string
+}
+
+export interface LspStartResult {
+  /** 起不来时为空串，原因在 unavailableReason 里 */
+  sessionId: string
+  unavailableReason?: string
+}
+
+export interface LspSessionParams {
+  sessionId: string
+}
+
+export interface LspFocusParams {
+  sessionId: string
+  path: string
+  /** 切文件时把最新内容带过去（切走的那个文件因此不用再落盘） */
+  content: string
+}
+
+export interface LspChangeParams {
+  sessionId: string
+  path: string
+  content: string
+}
+
+export interface LspTextParams {
+  sessionId: string
+  path: string
+  position: LspPosition
+}
+
+/** 补全候选：只保留界面上真用得上的四样 */
+export interface LspCompletionItem {
+  label: string
+  /** 返回类型 + 参数，显示在候选右侧 */
+  detail?: string
+  /** function / variable / keyword …（只用于图标，认不出的一律 text） */
+  kind?: string
+  /** 实际插入的文本；缺省用 label */
+  insertText?: string
+}
+
+export interface LspHoverResult {
+  /** 已经拼成纯文本（markdown 由引擎摊平，界面不做渲染） */
+  contents: string
+  range?: LspRange
+}
+
+/** 跳转到定义：`path` 为空表示目标在本题之外（标准库头等），此时只给 externalPath */
+export interface LspDefinitionResult {
+  path?: string
+  position?: LspPosition
+  /** 本题之外的出处，形如 `stdio.h:123`；界面只显示，不打开 */
+  externalPath?: string
+}
+
+export interface LspDiagnosticItem {
+  severity: 'error' | 'warning' | 'info' | 'hint'
+  message: string
+  range: LspRange
+}
+
+/** 服务推上来的诊断：整份替换该文件的 `lsp` 组 markers */
+export interface LspDiagnosticsPush {
+  sessionId: string
+  path: string
+  diagnostics: LspDiagnosticItem[]
+}
+
+export interface LspStatePush {
+  sessionId: string
+  state: 'ready' | 'stopped' | 'failed'
+  reason?: string
 }

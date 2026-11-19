@@ -9,6 +9,10 @@
     "command": ["{toolchain}/python.exe", "-u", "{file}"]
   },
   "timeoutMs": 10000,
+  "lsp": {
+    "runtime": "node",
+    "command": ["{tools}/pyright/dist/pyright-langserver.js", "--stdio"]
+  },
   "capabilities": ["highlight", "run"],
   "template": "def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n"
 }

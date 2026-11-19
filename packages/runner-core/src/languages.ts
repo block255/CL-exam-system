@@ -16,6 +16,21 @@ export interface PreludeSpec {
   args: string[]
 }
 
+/**
+ * 语言服务（LSP）声明。
+ *
+ * 语言包 = 可执行命令的声明，所以语言服务也照这个来：**加一门语言不改代码**。
+ * 完整形态（谁起进程、镜像目录、生命周期）见 `notes/design/客户端/语言智能.md`。
+ */
+export interface LspSpec {
+  /** `native`（缺省）= 直接执行 `command[0]`；`node` = 用宿主自带的 Node 跑 JS */
+  runtime?: 'native' | 'node'
+  command: string[]
+  args?: string[]
+  /** 引擎写进该题镜像目录的编译参数文件名；只有编译型语言需要 */
+  flagsFile?: string
+}
+
 export interface LanguagePack {
   schema: 1
   id: string
@@ -34,6 +49,8 @@ export interface LanguagePack {
   timeoutMs?: number
   /** 单次运行的内存上限（MB）；不给则用引擎默认 */
   memoryLimitMb?: number
+  /** 语言服务（补全/悬停/跳转/诊断）；没有这一段的包不参与语言智能 */
+  lsp?: LspSpec
   capabilities?: string[]
   template?: string
   /** ↓ 运行时填写的探测结果 */
@@ -213,4 +230,23 @@ function checkVersion(exe: string): Promise<void> {
       else reject(new Error(`退出码 ${code ?? 'null'} ${stderr.trim()}`))
     })
   })
+}
+
+/**
+ * 语言服务的命令（占位符已展开）+ 怎么跑。
+ *
+ * 这里只用 `{tools}` / `{toolchain}`：语言服务不针对某个文件，不需要 file/out/workspace 那一套。
+ * 没有 `lsp` 段的语言包返回 undefined——调用方据此跳过语言智能，而不是报错。
+ */
+export function resolveLsp(
+  pack: LanguagePack,
+): { command: string[]; runtime: 'native' | 'node'; flagsFile?: string } | undefined {
+  const spec = pack.lsp
+  if (!spec || !Array.isArray(spec.command) || spec.command.length === 0) return undefined
+  const argv = [...spec.command, ...(spec.args ?? [])]
+  return {
+    command: expandArgs(argv, pack, EMPTY_CTX),
+    runtime: spec.runtime ?? 'native',
+    flagsFile: spec.flagsFile,
+  }
 }

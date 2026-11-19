@@ -13,6 +13,16 @@ import {
   type DebugStartParams,
   type DebugStartResult,
   type EngineInfo,
+  type LspChangeParams,
+  type LspCompletionItem,
+  type LspDefinitionResult,
+  type LspDiagnosticsPush,
+  type LspFocusParams,
+  type LspHoverResult,
+  type LspStartParams,
+  type LspStartResult,
+  type LspStatePush,
+  type LspTextParams,
   type PaperSaveParams,
   type ReceiptPruneParams,
   type ReceiptSaveParams,
@@ -23,6 +33,8 @@ import {
   type WorkspaceSaveParams,
 } from '@hust-exam/shared'
 import { startDebug, type DebugSession } from './debug.ts'
+import { LspSlot } from './lsp/index.ts'
+import type { LspSession } from './lsp/server.ts'
 import {
   cleanBuild,
   clearSession,
@@ -55,6 +67,7 @@ interface ApiContext {
   replyError(id: unknown, code: number, message: string): void
   notifyRun(runId: string, event: RunEvent): void
   notifyDebug(sessionId: string, event: DebugEvent): void
+  notifyLspState(sessionId: string, state: 'ready' | 'stopped' | 'failed', reason?: string): void
   runs: Map<string, Runner>
   /** 正在跑的题目：一道题同时只允许一个运行（工作区是共用的） */
   busy: Set<string>
@@ -62,6 +75,8 @@ interface ApiContext {
   builds: Map<string, BuildCacheEntry>
   /** 调试会话：sessionId → 会话 + 它占着的忙碌键（停的时候要一起释放） */
   debugs: Map<string, { session: DebugSession; key: string }>
+  /** 语言服务：一道题一个，跟 UI 事件起停（不占忙碌键——它不跑学生代码） */
+  lsp: LspSlot
 }
 
 const keyOf = (examId: string, questionId: string) => `${examId}/${questionId}`
@@ -75,15 +90,29 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
   const send = (payload: unknown) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload))
   }
+  const notifyLspState = (sessionId: string, state: 'ready' | 'stopped' | 'failed', reason?: string): void => {
+    const push: LspStatePush = { sessionId, state, reason }
+    send({ jsonrpc: '2.0', method: Notify.lspState, params: push })
+  }
+  const lsp = new LspSlot({
+    onDiagnostics: (sessionId, path, diagnostics) => {
+      const push: LspDiagnosticsPush = { sessionId, path, diagnostics }
+      send({ jsonrpc: '2.0', method: Notify.lspDiagnostics, params: push })
+    },
+    onState: notifyLspState,
+  })
+
   const ctx: ApiContext = {
     reply: (id, result) => send({ jsonrpc: '2.0', id, result }),
     replyError: (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } }),
     notifyRun: (runId, event) => send({ jsonrpc: '2.0', method: Notify.runEvent, params: { runId, event } }),
     notifyDebug: (sessionId, event) => send({ jsonrpc: '2.0', method: Notify.debugEvent, params: { sessionId, event } }),
+    notifyLspState,
     runs,
     busy,
     builds,
     debugs,
+    lsp,
   }
 
   socket.on('close', () => {
@@ -94,6 +123,8 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
     // 断开连接 = 这个学生端不再调试了，适配器和被调试进程都要收掉
     for (const item of debugs.values()) void item.session.stop()
     debugs.clear()
+    // 语言服务也一起收（它的进程挂在引擎下面，不随页面关闭而消失）
+    void ctx.lsp.release()
   })
 
   socket.on('message', (raw) => {
@@ -221,6 +252,36 @@ export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
       case Rpc.receiptPrune: {
         const p = params as unknown as ReceiptPruneParams
         void handleReceiptPrune(id, p, ctx)
+        return
+      }
+
+      // ── 语言智能（LSP）────────────────────────────────
+      case Rpc.lspStart: {
+        void handleLspStart(id, params as unknown as LspStartParams, ctx)
+        return
+      }
+      case Rpc.lspStop: {
+        void handleLspStop(id, ctx)
+        return
+      }
+      case Rpc.lspFocus: {
+        void handleLspFocus(id, params as unknown as LspFocusParams, ctx)
+        return
+      }
+      case Rpc.lspChange: {
+        handleLspChange(id, params as unknown as LspChangeParams, ctx)
+        return
+      }
+      case Rpc.lspCompletion: {
+        void handleLspCompletion(id, params as unknown as LspTextParams, ctx)
+        return
+      }
+      case Rpc.lspHover: {
+        void handleLspHover(id, params as unknown as LspTextParams, ctx)
+        return
+      }
+      case Rpc.lspDefinition: {
+        void handleLspDefinition(id, params as unknown as LspTextParams, ctx)
         return
       }
       default:
@@ -538,6 +599,98 @@ async function handleDebugCall(
   }
   try {
     ctx.reply(id, await run(item.session))
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
+  }
+}
+
+// ── 语言智能（LSP） ────────────────────────────────────────
+//
+// 旁路（规格 §8）：所有失败都只是界面上留一行，不弹窗、不挡输入，也不影响运行/调试/交卷。
+// 所以这里的错误一律照发给调用方——**由前端决定怎么安静地处理**，引擎不猜。
+
+async function handleLspStart(id: unknown, params: LspStartParams, ctx: ApiContext): Promise<void> {
+  try {
+    const result: LspStartResult = await ctx.lsp.ensure({
+      ...params,
+      files: Array.isArray(params.files) ? params.files : [],
+      activePath: String(params.activePath ?? ''),
+    })
+    ctx.reply(id, result)
+  } catch (err) {
+    ctx.replyError(id, -32000, `语言智能启动失败：${(err as Error).message}`)
+  }
+}
+
+async function handleLspStop(id: unknown, ctx: ApiContext): Promise<void> {
+  try {
+    await ctx.lsp.release()
+    ctx.reply(id, {})
+  } catch (err) {
+    ctx.replyError(id, -32000, `收语言服务失败：${(err as Error).message}`)
+  }
+}
+
+/** 会话必须对得上：切题之后前端还拿旧 sessionId 来问，就是这里挡掉的 */
+function sessionOf(ctx: ApiContext, id: unknown, params: { sessionId?: string }): LspSession | null {
+  const session = ctx.lsp.active
+  if (session === null || session.id !== String(params.sessionId ?? '')) {
+    ctx.replyError(id, -32602, '语言智能不可用')
+    return null
+  }
+  return session
+}
+
+async function handleLspFocus(id: unknown, params: LspFocusParams, ctx: ApiContext): Promise<void> {
+  const session = sessionOf(ctx, id, params)
+  if (session === null) return
+  try {
+    await session.focus(String(params.path ?? ''), String(params.content ?? ''))
+    ctx.reply(id, {})
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
+  }
+}
+
+function handleLspChange(id: unknown, params: LspChangeParams, ctx: ApiContext): void {
+  const session = sessionOf(ctx, id, params)
+  if (session === null) return
+  try {
+    session.change(String(params.path ?? ''), String(params.content ?? ''))
+    ctx.reply(id, {})
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
+  }
+}
+
+async function handleLspCompletion(id: unknown, params: LspTextParams, ctx: ApiContext): Promise<void> {
+  const session = sessionOf(ctx, id, params)
+  if (session === null) return
+  try {
+    const items: LspCompletionItem[] = await session.completion(params.path, params.position)
+    ctx.reply(id, { items })
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
+  }
+}
+
+async function handleLspHover(id: unknown, params: LspTextParams, ctx: ApiContext): Promise<void> {
+  const session = sessionOf(ctx, id, params)
+  if (session === null) return
+  try {
+    const hover: LspHoverResult | undefined = await session.hover(params.path, params.position)
+    ctx.reply(id, hover ?? {})
+  } catch (err) {
+    ctx.replyError(id, -32000, (err as Error).message)
+  }
+}
+
+async function handleLspDefinition(id: unknown, params: LspTextParams, ctx: ApiContext): Promise<void> {
+  const session = sessionOf(ctx, id, params)
+  if (session === null) return
+  try {
+    const location: LspDefinitionResult | undefined = await session.definition(params.path, params.position)
+    ctx.reply(id, location ?? {})
   } catch (err) {
     ctx.replyError(id, -32000, (err as Error).message)
   }

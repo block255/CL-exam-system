@@ -1,8 +1,11 @@
 /**
- * DAP 帧编解码：`Content-Length: N\r\n\r\n<json>`
+ * 帧编解码：`Content-Length: N\r\n\r\n<json>`
+ *
+ * LSP 与 DAP **用的是同一种帧**（两个协议都借自同一套 Netstring 式约定），
+ * 所以这层只留一份：调试适配器与语言服务都走它。
  *
  * 拆成纯函数是为了能单测——粘包、拆包、中文长度这三件事都不靠真进程就能验。
- * 协议见 https://microsoft.github.io/debug-adapter-protocol/specification
+ * 协议见 https://microsoft.github.io/language-server-protocol/specification#header-part
  */
 
 const HEADER_END = '\r\n\r\n'
@@ -26,7 +29,7 @@ export interface FrameReader {
 }
 
 /**
- * 增量解析器：网络/管道给多少喂多少，凑够一帧就回调一次。
+ * 增量解析器：管道给多少喂多少，凑够一帧就回调一次。
  *
  * 一次 chunk 里可能有两帧（粘包），一帧也可能跨好几个 chunk（拆包），
  * 所以不能按"一次一个消息"写。
@@ -43,10 +46,10 @@ export function createFrameReader(onMessage: (message: unknown) => void): FrameR
         if (at < 0) return
 
         const header = buf.subarray(0, at).toString('ascii')
-        // 头字段名大小写不敏感；DAP 允许别的头（Content-Type 之类）夹在中间
+        // 头字段名大小写不敏感；两个协议都允许别的头（Content-Type 之类）夹在中间
         const match = /content-length:\s*(\d+)/i.exec(header)
         if (match === null) {
-          throw new Error(`DAP 帧缺少 Content-Length：${header.slice(0, 120)}`)
+          throw new Error(`帧缺少 Content-Length：${header.slice(0, 120)}`)
         }
 
         const length = Number(match[1])

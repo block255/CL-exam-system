@@ -4,7 +4,14 @@
  * 前端只走这一条通道：JSON-RPC 请求 + `run.event` 通知。
  * 未连接时不会自己重试——第一次调用会尝试连接，失败就把错误抛给界面。
  */
-import { Notify, type DebugEvent, type DebugEventPush, type RunEvent } from '@hust-exam/shared'
+import {
+  Notify,
+  type DebugEvent,
+  type DebugEventPush,
+  type LspDiagnosticsPush,
+  type LspStatePush,
+  type RunEvent,
+} from '@hust-exam/shared'
 import { enginePort, engineWsUrl } from '../shell'
 
 export type ConnectionState = 'closed' | 'connecting' | 'open'
@@ -23,6 +30,8 @@ class EngineClient {
   private pending = new Map<number, Pending>()
   private runListeners = new Set<(runId: string, event: RunEvent) => void>()
   private debugListeners = new Set<(sessionId: string, event: DebugEvent) => void>()
+  private lspDiagnosticsListeners = new Set<(push: LspDiagnosticsPush) => void>()
+  private lspStateListeners = new Set<(push: LspStatePush) => void>()
   private stateListeners = new Set<(state: ConnectionState) => void>()
   private _state: ConnectionState = 'closed'
 
@@ -49,6 +58,22 @@ class EngineClient {
     this.debugListeners.add(listener)
     return () => {
       this.debugListeners.delete(listener)
+    }
+  }
+
+  /** 语言智能：诊断推送（整份替换某个文件） */
+  onLspDiagnostics(listener: (push: LspDiagnosticsPush) => void): () => void {
+    this.lspDiagnosticsListeners.add(listener)
+    return () => {
+      this.lspDiagnosticsListeners.delete(listener)
+    }
+  }
+
+  /** 语言智能：服务自身状态（ready / stopped / failed） */
+  onLspState(listener: (push: LspStatePush) => void): () => void {
+    this.lspStateListeners.add(listener)
+    return () => {
+      this.lspStateListeners.delete(listener)
     }
   }
 
@@ -149,6 +174,18 @@ class EngineClient {
     if (msg.method === Notify.debugEvent && msg.params?.sessionId !== undefined && msg.params.event !== undefined) {
       const { sessionId, event } = msg.params as DebugEventPush
       for (const listener of this.debugListeners) listener(sessionId, event)
+      return
+    }
+
+    if (msg.method === Notify.lspDiagnostics) {
+      const push = msg.params as unknown as LspDiagnosticsPush
+      for (const listener of this.lspDiagnosticsListeners) listener(push)
+      return
+    }
+
+    if (msg.method === Notify.lspState) {
+      const push = msg.params as unknown as LspStatePush
+      for (const listener of this.lspStateListeners) listener(push)
       return
     }
 

@@ -7,7 +7,7 @@
  *  2. **超时**：adapter 卡死时不能把调用方也拖死。
  *  3. **销毁时**：所有在等的请求都要 reject，否则 UI 会永远转圈。
  */
-import { createFrameReader, encodeFrame, type FrameReader } from './protocol.ts'
+import { createFrameReader, encodeFrame, type FrameReader } from '../frames.ts'
 
 export interface DapEvent {
   event: string
