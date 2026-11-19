@@ -448,7 +448,11 @@ export const DEFAULT_POLICY: ExamPolicy = {
   test: true,
   hint: false,
   completion: false,
-  paste: false,
+  /**
+   * 默认**允许**粘贴：题目里给出的代码片段就是要粘进去的，默认堵上等于每场考试都要老师
+   * 手动开一次。要防外带（半开卷制度）就在试卷里写 `paste: false`，那是个明确的教师决定。
+   */
+  paste: true,
   debug: false,
   drawer: false,
   gate: true,

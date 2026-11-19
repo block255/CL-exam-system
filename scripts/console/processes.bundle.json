@@ -22,6 +22,7 @@
       "hint": "引擎随客户端一起起（:5731）；登录要靠服务端已发布的场次。两个变体二选一，别同时开",
       "kind": "exe",
       "entry": "${BUNDLE}/client/HUST-Exam-Client.exe",
+      "defaultVariant": "debug",
       "variants": [
         { "id": "release", "name": "正常版", "entry": "${BUNDLE}/client/HUST-Exam-Client.exe" },
         { "id": "debug", "name": "debug 版", "entry": "${BUNDLE}/client-debug/HUST-Exam-Client-Debug.exe" }

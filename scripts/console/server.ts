@@ -109,6 +109,8 @@ interface ProcDef {
    * 选中项是后端状态：起停都用选中的那一项，刷新页面不丢（`开发控制台.md` §3.2）。
    */
   variants?: VariantDef[]
+  /** 默认选中的变体 id；没写就用 `variants` 的第一个 */
+  defaultVariant?: string
 }
 
 interface VariantDef {
@@ -226,7 +228,10 @@ class Proc {
   // Node 的类型擦除只做删除、不做转换，那种写法会直接报 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX
   constructor(def: ProcDef) {
     this.def = def
-    this.variant = def.variants?.[0]?.id ?? null
+    // 默认变体：清单写了就用它（测试大包默认 debug 版），否则用第一个
+    const wanted = def.defaultVariant
+    const known = def.variants?.find((item) => item.id === wanted)
+    this.variant = known?.id ?? def.variants?.[0]?.id ?? null
   }
 
   /** 选中的变体定义（没有就是 undefined） */

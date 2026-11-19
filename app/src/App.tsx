@@ -50,8 +50,10 @@ export default function App() {
   const [override, setOverride] = useState<Partial<ExamPolicy>>({})
   /** 这一场动过覆盖没有（**一旦为真不再回落**：中途撤销也算动过，留痕宁可多记） */
   const [overrideUsed, setOverrideUsed] = useState(false)
-  /** 退出过全屏锁定没有（同样一次置真：切题、换阶段都不再上锁） */
-  const [lockOff, setLockOff] = useState(false)
+  /** 全屏锁定当前是关着的（debug 面板可开关；分发版里没有这个入口） */
+  const [kioskOff, setKioskOff] = useState(false)
+  /** 这一场**动过**锁定开关没有（留痕用；一次为真不再回落，与上面的"当前状态"分开） */
+  const [kioskToggled, setKioskToggled] = useState(false)
   /** 当前题（工作台报上来的）：面板要按它算"题目级"来源层 */
   const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null)
 
@@ -68,16 +70,19 @@ export default function App() {
     [],
   )
 
-  const unlockKiosk = useCallback(() => setLockOff(true), [])
+  const toggleKiosk = useCallback(() => {
+    setKioskOff((off) => !off)
+    setKioskToggled(true)
+  }, [])
 
   // 进入登录页就锁、回首页/交完卷就解。浏览器里 setLocked 是空操作。
-  // debug 版退出过锁定之后（`lockOff`）本次运行不再上锁——这也是"调试卷"的一部分。
+  // debug 版退出过锁定之后（`kioskOff`）本次运行不上锁；再点一次就锁回去。
   useEffect(() => {
-    const next = shouldLock(phase) && !lockOff
+    const next = shouldLock(phase) && !kioskOff
     if (next === lockedRef.current) return
     lockedRef.current = next
     setLocked(next)
-  }, [phase, lockOff])
+  }, [phase, kioskOff])
 
   // 锁定期间点关闭：壳已经把窗口拦下了，界面负责说话
   useEffect(() => onCloseBlocked(() => setCloseBlocked((count) => count + 1)), [])
@@ -119,7 +124,7 @@ export default function App() {
             examState,
             reason,
             // 交卷时把"这一场用过 debug 能力"一并交上去（留痕，ADR-041）
-            IS_DEBUG ? { override, overrideUsed, unlocked: lockOff } : undefined,
+            IS_DEBUG ? { override, overrideUsed, unlocked: kioskToggled } : undefined,
           )
         }
       />
@@ -145,8 +150,8 @@ export default function App() {
           view={debugView}
           override={override}
           onOverrideChange={changeOverride}
-          lockOff={lockOff}
-          onUnlock={unlockKiosk}
+          kioskOff={kioskOff}
+          onToggleKiosk={toggleKiosk}
         />
       ) : null}
     </>

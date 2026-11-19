@@ -344,14 +344,13 @@
    层级压在所有页面之上，但避开 LockNotice（z-index 400）那条提示。 */
 .dbg-tab {
   position: fixed;
-  left: 0;
-  bottom: 0;
+  /* 抬到状态栏（24 px）之上、右挪 10 px：贴在左下角会盖住状态栏那行字 */
+  left: 10px;
+  bottom: 32px;
   z-index: 500;
   padding: 3px 10px 3px 8px;
   border: 1px solid var(--border);
-  border-left: none;
-  border-bottom: none;
-  border-radius: 0 4px 0 0;
+  border-radius: 4px;
   background: rgba(14, 99, 156, 0.35);
   color: var(--fg-dim);
   font-size: 11px;
@@ -366,8 +365,8 @@
 
 .dbg-panel {
   position: fixed;
-  left: 8px;
-  bottom: 32px;
+  left: 10px;
+  bottom: 64px;
   z-index: 500;
   width: 372px;
   max-height: 62vh;
@@ -429,6 +428,16 @@
   color: var(--fg-dim);
   cursor: default;
 }
+/* 已经退出锁定：按钮变成"重新锁定"，配色收回到中性，不再喊"这是出口" */
+.dbg-unlock.is-off {
+  border-color: var(--border);
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.dbg-unlock.is-off:hover {
+  border-color: var(--accent-hover);
+  background: var(--bg-2);
+}
 
 .dbg-list {
   list-style: none;
@@ -472,6 +481,19 @@
   align-items: center;
   gap: 2px;
   font-size: 11px;
+}
+/* 语言只显示不给改：在册的是亮色小标签 */
+.dbg-lang {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.dbg-lang.is-on {
+  border-color: #3d6d8a;
+  color: #9cdcfe;
 }
 .dbg-from {
   color: var(--fg-dim);

@@ -40,6 +40,7 @@
       "hint": "绿色目录里的 exe；会在端口复用已运行的引擎。两个变体二选一",
       "kind": "exe",
       "entry": "${RUN}/client/HUST-Exam-Client.exe",
+      "defaultVariant": "debug",
       "variants": [
         { "id": "release", "name": "正常版", "entry": "${RUN}/client/HUST-Exam-Client.exe" },
         {
