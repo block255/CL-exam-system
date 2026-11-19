@@ -52,3 +52,6 @@ desktop.ini
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
+# 第三方测试软件（只在开发机放，体积大，不入库）
+test_data/Lightsheet/
+test_data/数语引擎/
