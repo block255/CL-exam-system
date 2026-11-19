@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "HUST C 语言上机考试系统（monorepo：客户端 / 考试服务 / 试卷编辑器 / 判题器）",
+  "description": "HUST 上机考试系统（monorepo：客户端 / 考试服务 / 试卷编辑器 / 判题器；语言包 c / cpp / python）",
   "packageManager": "pnpm@11.21.0",
   "engines": {
     "node": ">=22.18"
