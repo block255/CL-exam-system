@@ -86,16 +86,6 @@ export default function Workbench({
   const draggingPanelRef = useRef(false)
   const editorApiRef = useRef<EditorApi | null>(null)
 
-  const run = useRun()
-  const dbg = useDebug({
-    onOutput: (kind, text) => run.appendLog(kind, text),
-    onStartFailed: (message, diagnostics) => {
-      run.showDiagnostics(diagnostics)
-      run.appendLog('err', `✗ 调试启动失败：${message}\n`)
-      run.setTab('problems')
-    },
-    onPause: () => run.setTab('debug'),
-  })
 
   // 面板高度按**比例**算，窗口缩放也跟着走（写死像素时缩窗口会挤爆编辑器）
   useEffect(() => {
@@ -118,6 +108,18 @@ export default function Workbench({
 
   // 面板在 App 那一层（登录页也要能开），题目在这里才知道 → 主动报上去
   useEffect(() => onCurrentQuestion?.(question), [question, onCurrentQuestion])
+
+  // 运行与调试都读生效策略（`run` 要 `diagnostics` 两档来定失败那行怎么说）
+  const run = useRun({ diagnostics: policyView.policy.diagnostics })
+  const dbg = useDebug({
+    onOutput: (kind, text) => run.appendLog(kind, text),
+    onStartFailed: (message, diagnostics) => {
+      run.showDiagnostics(diagnostics)
+      run.appendLog('err', `✗ 调试启动失败：${message}\n`)
+      run.setTab('problems')
+    },
+    onPause: () => run.setTab('debug'),
+  })
   const gateOn = policyView.policy.gate
   const [gateStop, setGateStop] = useState<GateStop | null>(null)
   const [lockedSections, setLockedSections] = useState<string[]>([])

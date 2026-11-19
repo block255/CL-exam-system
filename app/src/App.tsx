@@ -15,6 +15,7 @@ import { shouldLock } from './session/lock'
 import { useSession } from './session/useSession'
 import { onCloseBlocked, onFocusLost, setLocked } from './shell'
 import ShellBanner from './shell/ShellBanner'
+import Boundary from './shell/Boundary'
 import Workbench from './workbench/Workbench'
 
 /**
@@ -144,7 +145,7 @@ export default function App() {
     <>
       <ShellBanner />
       <LockNotice trigger={closeBlocked} />
-      {page}
+      <Boundary>{page}</Boundary>
       {IS_DEBUG && debugView !== null ? (
         <Dock
           view={debugView}

@@ -16,6 +16,7 @@ import {
   type StopReason,
 } from '@hust-exam/shared'
 import { engine } from './client'
+import { buildFailLine, type DiagnosticsMode } from './build-line'
 import { compareStdout, type DiffSegment } from './compare'
 
 export type TerminalKind = 'cmd' | 'out' | 'err' | 'info' | 'stdin'
@@ -92,7 +93,16 @@ function judgeCase(expected: string, outcome: Outcome): Omit<CaseResult, 'name' 
   return diff.same ? { ...base, status: 'pass' } : { ...base, status: 'diff', diff }
 }
 
-export function useRun() {
+export interface RunOptions {
+  /** 「编译细节」两档：`none` 时失败那行不给条数（规格 6.2） */
+  diagnostics: DiagnosticsMode
+}
+
+export function useRun(options: RunOptions = { diagnostics: 'all' }) {
+  // 策略可能中途被 debug 面板改掉，所以用 ref 读最新值（事件回调是长活的）
+  const diagMode = useRef<DiagnosticsMode>(options.diagnostics)
+  diagMode.current = options.diagnostics
+
   const [phase, setPhase] = useState<RunPhase>('idle')
   const [lines, setLines] = useState<TerminalLine[]>([])
   const [cases, setCases] = useState<CaseResult[]>([])
@@ -140,7 +150,7 @@ export function useRun() {
             append('info', `✓ 编译通过 · ${(event.durationMs / 1000).toFixed(2)} s\n`)
             if (event.execLine !== undefined && !silentOutput.current) append('cmd', `$ ${event.execLine}\n`)
           } else {
-            append('err', `✗ 编译失败 · ${event.diagnostics.length} 个编译问题\n`)
+            append('err', buildFailLine(diagMode.current, event.diagnostics.length))
             setPhase('idle')
             finish({ ...EMPTY_OUTCOME, buildOk: false, durationMs: event.durationMs })
             return
