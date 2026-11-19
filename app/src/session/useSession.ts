@@ -194,6 +194,13 @@ export function useSession(): Session {
   const lastOkAtRef = useRef<number>(Date.now())
   /** 交卷循环的代号：回首页/重新登录时加一，在飞的循环看到号变了就停 */
   const submitEpochRef = useRef(0)
+  /**
+   * 收尾要用的两件事：**哪一场**、**交没交过**。
+   *
+   * 回首页与"被老师踢"都会先把 state 清掉，那时再读 `state.exam` 已经晚了，所以提前记一份。
+   * 交过卷 → 存档没用了（回执在 `receipts\`），可以删；没交卷 → 留着恢复作答。
+   */
+  const leaveRef = useRef<{ examId: string | null; submitted: boolean }>({ examId: null, submitted: false })
 
   const [state, setState] = useState<SessionState>(() => ({
     phase: 'home',
@@ -215,6 +222,32 @@ export function useSession(): Session {
     notice: null,
     submitProgress: null,
   }))
+
+  useEffect(() => {
+    leaveRef.current = { examId: state.exam?.examId ?? null, submitted: state.receipt !== null }
+  }, [state.exam, state.receipt])
+
+  /**
+   * 离开这场考试的收尾：停掉学生程序/调试/语言服务，再视情况删存档。
+   *
+   * 失败**不吞**：日志留一笔、2 秒后重试一次。引擎那边已经对"删不掉"做过重试
+   * （[`本地存储.md`](../../notes/design/客户端/本地存储.md) §2、`engine/src/teardown.ts`），
+   * 这里兜的是 RPC 本身出问题。
+   */
+  const releaseExam = useCallback((examId: string, mode: 'clear' | 'keep'): void => {
+    const run = (attempt: number): void => {
+      void clearExam(examId, mode).catch((err: unknown) => {
+        const why = err instanceof Error ? err.message : String(err)
+        if (attempt >= 2) {
+          console.warn(`[app] 收尾失败（${mode}）：${why}`)
+          return
+        }
+        console.warn(`[app] 收尾失败（${mode}），2 秒后重试：${why}`)
+        window.setTimeout(() => run(attempt + 1), 2000)
+      })
+    }
+    run(1)
+  }, [])
 
   // ── 精校时 ────────────────────────────────────────────
   //
@@ -344,6 +377,10 @@ export function useSession(): Session {
   /** 被服务端吊销了会话：先落盘，再回登录页。老师踢人和"在别处登录"都走这条。 */
   const kickToLogin = useCallback(async (text: string) => {
     await flushBeforeLeaving()
+    // 会话被吊销也要把机器收干净：程序与语言服务不跟着页面走。
+    // 用 `keep`——学生可能被老师放回来重新登录，作答还要能接着。
+    const leaving = leaveRef.current
+    if (leaving.examId !== null) releaseExam(leaving.examId, 'keep')
     tokenRef.current = null
     setState((s) => ({
       ...s,
@@ -356,7 +393,7 @@ export function useSession(): Session {
       notice: null,
       error: { scope: 'login', text },
     }))
-  }, [])
+  }, [releaseExam])
 
   /**
    * 回首页（把整场会话清掉）。
@@ -365,6 +402,9 @@ export function useSession(): Session {
    * 答案每 2 秒已落盘，学生重新登录可以恢复；机房同一台机器要留给下一班。
    */
   const backHome = useCallback(() => {
+    // 交过卷 → 连存档一起删；没交卷 → 只停进程、留着让它能在重新登录后恢复
+    const leaving = leaveRef.current
+    if (leaving.examId !== null) releaseExam(leaving.examId, leaving.submitted ? 'clear' : 'keep')
     tokenRef.current = null
     lastOkAtRef.current = Date.now()
     setState((s) => ({
@@ -385,7 +425,7 @@ export function useSession(): Session {
       notice: null,
       submitProgress: null,
     }))
-  }, [])
+  }, [releaseExam])
 
   /**
    * 交卷：**锁 UI 即时 → 从内存打包 → 错峰等待 → 上传 → 失败自动重试**。
@@ -461,9 +501,9 @@ export function useSession(): Session {
       let offlineSince: number | null = null
 
       const succeed = (receipt: SubmitReceipt): void => {
-        // 回执先落盘（永久保留），再清场；两步失败都不阻塞进成功页
+        // 回执先落盘（永久保留），再收尾；两步失败都不阻塞进成功页
         void saveReceipt(built.pkg.examId, receipt).catch(() => undefined)
-        void clearExam(built.pkg.examId).catch(() => undefined)
+        releaseExam(built.pkg.examId, 'clear')
         setState((s) => ({ ...s, busy: false, receipt, phase: 'submitted', submitProgress: null }))
       }
 
@@ -538,7 +578,7 @@ export function useSession(): Session {
         }
       }
     },
-    [backHome, kickToLogin, source, state],
+    [backHome, kickToLogin, releaseExam, source, state],
   )
 
   const discardStale = useCallback(async (examId: string) => {

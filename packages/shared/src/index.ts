@@ -255,11 +255,20 @@ export interface WorkspaceSaveResult {
 
 export interface WorkspaceClearParams {
   examId: string
+  /**
+   * `keep` = 只停进程、**保留存档**（回首页要靠它恢复作答）；默认 `clear`。
+   *
+   * 两种模式都要先把学生程序 / 调试会话 / 语言服务停到真的退出，
+   * 否则 `build\main.exe` 与镜像目录被占着，删不掉（EBUSY）。
+   */
+  mode?: 'clear' | 'keep'
 }
 
 export interface WorkspaceClearResult {
   /** 被删掉的顶层条目，便于日志 */
   removed: string[]
+  /** 清场前停掉的学生程序个数（`keep` 模式也算） */
+  killed?: number
 }
 
 export interface PaperSaveParams {

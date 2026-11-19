@@ -38,10 +38,10 @@ import {
 import { startDebug, type DebugSession } from './debug.ts'
 import { LspSlot } from './lsp/index.ts'
 import { ensureWorkspaceGranted, sandboxSpec } from './sandbox.ts'
+import { teardownSession } from './teardown.ts'
 import type { LspSession } from './lsp/server.ts'
 import {
   cleanBuild,
-  clearSession,
   compileQuestion,
   DEFAULT_MEMORY_LIMIT_MB,
   DEFAULT_TIMEOUT_MS,
@@ -86,6 +86,9 @@ interface ApiContext {
 }
 
 const keyOf = (examId: string, questionId: string) => `${examId}/${questionId}`
+
+/** 清场时等学生程序结束的上限：正常是毫秒级，卡住的是异常，不能无限等 */
+const RUN_KILL_WAIT_MS = 3000
 
 export function attachApi(socket: WebSocket, info: () => EngineInfo): void {
   const runs = new Map<string, Runner>()
@@ -492,7 +495,38 @@ async function handleWorkspaceClear(
   ctx: ApiContext,
 ): Promise<void> {
   try {
-    ctx.reply(id, { removed: await clearSession(params.examId) })
+    const report = await teardownSession({
+      examId: params.examId,
+      mode: params.mode === 'keep' ? 'keep' : 'clear',
+      deps: {
+        // 先停学生程序，并且**等到真的结束**：不然 build\main.exe 被占着，删目录撞 EBUSY。
+        // 一台机器只有一个学生，清场时把在跑的全停掉（不会有"别人那场"的进程）。
+        stopRuns: async () => {
+          const list = [...ctx.runs.entries()]
+          await Promise.all(list.map(([, runner]) => runner.killAndWait(RUN_KILL_WAIT_MS)))
+          for (const [runId] of list) ctx.runs.delete(runId)
+          ctx.busy.clear()
+          return list.length
+        },
+        stopDebugs: async () => {
+          for (const item of [...ctx.debugs.values()]) {
+            try {
+              await item.session.stop()
+            } catch (err) {
+              console.warn(`[engine] 收调试会话出错（忽略）：${(err as Error).message}`)
+            }
+          }
+          ctx.debugs.clear()
+          ctx.busy.clear()
+        },
+        stopLsp: async () => {
+          await ctx.lsp.release()
+        },
+      },
+    })
+    if (report.killed > 0) console.log(`[engine] 清场：先停了 ${report.killed} 个学生程序`)
+    if (report.retries > 0) console.log(`[engine] 清场：重试 ${report.retries} 次才删掉 ${params.examId}`)
+    ctx.reply(id, { removed: report.removed, killed: report.killed })
   } catch (err) {
     ctx.replyError(id, -32000, `清场失败：${(err as Error).message}`)
   }

@@ -36,10 +36,14 @@ export async function loadQuestion(examId: string, questionId: string): Promise<
   return engine.call<WorkspaceLoadResult>(Rpc.workspaceLoad, { examId, questionId })
 }
 
-/** 交卷成功后清场：删掉整个 `sessions/<examId>` */
-export async function clearExam(examId: string): Promise<string[]> {
-  const res = await engine.call<WorkspaceClearResult>(Rpc.workspaceClear, { examId })
-  return res.removed
+/**
+ * 离开这场考试时的收尾（引擎负责"停干净再删"）。
+ *
+ * `clear` = 连 `sessions\<examId>` 一起删（交卷成功 / 已交卷回首页）；
+ * `keep`  = 只停学生程序、调试会话、语言服务，**存档留着**（未交卷回首页，靠它恢复）。
+ */
+export async function clearExam(examId: string, mode: 'clear' | 'keep' = 'clear'): Promise<WorkspaceClearResult> {
+  return engine.call<WorkspaceClearResult>(Rpc.workspaceClear, { examId, mode })
 }
 
 /** 试卷缓存：进入考试页时落盘 */

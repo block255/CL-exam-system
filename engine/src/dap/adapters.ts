@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { connect, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { SandboxSpec } from '@hust-exam/runner-core'
+import { trackChild } from '../child-track.ts'
 import { TOOLS_ROOT } from '../config.ts'
 
 export interface AdapterHandle {
@@ -111,6 +112,8 @@ export async function startDebugpyAdapter(
 }
 
 function wrapChild(child: ReturnType<typeof spawn>, tag: string): AdapterHandle {
+  // 引擎退出时一起带走：debugpy 不在容器里，Job 兜不住它
+  trackChild(child)
   let diag = ''
   child.stderr?.setEncoding('utf8')
   child.stderr?.on('data', (chunk: string) => {

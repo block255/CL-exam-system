@@ -29,6 +29,8 @@ import {
 } from '@hust-exam/runner-core'
 import { LspClient } from './client.ts'
 import { prepareMirror } from './mirror.ts'
+import { stopChild } from '../child-stop.ts'
+import { trackChild } from '../child-track.ts'
 import {
   completionKind,
   diagnosticSeverity,
@@ -113,6 +115,8 @@ export async function startLspSession(
   } catch (err) {
     return { ok: false, reason: `起不了语言服务：${(err as Error).message}` }
   }
+  // 收进"引擎退出时一起带走"的名单：clangd 不在容器里，Job 兜不住它
+  trackChild(child)
 
   let stderrTail = ''
   child.stderr?.setEncoding('utf8')
@@ -289,9 +293,12 @@ export async function startLspSession(
         // 服务已经不在了，正常
       }
       client.notify('exit')
-      await waitExit(child, 800)
       client.dispose()
-      if (child.exitCode === null && !child.killed) child.kill()
+      // 先给它自己退的宽限期，过了强杀，**强杀之后还要再等**：
+      // 不等就返回的话，上层紧接着删镜像目录会撞 EBUSY（目录还是它的 cwd）
+      if (!(await stopChild(child, { graceMs: 800, waitMs: 2000 }))) {
+        console.warn('[engine] 语言服务没有退出（已强杀但仍在）')
+      }
     },
   }
 
@@ -344,19 +351,4 @@ function decodeUriPath(uri: string): string {
   } catch {
     return uri
   }
-}
-
-function waitExit(child: ChildProcess, timeoutMs: number): Promise<void> {
-  if (child.exitCode !== null) return Promise.resolve()
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      child.removeListener('exit', done)
-      resolve()
-    }, timeoutMs)
-    const done = (): void => {
-      clearTimeout(timer)
-      resolve()
-    }
-    child.once('exit', done)
-  })
 }

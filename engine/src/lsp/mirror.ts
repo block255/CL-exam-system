@@ -18,6 +18,7 @@ import {
   type LanguagePack,
   type QuestionPaths,
 } from '@hust-exam/runner-core'
+import { rmWithRetry } from '../teardown.ts'
 
 /**
  * `compile_flags.txt` 的内容（一行一个参数）。
@@ -64,7 +65,8 @@ export async function prepareMirror(
   files: SourceFile[],
 ): Promise<MirrorResult> {
   const dir = resolve(paths.lspDir)
-  await rm(dir, { recursive: true, force: true })
+  // 上一轮的 clangd 可能刚死还没放掉这个目录：删不掉就等一等再试（见 teardown.ts）
+  await rmWithRetry(dir)
   await mkdir(dir, { recursive: true })
 
   for (const file of files) {

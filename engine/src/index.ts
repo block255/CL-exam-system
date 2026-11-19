@@ -18,8 +18,17 @@ import {
   probePack,
 } from '@hust-exam/runner-core'
 import { attachApi } from './api.ts'
+import { killTrackedChildren } from './child-track.ts'
 import { DATA_ROOT, HOST, PORT as port, REPO_ROOT, RUNNER_HOST, RUNNER_HOST_IN_REPO, TOOLS_IN_REPO, TOOLS_ROOT } from './config.ts'
 import { initSandbox } from './sandbox.ts'
+
+/*
+ * 退出时把不在容器里的子进程（clangd / debugpy）带走。
+ * 这里只能同步：`process.on('exit')` 的回调里没有 await，所以发的是同步 taskkill。
+ */
+process.on('exit', () => {
+  killTrackedChildren()
+})
 
 // 先把工具链与数据根告诉 runner-core，再加载语言包（探测要用到工具链）
 configureRunnerCore({ toolsRoot: TOOLS_ROOT, dataRoot: DATA_ROOT, installRoot: REPO_ROOT })

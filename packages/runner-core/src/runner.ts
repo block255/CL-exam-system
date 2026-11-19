@@ -29,7 +29,17 @@ export interface RunnerHooks {
 export interface Runner {
   write(text: string): void
   eof(): void
+  /** 只发信号。要等它真的结束用 `killAndWait` */
   kill(): void
+  /**
+   * 连子孙一起杀掉，**并等到它真的结束**（`onExit` 已触发）。
+   *
+   * 删工作区之前必须用它：`kill()` 只是让 `taskkill` 去杀，返回时进程可能还在，
+   * 这时 `rm` 会撞上 EBUSY（Windows 删不掉活进程占着的 exe / 工作目录）。
+   *
+   * @returns 是否在超时前结束；已经结束的进程直接返回 true
+   */
+  killAndWait(timeoutMs?: number): Promise<boolean>
 }
 
 /** 合批窗口（毫秒） */
@@ -192,6 +202,9 @@ export function startProcess(
     flushTimer = setTimeout(flush, FLUSH_MS)
   }
 
+  /** `killAndWait` 的等待者；`finish` 里统一叫醒（在 `onExit` 之后，保证"回调已跑过"） */
+  const exitWaiters: ((exited: boolean) => void)[] = []
+
   const finish = (exitCode: number | null) => {
     if (settled) return
     settled = true
@@ -200,6 +213,7 @@ export function startProcess(
     stopWatch?.()
     flush() // 收尾把剩下的吐干净
     hooks.onExit({ exitCode, stopReason, durationMs: Date.now() - started })
+    for (const waiter of exitWaiters.splice(0)) waiter(true)
   }
 
   const stopWatch =
@@ -267,6 +281,28 @@ export function startProcess(
       if (settled) return
       stopReason = 'killed'
       killTree(child)
+    },
+    async killAndWait(timeoutMs = 3000) {
+      if (settled) return true
+      return new Promise<boolean>((resolveWait) => {
+        let done = false
+        const timer = setTimeout(() => {
+          if (done) return
+          done = true
+          resolveWait(false)
+        }, timeoutMs)
+        exitWaiters.push((exited) => {
+          if (done) return
+          done = true
+          clearTimeout(timer)
+          resolveWait(exited)
+        })
+        // `finish` 还没跑过 = 进程还活着，现在才动手杀；杀完由 `finish` 叫醒上面那个 waiter
+        if (!settled) {
+          stopReason = 'killed'
+          killTree(child)
+        }
+      })
     },
   }
 }
