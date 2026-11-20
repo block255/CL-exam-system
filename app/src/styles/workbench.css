@@ -238,6 +238,7 @@
 /* ── 主区（题面 + 编辑器）───────────────────────────── */
 .wb-main {
   display: grid;
+  position: relative; /* 草稿抽屉的开关按钮挂在这块区域右下角 */
   min-height: 0;
   min-width: 0;
 }
@@ -1407,4 +1408,24 @@
 .wb-editor.is-locked .wb-run-label::after {
   content: ' · 已锁定';
   color: #d19a66;
+}
+
+/* 草稿抽屉：收起时只有一个按钮，点它把右栏编辑器拉出来 */
+.wb-drawer-open {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+
+.wb-drawer-open:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }

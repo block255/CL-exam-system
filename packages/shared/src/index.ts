@@ -648,6 +648,12 @@ export interface SubQuestion {
   prompt?: string
   score: number
   answer: AnswerSpec
+  /**
+   * 缺省 `true`。**`false` = 这是草稿抽屉**（非编程题上的半开卷）：
+   * 不判分、不进交卷包；只在 `policy.drawer` 开着时渲染，关掉时整条忽略。
+   * 它仍然是一条 `code` 小问，所以编辑器 / 运行 / 调试 / 语言服务 / 存档全部复用现成路径。
+   */
+  submit?: boolean
 }
 
 /** 题目：题面块 + 若干小问。**一道题最多一个 code 小问。** */

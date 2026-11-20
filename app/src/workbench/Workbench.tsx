@@ -140,9 +140,23 @@ export default function Workbench({
 
   // 题面渲染只看这个窄视图；组件本身在 packages/exam-ui（编辑器预览用同一份）
   const answerView = useMemo(() => answerViewOf(state), [state])
+  /**
+   * 草稿抽屉：`policy.drawer` 开着时，原本非编程的题里那条 `submit: false` 的 code 小问
+   * 就是一个**可收起的右栏编辑器**。收起 = 离开编辑器（停运行 / 调试 / 语言服务），
+   * 工作区与存档保留；抽屉开合只记在内存里，按题记，不落盘。
+   */
+  const drawerOn = policyView.policy.drawer
+  const [drawerOpenFor, setDrawerOpenFor] = useState<string | null>(null)
+  const drawerOpen = question !== null && drawerOpenFor === question.id
+  const drawerSub = question === null ? null : codeSubOf(question, drawerOn)
+  /** 这条 code 小问是抽屉（不是真编程题）*/
+  const isDrawerQuestion = drawerSub !== null && drawerSub.sub.submit === false
+  /** 抽屉关着：整条小问当不存在（不渲染、不建工作区、不起语言服务）*/
+  const drawerClosed = isDrawerQuestion && !drawerOpen
   // gate 页出现时没有"当前题"：右栏编辑器收起
-  const hasEditor = gateStop === null && question !== null && questionUsesEditor(question)
-  const codeFound = question ? codeSubOf(question) : null
+  const hasEditor =
+    gateStop === null && question !== null && !drawerClosed && questionUsesEditor(question, { drawerOn, drawerOpen })
+  const codeFound = drawerClosed ? null : drawerSub
   const presets = codeFound?.answer.presets ?? []
 
   /** 当前打开的文件（下断点、跳转都要它） */
@@ -671,6 +685,16 @@ export default function Workbench({
     e.currentTarget.releasePointerCapture(e.pointerId)
   }, [])
 
+  /**
+   * 收起草稿抽屉 = 离开编辑器：停运行、停调试（语言服务随编辑器卸载自己收），
+   * 工作区与存档保留 —— 再打开还接着写。
+   */
+  const closeDrawer = useCallback(() => {
+    run.stop()
+    void dbg.stop()
+    setDrawerOpenFor(null)
+  }, [run, dbg])
+
   // ── 交卷 ──────────────────────────────────────────────
 
   const unanswered = flatQuestions.filter((q) => !isQuestionAnswered(state, q)).length
@@ -706,6 +730,8 @@ export default function Workbench({
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
             onCreateFile={onCreateFile}
             onOpenOriginal={onOpenOriginal}
+            drawerOn={drawerOn}
+            drawerOpen={drawerOpen}
           />
         )}
 
@@ -721,13 +747,25 @@ export default function Workbench({
               onContinue={onGateContinue}
             />
           ) : question ? (
-            <QuestionView
-              question={question}
-              number={questionNumber}
-              answers={answerView}
-              onChoose={onChoose}
-              onFill={onFill}
-            />
+            <>
+              <QuestionView
+                question={question}
+                number={questionNumber}
+                answers={answerView}
+                onChoose={onChoose}
+                onFill={onFill}
+              />
+              {drawerClosed && (
+                <button
+                  type="button"
+                  className="wb-drawer-open"
+                  title="打开草稿抽屉（写代码用，内容不进交卷包）"
+                  onClick={() => setDrawerOpenFor(question.id)}
+                >
+                  ✎ 草稿抽屉
+                </button>
+              )}
+            </>
           ) : (
             <div className="wb-empty">没有题目</div>
           )}
@@ -762,6 +800,7 @@ export default function Workbench({
                 onCursor={(line, column) => setCursor({ line, column })}
                 onRestoreFile={onRestoreFile}
                 onResetQuestion={onResetQuestion}
+                onCloseDrawer={isDrawerQuestion ? closeDrawer : undefined}
                 onSave={saveNow}
                 onRunPreset={runPreset}
                 onRunCustom={runCustom}

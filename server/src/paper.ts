@@ -73,6 +73,8 @@ export async function loadPaper(config: ServerConfig, examId: string, paperFile:
       questionCount += 1
       if (question.subs.length === 0) fail(`题目 ${question.id} 没有小问`)
       for (const sub of question.subs) {
+        // 抽屉（`submit: false`）是草稿，不判分也不进交卷包：不要求正分值、不计入总分
+        if (sub.submit === false) continue
         if (!(sub.score > 0)) fail(`小问 ${sub.id} 的分值不是正数`)
         maxTotal += sub.score
       }

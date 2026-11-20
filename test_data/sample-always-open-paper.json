@@ -11,7 +11,7 @@
     "hint": false,
     "completion": false,
         "debug": false,
-    "drawer": false,
+    "drawer": true,
     "diagnostics": "all",
     "diff": "detail",
     "languages": [
@@ -29,7 +29,7 @@
           "id": "q1",
           "title": "程序输出",
           "score": 2,
-          "editor": "off",
+          "editor": "on",
           "content": [
             {
               "kind": "text",
@@ -55,6 +55,24 @@
                   "7",
                   "12",
                   "编译错误"
+                ]
+              }
+            },
+            {
+              "id": "q1-drawer",
+              "prompt": "草稿抽屉（内容不进交卷包）",
+              "score": 0,
+              "submit": false,
+              "answer": {
+                "kind": "code",
+                "language": "c",
+                "entryFile": "main.c",
+                "timeLimitMs": 10000,
+                "files": [
+                  {
+                    "path": "main.c",
+                    "content": "#include <stdio.h>\n\nint main(void) {\n    // 在这里演算，内容不进交卷包\n    return 0;\n}\n"
+                  }
                 ]
               }
             }

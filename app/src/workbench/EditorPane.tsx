@@ -53,6 +53,11 @@ export interface EditorPaneProps {
   onStop: () => void
   /** 断点表：相对文件名 → 行号（1 起） */
   breakpoints: Record<string, number[]>
+  /**
+   * 只有草稿抽屉才给：点它 = 收起抽屉（等同离开编辑器：停运行 / 调试 / 语言服务，
+   * 工作区与存档保留）。不传就是普通编程题，没有这个按钮。
+   */
+  onCloseDrawer?: () => void
   /** 点左侧灰槽切换断点（只读文件不给下） */
   onToggleBreakpoint: (path: string, line: number) => void
   /** 程序停在哪；null = 没停 */
@@ -100,6 +105,7 @@ export default function EditorPane({
   onCursor,
   onRestoreFile,
   onResetQuestion,
+  onCloseDrawer,
   onSave,
   onRunPreset,
   onRunCustom,
@@ -456,6 +462,16 @@ export default function EditorPane({
           <button type="button" className="wb-ghost" onClick={onResetQuestion} title="整道题回到开考时的初始状态">
             重置本题
           </button>
+          {onCloseDrawer !== undefined && (
+            <button
+              type="button"
+              className="wb-ghost"
+              onClick={onCloseDrawer}
+              title="收起抽屉：停掉运行 / 调试 / 语言服务，写的东西留在本机（不进交卷包）"
+            >
+              ✕ 收起抽屉
+            </button>
+          )}
           <span className="wb-lang-badge" title="语言由试卷指定，作答时不可更改">
             {answer.language.toUpperCase()}
           </span>

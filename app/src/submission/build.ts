@@ -115,6 +115,8 @@ export async function buildSubmission(input: BuildSubmissionInput): Promise<Buil
   for (const section of paper.sections) {
     for (const question of section.questions) {
       for (const sub of question.subs) {
+        // 抽屉（`submit: false`）：草稿不属于作答，不进包、也不产生答案项
+        if (sub.submit === false) continue
         switch (sub.answer.kind) {
           case 'choice':
             answers[sub.id] = { kind: 'choice', value: state.choiceAnswers[sub.id] ?? [] }

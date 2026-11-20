@@ -28,6 +28,9 @@ export interface LeftPanelProps {
   onOpenOriginal: (path: string) => void
   /** 被未通过的 gate 挡住的题：标 🔒（点了会被路由到 gate 页，不是禁用） */
   blocked?: ReadonlySet<string>
+  /** 草稿抽屉：`policy.drawer` 开着、且当前题的抽屉已展开，才显示"文件"那一页 */
+  drawerOn?: boolean
+  drawerOpen?: boolean
 }
 
 export default function LeftPanel({
@@ -42,8 +45,10 @@ export default function LeftPanel({
   onCreateFile,
   onOpenOriginal,
   blocked,
+  drawerOn = false,
+  drawerOpen = false,
 }: LeftPanelProps) {
-  const canShowFiles = questionUsesEditor(currentQuestion)
+  const canShowFiles = questionUsesEditor(currentQuestion, { drawerOn, drawerOpen })
   const effectiveView: LeftView = canShowFiles ? view : 'questions'
   const progress = progressOf(state)
 
@@ -173,7 +178,9 @@ function FileList({
   onCreateFile: () => void
   onOpenOriginal: (path: string) => void
 }) {
-  const found = codeSubOf(question)
+  // 这个视图只在"编辑器可用"时才渲染（canShowFiles 已经按抽屉开关判过），
+  // 所以这里直接把抽屉小问也认下来，否则抽屉里的文件列表会是空的。
+  const found = codeSubOf(question, true)
   if (!found) return <div className="wb-left-body wb-empty">本题不需要写代码</div>
 
   const { sub, answer } = found

@@ -229,17 +229,35 @@ export function progressOf(state: ExamState): { answered: number; total: number 
   return { answered, total: all.length }
 }
 
-/** 取某题里的代码小问（目前一道题最多一个编程小问）。 */
-export function codeSubOf(question: Question): { sub: SubQuestion; answer: CodeAnswer } | null {
+/**
+ * 取某题里的代码小问（目前一道题最多一个编程小问）。
+ *
+ * `submit: false` 的那种是**草稿抽屉**（半开卷）：只有 `policy.drawer` 开着才认它。
+ * 关掉时整条忽略——不渲染、不建工作区、不起语言服务（自动存档也就跟着不写盘）。
+ */
+export function codeSubOf(question: Question, drawerOn = false): { sub: SubQuestion; answer: CodeAnswer } | null {
   for (const sub of question.subs) {
-    if (sub.answer.kind === 'code') return { sub, answer: sub.answer }
+    if (sub.answer.kind !== 'code') continue
+    if (sub.submit === false && !drawerOn) continue
+    return { sub, answer: sub.answer }
   }
   return null
 }
 
-/** 题目是否显示编辑器：题目声明 editor=on 且确实有代码小问。 */
-export function questionUsesEditor(question: Question): boolean {
-  return question.editor === 'on' && codeSubOf(question) !== null
+/**
+ * 题目是否显示编辑器。
+ *
+ * - 真编程小问：题目声明 `editor: "on"` 就算；
+ * - 抽屉：还得**展开**才占右栏——收起时界面回到"没有编辑器"的样子，只多一个抽屉按钮。
+ */
+export function questionUsesEditor(
+  question: Question,
+  opts: { drawerOn?: boolean; drawerOpen?: boolean } = {},
+): boolean {
+  const found = codeSubOf(question, opts.drawerOn === true)
+  if (found === null) return false
+  if (found.sub.submit === false) return opts.drawerOpen === true
+  return question.editor === 'on'
 }
 
 // ── Hook ──────────────────────────────────────────────

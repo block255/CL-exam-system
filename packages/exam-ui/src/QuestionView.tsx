@@ -41,17 +41,20 @@ export function QuestionView({ question, number, answers, readOnly, onChoose, on
         ))}
 
         <div className="wb-subs">
-          {question.subs.map((sub, i) => (
-            <SubView
-              key={sub.id}
-              sub={sub}
-              index={i}
-              answers={answers}
-              readOnly={readOnly}
-              onChoose={onChoose}
-              onFill={onFill}
-            />
-          ))}
+          {question.subs
+            // 抽屉（`submit: false`）是草稿，不是作答项：题面里一个字都不该出现
+            .filter((sub) => sub.submit !== false)
+            .map((sub, i) => (
+              <SubView
+                key={sub.id}
+                sub={sub}
+                index={i}
+                answers={answers}
+                readOnly={readOnly}
+                onChoose={onChoose}
+                onFill={onFill}
+              />
+            ))}
         </div>
       </div>
     </section>
