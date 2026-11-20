@@ -2,7 +2,7 @@
   "schema": 2,
   "contract": "paper",
   "examId": "sample-always-open",
-  "title": "样卷 · 随时可进（测试用）",
+  "title": "样卷 · C 语言带门控（测试用）",
   "durationMin": 120,
   "policy": {
     "compile": true,
@@ -113,7 +113,7 @@
     {
       "id": "part-b",
       "title": "二、编程题",
-      "access": "open",
+      "access": "gate",
       "questions": [
         {
           "id": "q3",
