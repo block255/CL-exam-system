@@ -96,7 +96,7 @@ export default function DebugPanel({
           <header className="wb-dbg-head">变量</header>
           <div className="wb-dbg-body">
             {!paused ? (
-              <div className="wb-dbg-empty">{debugging ? '程序在跑，停下来才有变量' : '还没有调试会话'}</div>
+              <div className="wb-dbg-empty">{debugging ? '调试中，停下来才有变量' : '还没有调试会话'}</div>
             ) : scopes.length === 0 ? (
               <div className="wb-dbg-empty">这一帧没有可显示的变量</div>
             ) : (
@@ -118,7 +118,7 @@ export default function DebugPanel({
           <header className="wb-dbg-head">调用栈</header>
           <div className="wb-dbg-body">
             {!paused ? (
-              <div className="wb-dbg-empty">{debugging ? '程序在跑，停下来才有调用栈' : '还没有调试会话'}</div>
+              <div className="wb-dbg-empty">{debugging ? '调试中，停下来才有调用栈' : '还没有调试会话'}</div>
             ) : frames.length === 0 ? (
               <div className="wb-dbg-empty">没有学生代码的帧</div>
             ) : (

@@ -115,6 +115,9 @@ export async function startDebug(
   if (!isPython) session.mute(true)
 
   try {
+    // ★ 监听要在发 initialize **之前**注册：gdb 会在 initialize 的响应后立刻发 `initialized`，
+    //   晚一步注册就永远收不到（只能吃满 5 秒超时，白白拖慢每一次启动）。
+    const initialized = waitForEvent(client, 'initialized', INIT_TIMEOUT_MS)
     await client.request('initialize', {
       clientID: 'hust-exam',
       adapterID: isPython ? 'debugpy' : 'gdb',
@@ -122,8 +125,6 @@ export async function startDebug(
       columnsStartAt1: true,
       pathFormat: 'path',
     })
-
-    const initialized = waitForEvent(client, 'initialized', INIT_TIMEOUT_MS)
 
     // ★ launch / attach 是 DAP 的"延迟请求"：响应要等 configurationDone 之后才发
     //   （gdb 的实现是 _LaunchOrAttachDeferredRequest）。所以这里**不能 await**，
@@ -153,15 +154,31 @@ export async function startDebug(
       await client.request('configurationDone', {})
       await launched
     } else {
-      // C：先让 gdb 把程序载入并停在 main 入口，再设断点，然后放它跑到断点
+      // C：先让 gdb 把程序载入并停在 main 入口，再设断点，然后放它跑到断点。
+      // ★ 等"停在 main"的监听也要在 configurationDone **之前**注册：那条 stopped 就在
+      //   configurationDone 之后立刻到，晚注册同样会漏。
+      const entryStop = waitForStop(client, 5_000)
       await client.request('configurationDone', {})
       // 这一次 stopped 是"为了能设断点"的握手。转发给界面会让它闪一下 main 入口、
       // 而且前端拿到它就去拉栈，那时程序已经 continue 了 —— gdb 回 `notStopped`，
       // 界面上就留一条假错误（2026-11-19 真机上就是这么冒出来的）。
-      const entryThread = await waitForStop(client, 5_000)
+      const entryThread = await entryStop
+      if (entryThread === null) {
+        // 等不到"停在 main"就说明程序根本没按调试方式跑起来（最常见的根因是
+        // 容器里找不到随包运行库，见 `dap/adapters.ts` 里 PATH 那段）。
+        // 这时候**不能**假装成功：界面会以为在调试，实际上程序已经退出。
+        const detail = adapter.diagnostics().trim()
+        client.dispose()
+        adapter.kill()
+        return {
+          ok: false,
+          diagnostics: [],
+          message: `调试器没有停在 main：程序没能按调试方式启动${detail === '' ? '' : `\n${detail}`}`,
+        }
+      }
       await session.applyAllBreakpoints(params.breakpoints)
       session.mute(false)
-      if (entryThread !== null) await client.request('continue', { threadId: entryThread })
+      await client.request('continue', { threadId: entryThread })
       await launched
     }
   } catch (err) {
@@ -329,7 +346,12 @@ class Session implements DebugSession {
   }
 
   private async handleDapEvent(event: DapEvent): Promise<void> {
-    if (this.muted) return
+    // 静音只针对"握手期间的噪声"（版本横幅、停在 main 入口那一下、随后的 continue）。
+    // ★ `exited` / `terminated` **永远转发**：程序结束了而界面不知道，就会一直显示
+    //   "运行中"，学生怎么点都没反应（2026-11-20 就是这么卡住的）。
+    if (this.muted && (event.event === 'output' || event.event === 'stopped' || event.event === 'continued')) {
+      return
+    }
     switch (event.event) {
       case 'continued':
         this.onEvent({ type: 'continued', threadId: Number(event.body?.threadId ?? 1) })

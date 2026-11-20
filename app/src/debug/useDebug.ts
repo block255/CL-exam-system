@@ -59,6 +59,8 @@ export function useDebug(hooks: DebugHooks) {
   const [stdin, setStdin] = useState('')
 
   const sessionRef = useRef<string | null>(null)
+  /** 启动代号：每次「停止」都 +1，用于作废还在飞的启动（见 `start`） */
+  const startEpochRef = useRef(0)
   const breakpointsRef = useRef<Record<string, number[]>>({})
   const stdinRef = useRef('')
   const bufferRef = useRef<BufferedEvent[]>([])
@@ -179,6 +181,12 @@ export function useDebug(hooks: DebugHooks) {
       setMessage(null)
       clearFrames()
       bufferRef.current = []
+      /**
+       * 这次启动的代号。启动要几秒（编译 + gdb 握手），期间学生完全可能按「停止」——
+       * 那时 `sessionRef` 还是 null，一个 RPC 都发不出去。于是回来时靠这个代号判断
+       * "我已经被作废了"，把刚拿到的会话**立刻收掉**，而不是把界面改回运行中。
+       */
+      const epoch = startEpochRef.current
 
       const list: DebugBreakpoint[] = []
       for (const [path, lines] of Object.entries(breakpointsRef.current)) {
@@ -191,6 +199,14 @@ export function useDebug(hooks: DebugHooks) {
           stdin: stdinRef.current,
           breakpoints: list,
         })
+
+        if (epoch !== startEpochRef.current) {
+          // 启动期间被停止过：这个会话没人要了，收掉它，界面保持"没有会话"
+          if (result.started && result.sessionId !== undefined) {
+            void engine.call(Rpc.debugStop, { sessionId: result.sessionId }).catch(() => undefined)
+          }
+          return false
+        }
 
         if (!result.started) {
           setPhase('idle')
@@ -218,6 +234,8 @@ export function useDebug(hooks: DebugHooks) {
   )
 
   const stop = useCallback(async () => {
+    // 先作废在飞的启动：否则它回来会把 phase 又设回 running（"停止后自己又跑起来"）
+    startEpochRef.current += 1
     const sid = sessionRef.current
     sessionRef.current = null
     setSessionId(null)

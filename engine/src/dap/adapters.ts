@@ -38,11 +38,27 @@ const DIAG_KEEP = 4000
  * 能跑 inferior、能 print**；代价是 `libstdcxx` 的 pretty printer 告警（C++ 的 STL 变量
  * 显示会退化，C 不受影响）。
  */
+/**
+ * gdb 的环境：`PYTHONHOME` 指到 mingw 根，**`bin` 必须在 PATH 最前面**。
+ *
+ * 后者是 2026-11-20 找出来的根因：被调试程序要加载随包的 `libstdc++-6.dll` /
+ * `libgcc_s_seh-1.dll` / `libwinpthread-1.dll`，PATH 里没有这一条时它起不来（或起来就退），
+ * gdb 于是根本不会停在 main —— `setBreakpoints` / `continue` 全部落空，
+ * 界面上只剩一个"调试中"，程序却早没了。编译与运行测试走 `envWithToolchain()`，两边必须对齐。
+ */
+export function gdbEnv(root: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    ...base,
+    PYTHONHOME: root,
+    PATH: `${join(root, 'bin')};${base.PATH ?? ''}`,
+  }
+}
+
 export function startGdbAdapter(input: { sandbox?: SandboxSpec; cwd?: string } = {}): AdapterHandle {
   const root = join(TOOLS_ROOT, 'mingw')
   const exe = join(root, 'bin', 'gdb.exe')
   const args = ['-nx', '--interpreter=dap', `--data-directory=${join(root, 'share', 'gdb')}`]
-  const env = { ...process.env, PYTHONHOME: root }
+  const env = gdbEnv(root)
 
   const child =
     input.sandbox === undefined

@@ -545,7 +545,7 @@ export default function EditorPane({
             ■ 停止
           </button>
           <span className="wb-run-hint">
-            {paused && currentLine !== null ? `${currentLine.path}:${currentLine.line}` : '运行中…'}
+            {paused && currentLine !== null ? `${currentLine.path}:${currentLine.line}` : '调试中…'}
           </span>
         </div>
       ) : (
