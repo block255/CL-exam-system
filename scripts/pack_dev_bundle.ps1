@@ -91,6 +91,7 @@ if (-not $SkipSamples) {
     'sample-cpp-paper.json',
     'sample-python-paper.json',
     'sample-multi-paper.json',
+    'sample-always-open-paper.json',
     'roster-sample.csv',
     'roster-sample.xlsx'
   )
