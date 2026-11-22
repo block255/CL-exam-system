@@ -14,6 +14,7 @@ import {
   type Scores,
 } from '@hust-exam/editor-core'
 import { isDesktop } from './bridge'
+import { ContextMenu } from './ContextMenu'
 import { useDialogs } from './Dialogs'
 import { MonacoEditor } from './MonacoEditor'
 import { NumberField } from './NumberField'
@@ -68,6 +69,8 @@ export function CodeSubEditor({
   const dialogs = useDialogs()
   // 取消"关掉参考解"时用一次强制重渲染把勾选框拨回去（受控组件自己不会回）
   const [, bump] = useState(0)
+  /** 期望输出框的右键菜单：切换「与文本比对 / 只要求不崩溃」 */
+  const [expectMenu, setExpectMenu] = useState<{ x: number; y: number; index: number } | null>(null)
   if (sub.spec.kind !== 'code') return null
   const spec = sub.spec
   const ext = extOf(spec.language)
@@ -275,8 +278,12 @@ export function CodeSubEditor({
                 <button
                   type="button"
                   className="ghost case-nocrash"
-                  title="这类用例只要求程序不崩溃，不比对输出（在右栏「完整输入/输出」里可以改回来）"
+                  title="这类用例只要求程序不崩溃，不比对输出（右键可改回）"
                   onClick={() => onSelectCase?.(index)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    setExpectMenu({ x: event.clientX, y: event.clientY, index })
+                  }}
                 >
                   不崩溃
                 </button>
@@ -287,6 +294,10 @@ export function CodeSubEditor({
                   placeholder={failure !== undefined ? `失败：${failure}` : '未填'}
                   title={failure ?? undefined}
                   onFocus={() => onSelectCase?.(index)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    setExpectMenu({ x: event.clientX, y: event.clientY, index })
+                  }}
                   onChange={(event) =>
                     patch({
                       cases: spec.cases.map((current, i) =>
@@ -392,6 +403,34 @@ export function CodeSubEditor({
             </label>
           </div>
         </div>
+      ) : null}
+
+      {expectMenu !== null ? (
+        <ContextMenu
+          x={expectMenu.x}
+          y={expectMenu.y}
+          entries={[
+            {
+              label:
+                spec.cases[expectMenu.index]?.expect === 'no-crash'
+                  ? '改回「与文本比对」'
+                  : '切换为「只要求不崩溃」',
+              onSelect: () => {
+                const target = expectMenu.index
+                patch({
+                  cases: spec.cases.map((current, i) =>
+                    i === target
+                      ? current.expect === 'no-crash'
+                        ? { ...current, expect: undefined }
+                        : { ...current, expect: 'no-crash' as const }
+                      : current,
+                  ),
+                })
+              },
+            },
+          ]}
+          onClose={() => setExpectMenu(null)}
+        />
       ) : null}
     </div>
   )

@@ -10,8 +10,8 @@ const DRAFT_SUFFIX = '.examdraft.json'
 /** Windows 保留名：`CON.examdraft.json` 一样打不开，得绕开 */
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
-/** 标题 → 默认文件名。老师能看懂、Windows 能存。 */
-export function suggestDraftFileName(title: string): string {
+/** 标题 → 安全的文件名主干（非法字符、保留名、结尾点空格、长度）。 */
+function safeBase(title: string, fallback: string): string {
   let base = title
     .trim()
     // Windows 非法字符 + 控制字符
@@ -20,11 +20,16 @@ export function suggestDraftFileName(title: string): string {
     // 结尾的点和空格会被资源管理器吃掉，干脆不留
     .replace(/[. ]+$/, '')
 
-  if (base === '') base = '未命名试卷'
+  if (base === '') base = fallback
   if (RESERVED.test(base)) base = `_${base}`
-  // 给 `.examdraft.json` 留位置：Windows 单个文件名上限 255
-  if (base.length > 120) base = base.slice(0, 120).trim() || '未命名试卷'
-  return `${base}${DRAFT_SUFFIX}`
+  // 给后缀留位置：Windows 单个文件名上限 255
+  if (base.length > 120) base = base.slice(0, 120).trim() || fallback
+  return base
+}
+
+/** 标题 → 默认文件名。老师能看懂、Windows 能存。 */
+export function suggestDraftFileName(title: string): string {
+  return `${safeBase(title, '未命名试卷')}${DRAFT_SUFFIX}`
 }
 
 /**
@@ -38,14 +43,23 @@ export function ensureDraftExtension(path: string): string {
   return `${path}${DRAFT_SUFFIX}`
 }
 
-/** 交付物文件名：`<examId>-paper.json`（`产物与校验.md` §1） */
-export function paperFileName(examId: string): string {
-  return `${examId}-paper.json`
+/**
+ * 交付物文件名：`<试卷标题>-paper.json` / `<试卷标题>-answer.json`（`产物与校验.md` §1）。
+ *
+ * 标题清洗后为空就用 `examId` 兜底；标题非法字符换 `_`，保留名前面加 `_`。
+ */
+export function exportBaseName(title: string, examId: string): string {
+  return safeBase(title, examId)
 }
 
-/** 交付物文件名：`<examId>-answer.json` */
-export function answerFileName(examId: string): string {
-  return `${examId}-answer.json`
+/** 交付物文件名：`<试卷标题>-paper.json` */
+export function paperFileName(title: string, examId: string): string {
+  return `${exportBaseName(title, examId)}-paper.json`
+}
+
+/** 交付物文件名：`<试卷标题>-answer.json` */
+export function answerFileName(title: string, examId: string): string {
+  return `${exportBaseName(title, examId)}-answer.json`
 }
 
 /**

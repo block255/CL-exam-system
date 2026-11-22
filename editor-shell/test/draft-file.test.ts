@@ -68,9 +68,15 @@ test('扩展名：没有扩展名就补上', () => {
 
 // ── 交付物文件名 ────────────────────────────────────────
 
-test('交付物文件名：<examId>-paper.json / <examId>-answer.json', () => {
-  assert.equal(paperFileName('exam-20260508-152000'), 'exam-20260508-152000-paper.json')
-  assert.equal(answerFileName('exam-20260508-152000'), 'exam-20260508-152000-answer.json')
+test('交付物文件名：<试卷标题>-paper.json / <试卷标题>-answer.json', () => {
+  assert.equal(paperFileName('期中考试', 'exam-20260508-152000'), '期中考试-paper.json')
+  assert.equal(answerFileName('期中考试', 'exam-20260508-152000'), '期中考试-answer.json')
+})
+
+test('交付物文件名：标题里的非法字符换下划线，空标题用 examId 兜底', () => {
+  assert.equal(paperFileName('A/B:C?', 'exam-x'), 'A_B_C_-paper.json')
+  assert.equal(answerFileName('   ', 'exam-x'), 'exam-x-answer.json')
+  assert.equal(paperFileName('CON', 'exam-x'), '_CON-paper.json')
 })
 
 // ── 原子写 ──────────────────────────────────────────────

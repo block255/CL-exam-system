@@ -13,6 +13,7 @@ import {
   type PaperDraft,
 } from '@hust-exam/editor-core'
 import type { CaseExpect } from '@hust-exam/shared'
+import { ContextMenu } from './ContextMenu'
 
 export interface CasePaneProps {
   draft: PaperDraft
@@ -29,10 +30,12 @@ function AutoTextarea({
   value,
   placeholder,
   onChange,
+  onContextMenu,
 }: {
   value: string
   placeholder?: string
   onChange: (value: string) => void
+  onContextMenu?: (event: React.MouseEvent<HTMLTextAreaElement>) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLTextAreaElement | null>(null)
   const [fontSize, setFontSize] = useState(BASE_FONT)
@@ -78,11 +81,13 @@ function AutoTextarea({
       spellCheck={false}
       wrap="off"
       onChange={(event) => onChange(event.target.value)}
+      onContextMenu={onContextMenu}
     />
   )
 }
 
 export function CasePane({ draft, sub, caseIndex, onCaseIndex, onChange }: CasePaneProps): React.JSX.Element {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const spec = sub.spec
   if (spec.kind !== 'code') return <div className="empty-hint">这道题没有编程小问。</div>
   const cases = spec.cases
@@ -145,43 +150,60 @@ export function CasePane({ draft, sub, caseIndex, onCaseIndex, onChange }: CaseP
         </button>
       </div>
 
-      <div className="case-pane-mode">
-        <span>期望输出</span>
-        <label className="check-inline">
-          <input type="radio" name={`expect-${sub.id}`} checked={!noCrash} onChange={() => setExpect('stdout')} />
-          与文本比对
-        </label>
-        <label className="check-inline">
-          <input
-            type="radio"
-            name={`expect-${sub.id}`}
-            checked={noCrash}
-            onChange={() => setExpect('no-crash')}
-          />
-          只要求不崩溃
-        </label>
-        {noCrash ? <span className="muted">（不比对输出，退出码也不看）</span> : null}
-      </div>
-
-      <label className="case-pane-field">
+      <div className="case-pane-field">
         <span>输入（stdin）</span>
         <AutoTextarea value={item.stdin} placeholder="程序的标准输入；没有就留空" onChange={(value) => patchCase({ stdin: value })} />
-      </label>
+      </div>
 
-      {noCrash ? (
-        <div className="case-pane-note">
-          这类用例只要程序正常跑完（不崩溃、不超时、不超内存）就算过，程序输出什么、退出码是几都不影响。
+      <div className="case-pane-field">
+        <div className="case-pane-field-head">
+          <span>期望输出</span>
+          <select
+            className="case-expect-mode"
+            value={noCrash ? 'no-crash' : 'stdout'}
+            title="这条用例怎么判"
+            onChange={(event) => setExpect(event.target.value as CaseExpect)}
+          >
+            <option value="stdout">与文本比对</option>
+            <option value="no-crash">只要求不崩溃</option>
+          </select>
         </div>
-      ) : (
-        <label className="case-pane-field">
-          <span>期望输出（stdout）</span>
+        {noCrash ? (
+          <div
+            className="case-pane-note"
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenu({ x: event.clientX, y: event.clientY })
+            }}
+          >
+            这类用例只要程序正常跑完（不崩溃、不超时、不超内存）就算过，程序输出什么、退出码是几都不影响。
+          </div>
+        ) : (
           <AutoTextarea
             value={item.expectedStdout ?? ''}
             placeholder="未填：这里就是期望输出；留空 = 要求不输出任何内容"
             onChange={(value) => patchCase({ expectedStdout: value })}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenu({ x: event.clientX, y: event.clientY })
+            }}
           />
-        </label>
-      )}
+        )}
+      </div>
+
+      {menu !== null ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          entries={[
+            {
+              label: noCrash ? '改回「与文本比对」' : '切换为「只要求不崩溃」',
+              onSelect: () => setExpect(noCrash ? 'stdout' : 'no-crash'),
+            },
+          ]}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </div>
   )
 }

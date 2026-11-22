@@ -122,6 +122,11 @@ function verifySub(id: string, sub: SubQuestion, key: AnswerKey, issues: Issue[]
   if (key.max !== score) {
     issues.push({ path: `answer.subs.${id}.max`, message: `满分 ${key.max} 与试卷 ${score} 不一致` })
   }
+  // 评分规则在试卷里只给显示；缺省值按题型补（选择题 strict、填空/编程 partial）
+  const defaults = sub.answer.kind === 'choice' ? 'strict' : 'partial'
+  if ((sub.answer.scoring ?? defaults) !== (key.scoring ?? defaults)) {
+    issues.push({ path: `paper.subs.${id}.scoring`, message: '评分规则与答案不一致' })
+  }
   if (key.kind === 'code' && sub.answer.kind === 'code') verifyCodeSub(id, key, sub.answer, issues)
   if (key.kind === 'blank' && sub.answer.kind === 'blank') verifyBlankSub(id, key, sub.answer, issues)
 }

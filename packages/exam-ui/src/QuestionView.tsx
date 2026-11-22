@@ -84,6 +84,35 @@ function SubView({
   const label = sub.prompt ?? ''
   const tag = numbered ? <span className="wb-sub-label">({index + 1})</span> : null
 
+  // 题型与判分规则（只显示；判分以答案为准）。单选在语义上就是"全对才给分"。
+  const kindTag =
+    sub.answer.kind === 'choice'
+      ? sub.answer.multiple
+        ? '多选题'
+        : '单选题'
+      : sub.answer.kind === 'blank'
+        ? '填空题'
+        : null
+  const scoring = sub.answer.scoring ?? (sub.answer.kind === 'choice' ? 'strict' : 'partial')
+  const scoringTag =
+    sub.answer.kind === 'choice'
+      ? !sub.answer.multiple || scoring === 'strict'
+        ? '全对才给分'
+        : '漏选按比例（错选不得分）'
+      : sub.answer.kind === 'blank'
+        ? scoring === 'strict'
+          ? '全对才给分'
+          : '按空累加'
+        : scoring === 'strict'
+          ? '全过才给分'
+          : '按用例分值'
+  const meta = (
+    <>
+      {kindTag !== null ? <span className="wb-meta-tag">{kindTag}</span> : null}
+      <span className="wb-meta-tag">{scoringTag}</span>
+    </>
+  )
+
   if (sub.answer.kind === 'choice') {
     const selected = answers?.choices?.[sub.id] ?? []
     const multiple = sub.answer.multiple
@@ -92,6 +121,7 @@ function SubView({
         <div className="wb-sub-head">
           {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
+          {meta}
           {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>
@@ -135,6 +165,7 @@ function SubView({
         <div className="wb-sub-head">
           {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
+          {meta}
           {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>
@@ -166,6 +197,7 @@ function SubView({
       <div className="wb-sub-head">
         <span className="wb-sub-label">({index + 1})</span>
         <span className="wb-sub-prompt">编程题：请在右侧编辑器中作答</span>
+        {meta}
         {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
         <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
       </div>

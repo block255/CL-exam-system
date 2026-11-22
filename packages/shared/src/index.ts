@@ -610,11 +610,16 @@ export type ContentBlock =
   | { kind: 'code'; language: string; source: string; readonly?: boolean }
   | { kind: 'image'; assetId: string; alt?: string }
 
-/** 作答方式：选项（题面侧，**不含正确答案**）。 */
+/** 作答方式：选择（题面侧，答案不在试卷里）。 */
 export interface ChoiceAnswer {
   kind: 'choice'
   multiple: boolean
   options: string[]
+  /**
+   * 判分规则（**只给界面显示**，判分仍以 `answer.json` 为准）。缺省 `strict`。
+   * 学生的"已答/交卷"不依赖它。
+   */
+  scoring?: ScoringMode
 }
 
 /** 作答方式：填空（题面侧，**外排**，答案不在试卷里）。 */
@@ -622,6 +627,8 @@ export interface BlankAnswer {
   kind: 'blank'
   blanks: number
   maxLength?: number
+  /** 判分规则（只给界面显示；缺省 `partial` = 按空累加） */
+  scoring?: ScoringMode
   /**
    * **每空分值（只给界面显示）**：长度 = `blanks`，Σ = 小问分。
    * 判分仍以 `answer.json` 的 `blanks[].score` 为准；旧卷没有这个字段时，
@@ -678,6 +685,8 @@ export interface CodeAnswer {
   files: SourceFile[]
   /** 可见样例 */
   presets?: PresetCase[]
+  /** 判分规则（只给界面显示；缺省 `partial` = 按用例分值） */
+  scoring?: ScoringMode
 }
 
 /** 题面侧的作答定义（不含任何答案）。 */

@@ -22,7 +22,6 @@ import {
 import {
   bridge,
   isDesktop,
-  type ExportKind,
   type ExportSummary,
   type SaveDraftResult,
 } from './bridge'
@@ -99,12 +98,10 @@ function AppInner(): React.JSX.Element {
   const [dirty, setDirty] = useState(false)
   /** 打开失败 / 导出校验失败时列出来的问题 */
   const [issueDialog, setIssueDialog] = useState<{ title: string; subtitle?: string; issues: Issue[] } | null>(null)
-  /** 交付快照不配对（只给「两份一起重导」） */
-  const [blocked, setBlocked] = useState<string | null>(null)
   /** 导出完成后的结果单 */
   const [exportDone, setExportDone] = useState<{
     dir: string
-    files: { paper?: string; answer?: string }
+    files: { paper: string; answer: string }
     summary: ExportSummary
   } | null>(null)
   const [exporting, setExporting] = useState(false)
@@ -328,7 +325,7 @@ function AppInner(): React.JSX.Element {
   )
 
   const exportNow = useCallback(
-    async (kind: ExportKind): Promise<void> => {
+    async (): Promise<void> => {
       const api = bridge
       if (api === undefined || draft === null || exporting) return
 
@@ -350,15 +347,13 @@ function AppInner(): React.JSX.Element {
 
       setExporting(true)
       try {
-        const result = await api.exportDraft({ kind, draft })
+        const result = await api.exportDraft({ draft })
         if (result.status === 'exported') {
           const next: PaperDraft = { ...draft, delivery: result.delivery }
           setDraft(next)
           await saveWith(next, false, target)
           setExportDone({ dir: result.dir, files: result.files, summary: result.summary })
           setExported({ dir: result.dir, files: result.files, at: new Date().toISOString() })
-        } else if (result.status === 'blocked') {
-          setBlocked(result.message)
         } else if (result.status === 'failed') {
           setIssueDialog({ title: '导不了', subtitle: result.message, issues: result.issues })
         }
@@ -489,38 +484,14 @@ function AppInner(): React.JSX.Element {
         </div>
       ) : null}
 
-      {blocked !== null ? (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h2>两份文件不配对</h2>
-            <p className="muted">{blocked}</p>
-            <div className="pane-actions">
-              <button type="button" onClick={() => setBlocked(null)}>
-                取消
-              </button>
-              <button
-                className="primary"
-                type="button"
-                onClick={() => {
-                  setBlocked(null)
-                  void exportNow('both')
-                }}
-              >
-                两份一起重导
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {exportDone !== null ? (
         <div className="modal-backdrop">
           <div className="modal">
             <h2>已导出</h2>
             <p className="muted">{exportDone.dir}</p>
             <ul className="issue-list">
-              {exportDone.files.paper !== undefined ? <li>{exportDone.files.paper}</li> : null}
-              {exportDone.files.answer !== undefined ? <li>{exportDone.files.answer}</li> : null}
+              <li>{exportDone.files.paper}</li>
+              <li>{exportDone.files.answer}</li>
               <li>
                 {exportDone.summary.questionCount} 题 · 满分 {exportDone.summary.total} · 用例 {exportDone.summary.caseCount} 条
               </li>
@@ -691,18 +662,10 @@ function AppInner(): React.JSX.Element {
           <button
             type="button"
             disabled={!isDesktop || exporting || generating !== null}
-            onClick={() => void exportNow('paper')}
-            title={isDesktop ? '导出 paper.json（发给学生的那份）' : '在桌面程序里才能导出'}
+            onClick={() => void exportNow()}
+            title={isDesktop ? '导出 paper.json + answer.json（同一份交付快照，两份一起写）' : '在桌面程序里才能导出'}
           >
-            导出试卷
-          </button>
-          <button
-            type="button"
-            disabled={!isDesktop || exporting || generating !== null}
-            onClick={() => void exportNow('answer')}
-            title={isDesktop ? '导出 answer.json（只给判题器）' : '在桌面程序里才能导出'}
-          >
-            导出答案
+            导出
           </button>
         </div>
       </header>

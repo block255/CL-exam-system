@@ -36,6 +36,18 @@ test('预览：编程题带初始文件与「展示用例」，不带不展示�
   }
 })
 
+test('预览：选择题带评分规则（只显示）', () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q1-1', (sub) => {
+    if (sub.key?.kind !== 'choice') return sub
+    return { ...sub, key: { ...sub.key, scoring: 'partial' } }
+  })
+
+  const sub = toQuestion(draft, 'q1')?.subs[0]
+  assert.equal(sub?.answer.kind, 'choice')
+  if (sub?.answer.kind === 'choice') assert.equal(sub.answer.scoring, 'partial')
+})
+
 test('预览：题号不存在返回 null', () => {
   assert.equal(toQuestion(validDraft(), 'q9'), null)
 })

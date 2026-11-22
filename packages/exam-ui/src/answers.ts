@@ -34,3 +34,14 @@ export function isAnswered(sub: SubQuestion, answers?: AnswerView): boolean {
       return false
   }
 }
+
+/**
+ * 某题是否全部作答项都已答。
+ *
+ * **草稿抽屉（`submit: false`）不是作答项**：卷子开 `policy.drawer` 时，非编程题会被导出一条
+ * 抽屉小问；它永远没被学生碰过，算进去的话选择题/填空题填了也永远不亮"已答"（2026-11-22 修的）。
+ */
+export function isQuestionAnswered(subs: SubQuestion[], answers?: AnswerView): boolean {
+  const real = subs.filter((sub) => sub.submit !== false)
+  return real.length > 0 && real.every((sub) => isAnswered(sub, answers))
+}

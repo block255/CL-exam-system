@@ -28,10 +28,7 @@ export interface SaveDraftRequest {
   path: string | null
 }
 
-export type ExportKind = 'paper' | 'answer' | 'both'
-
 export interface ExportDraftRequest {
-  kind: ExportKind
   draft: PaperDraft
 }
 
@@ -47,11 +44,10 @@ export interface ExportSummary {
 export type ExportResult =
   | { status: 'canceled' }
   | { status: 'failed'; message: string; issues: Issue[] }
-  | { status: 'blocked'; message: string }
   | {
       status: 'exported'
       dir: string
-      files: { paper?: string; answer?: string }
+      files: { paper: string; answer: string }
       delivery: Delivery
       summary: ExportSummary
     }

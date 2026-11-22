@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useReducer } from 'react'
 import type { CodeAnswer, Paper, Question, SubQuestion } from '@hust-exam/shared'
-import { isAnswered, type AnswerView } from '@hust-exam/exam-ui'
+import { isAnswered, isQuestionAnswered as isAnsweredQuestion, type AnswerView } from '@hust-exam/exam-ui'
 
 export interface ExamState {
   paper: Paper
@@ -217,9 +217,9 @@ export function isSubAnswered(state: ExamState, sub: SubQuestion): boolean {
   return isAnswered(sub, answerViewOf(state))
 }
 
-/** 某题是否全部小问都已作答。 */
+/** 某题是否全部小问都已作答。草稿抽屉（`submit: false`）不是作答项，不算。 */
 export function isQuestionAnswered(state: ExamState, question: Question): boolean {
-  return question.subs.length > 0 && question.subs.every((sub) => isSubAnswered(state, sub))
+  return isAnsweredQuestion(question.subs, answerViewOf(state))
 }
 
 /** 作答进度统计。 */

@@ -96,9 +96,21 @@ function blankScoresOf(sub: DraftSub, scores: Scores): number[] {
 function toPaperSub(sub: DraftSub, scores: Scores): SubQuestion {
   const score = scores.subs[sub.id] ?? 0
   const base = { id: sub.id, score, ...(sub.prompt !== undefined ? { prompt: sub.prompt } : {}) }
-  if (sub.spec.kind === 'choice') return { ...base, answer: sub.spec }
+  if (sub.spec.kind === 'choice') {
+    // 评分规则只给界面显示（判分在 answer）；草稿里它挂在 key 上
+    const scoring = sub.key?.kind === 'choice' ? sub.key.scoring : undefined
+    return { ...base, answer: { ...sub.spec, ...(scoring !== undefined ? { scoring } : {}) } }
+  }
   if (sub.spec.kind === 'blank') {
-    return { ...base, answer: { ...sub.spec, blankScores: blankScoresOf(sub, scores) } }
+    const scoring = sub.key?.kind === 'blank' ? sub.key.scoring : undefined
+    return {
+      ...base,
+      answer: {
+        ...sub.spec,
+        ...(scoring !== undefined ? { scoring } : {}),
+        blankScores: blankScoresOf(sub, scores),
+      },
+    }
   }
   const presets = visiblePresets(sub.spec.cases)
   const answer: CodeAnswer = {
@@ -110,8 +122,10 @@ function toPaperSub(sub: DraftSub, scores: Scores): SubQuestion {
     timeLimitMs: sub.spec.timeLimitMs ?? DEFAULT_CASE_TIME_LIMIT_MS,
     files: sub.spec.files.map(toSourceFile),
     ...(presets.length > 0 ? { presets } : {}),
+    ...(sub.spec.scoring !== undefined ? { scoring: sub.spec.scoring } : {}),
   }
-  return { ...base, answer }}
+  return { ...base, answer }
+}
 
 function drawerSubId(question: DraftQuestion): string {
   const used = new Set(question.subs.map((sub) => sub.id))

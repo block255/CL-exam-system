@@ -131,6 +131,28 @@ test('build：no-crash 用例带 expect，paper 与 answer 一致，期望输出
   }
 })
 
+test('build：评分规则写进 paper（只显示）与 answer', async () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q1-1', (sub) => {
+    if (sub.key?.kind !== 'choice') return sub
+    return { ...sub, key: { ...sub.key, scoring: 'partial' } }
+  })
+
+  const built = await build(draft, { sha256, now: NOW })
+  const paperSub = built.paper.sections[0]?.questions[0]?.subs[0]
+  assert.equal(paperSub?.answer.kind, 'choice')
+  if (paperSub?.answer.kind === 'choice') assert.equal(paperSub.answer.scoring, 'partial')
+
+  const key = built.answer.subs['q1-1']
+  assert.equal(key?.kind, 'choice')
+  if (key?.kind === 'choice') assert.equal(key.scoring, 'partial')
+
+  // 编程题没写 scoring：两边都不写，界面按缺省 partial 显示
+  const codePaper = built.paper.sections[1]?.questions[0]?.subs[0]
+  assert.equal(codePaper?.answer.kind, 'code')
+  if (codePaper?.answer.kind === 'code') assert.equal(codePaper.answer.scoring, undefined)
+})
+
 test('build：校验不过时抛 BuildError，带全部问题', async () => {
   const draft = newDraft({ title: '' })
   assert.ok(checkDraft(draft).length > 0)

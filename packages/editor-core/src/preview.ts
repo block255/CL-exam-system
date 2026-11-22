@@ -41,14 +41,21 @@ export function toQuestion(draft: PaperDraft, questionId: string): Question | nu
           score: scores.subs[sub.id] ?? 0,
           ...(sub.prompt !== undefined ? { prompt: sub.prompt } : {}),
         }
-        if (sub.spec.kind === 'choice') return { ...base, answer: sub.spec }
+        if (sub.spec.kind === 'choice') {
+          const scoring = sub.key?.kind === 'choice' ? sub.key.scoring : undefined
+          return { ...base, answer: { ...sub.spec, ...(scoring !== undefined ? { scoring } : {}) } }
+        }
         if (sub.spec.kind === 'blank') {
           // 每空分跟着预览走：学生视角要能看到"每空几分"（只显示，判分在答案里）
           const blankScores = Array.from(
             { length: sub.spec.blanks },
             (_, index) => scores.blanks[`${sub.id}#b${index}`] ?? 0,
           )
-          return { ...base, answer: { ...sub.spec, blankScores } }
+          const scoring = sub.key?.kind === 'blank' ? sub.key.scoring : undefined
+          return {
+            ...base,
+            answer: { ...sub.spec, ...(scoring !== undefined ? { scoring } : {}), blankScores },
+          }
         }
         const presets = presetsOf(sub.spec.cases)
         const answer: CodeAnswer = {
@@ -59,6 +66,7 @@ export function toQuestion(draft: PaperDraft, questionId: string): Question | nu
           ...(sub.spec.timeLimitMs !== undefined ? { timeLimitMs: sub.spec.timeLimitMs } : {}),
           files: sub.spec.files.map(toSourceFile),
           ...(presets.length > 0 ? { presets } : {}),
+          ...(sub.spec.scoring !== undefined ? { scoring: sub.spec.scoring } : {}),
         }
         return { ...base, answer }
       })

@@ -41,7 +41,6 @@ import {
   BuildError,
   checkDraft,
   computeScores,
-  isSameDelivery,
   parseDraft,
   serializeDraft,
   verifyDelivery,
@@ -60,7 +59,6 @@ import {
   CHANNELS,
   type AppInfo,
   type ExportDraftRequest,
-  type ExportKind,
   type ExportResult,
   type OpenDraftResult,
   type ReferenceResult,
@@ -309,20 +307,20 @@ function sha256(text: string): string {
 
 function isExportRequest(value: unknown): value is ExportDraftRequest {
   if (!isObject(value)) return false
-  if (value.kind !== 'paper' && value.kind !== 'answer' && value.kind !== 'both') return false
   return isObject(value.draft)
 }
 
 /**
- * 一份交付物：校验 → 生成 → 快照比对 → 选目录 → 写盘 → 读回自检（`产物与校验.md` §6）。
+ * 一次导出两份：校验 → 生成快照 → 选目录 → **同时写 paper + answer** → 读回自检
+ * （`产物与校验.md` §6）。
  *
- * 顺序不能反：`paperSha256` 是 **paper 文本的哈希**，所以先序列化 paper、再算哈希、
- * 再拿它生成 answer。**快照比对放在选目录之前**——不配对时不该先让老师挑目录。
+ * 没有"只导一份"：两份必须来自同一个交付快照，导完就是一对；重复导出直接覆盖旧文件
+ * （同名就更新，缺的就补）。顺序不能反：`paperSha256` 是 **paper 文本的哈希**，
+ * 所以先序列化 paper、再算哈希、再拿它生成 answer。
  */
 async function exportDraft(request: unknown): Promise<ExportResult> {
   if (!isExportRequest(request)) return { status: 'failed', message: '请求格式不对', issues: [] }
   const draft = request.draft as PaperDraft
-  const kind: ExportKind = request.kind
 
   // 1) 校验：不过就一个文件都不写
   const issues = checkDraft(draft)
@@ -341,18 +339,12 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
     return { status: 'failed', message: `生成失败：${errorText(error)}`, issues: [] }
   }
 
-  // 3) 单导一份时先比对上次交付快照；不配对只给「两份一起重导」，别让人白挑目录
   const snapshot = { paperSha256: built.answer.paperSha256, answerSha256: sha256(built.answerText) }
-  if (kind !== 'both' && !isSameDelivery(draft.delivery, snapshot)) {
-    return { status: 'blocked', message: '上次导出的文件是旧版，两份不配对。只能「两份一起重导」。' }
-  }
 
-  // 4) 选目录（记住上次）
+  // 3) 选目录（记住上次）
   if (win === null || win.isDestroyed()) return { status: 'canceled' }
-  const title =
-    kind === 'both' ? '选导出目录（试卷 + 答案一起）' : kind === 'paper' ? '选导出目录（试卷）' : '选导出目录（答案）'
   const picked = await dialog.showOpenDialog(win, {
-    title,
+    title: '选导出目录（试卷 + 答案一起）',
     properties: ['openDirectory', 'createDirectory'],
     defaultPath: settings.exportDir ?? app.getPath('documents'),
   })
@@ -361,19 +353,15 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
 
   const delivery: Delivery = { ...snapshot, dir, at: new Date().toISOString() }
 
-  // 5) 写盘（失败就把已经写出去的删掉，不留半成品）
-  const paperPath = join(dir, paperFileName(draft.meta.examId))
-  const answerPath = join(dir, answerFileName(draft.meta.examId))
+  // 4) 写盘：两份一起写；失败就把已经写出去的删掉，不留半成品
+  const paperPath = join(dir, paperFileName(draft.meta.title, draft.meta.examId))
+  const answerPath = join(dir, answerFileName(draft.meta.title, draft.meta.examId))
   const written: string[] = []
   try {
-    if (kind !== 'answer') {
-      await writeTextAtomic(paperPath, built.paperText)
-      written.push(paperPath)
-    }
-    if (kind !== 'paper') {
-      await writeTextAtomic(answerPath, built.answerText)
-      written.push(answerPath)
-    }
+    await writeTextAtomic(paperPath, built.paperText)
+    written.push(paperPath)
+    await writeTextAtomic(answerPath, built.answerText)
+    written.push(answerPath)
   } catch (error) {
     for (const path of written) {
       try {
@@ -385,12 +373,12 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
     return { status: 'failed', message: `写不进文件：${errorText(error)}`, issues: [] }
   }
 
-  // 6) 读回来双向核对：抓"序列化不稳定"与"写盘时被改动"
-  let paperText = built.paperText
-  let answerText = built.answerText
+  // 5) 读回来双向核对：抓"序列化不稳定"与"写盘时被改动"
+  let paperText: string
+  let answerText: string
   try {
-    if (kind !== 'answer') paperText = await readFile(paperPath, 'utf8')
-    if (kind !== 'paper') answerText = await readFile(answerPath, 'utf8')
+    paperText = await readFile(paperPath, 'utf8')
+    answerText = await readFile(answerPath, 'utf8')
   } catch (error) {
     return { status: 'failed', message: `读回失败：${errorText(error)}`, issues: [] }
   }
@@ -404,7 +392,7 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
     }
   }
 
-  // 7) 记目录与汇总
+  // 6) 记目录与汇总
   settings = { ...settings, exportDir: dir }
   writeSettings(dataRoot.dir, settings)
 
@@ -422,10 +410,7 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
   return {
     status: 'exported',
     dir,
-    files: {
-      ...(kind !== 'answer' ? { paper: paperPath } : {}),
-      ...(kind !== 'paper' ? { answer: answerPath } : {}),
-    },
+    files: { paper: paperPath, answer: answerPath },
     delivery,
     summary: {
       examId: draft.meta.examId,

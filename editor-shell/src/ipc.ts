@@ -80,10 +80,8 @@ export interface SaveDraftRequest {
   path: string | null
 }
 
-export type ExportKind = 'paper' | 'answer' | 'both'
-
+/** 一次导出两份（paper + answer）；没有"只导一份"的模式。 */
 export interface ExportDraftRequest {
-  kind: ExportKind
   draft: PaperDraft
 }
 
@@ -100,12 +98,11 @@ export type ExportResult =
   | { status: 'canceled' }
   /** 校验不过（`issues` 一次列全）或写盘/自检失败（`issues` 可能为空） */
   | { status: 'failed'; message: string; issues: Issue[] }
-  /** 交付快照不配对：只给「两份一起重导」 */
-  | { status: 'blocked'; message: string }
   | {
       status: 'exported'
       dir: string
-      files: { paper?: string; answer?: string }
+      /** 两份都写了；值是完整路径 */
+      files: { paper: string; answer: string }
       /** 记回草稿的交付快照 */
       delivery: Delivery
       summary: ExportSummary
