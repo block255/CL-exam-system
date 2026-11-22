@@ -130,3 +130,17 @@ test('check：题干还没写 → 拦住', () => {
   const issues = checkDraft(draft)
   assert.ok(issues.some((issue) => issue.path === 'sections[0].questions[0].content'))
 })
+
+test('check：时限/内存清空后没填 → 拦住（新建时会填好，删了就得补）', () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q2-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    const { judgeTimeLimitMs, memoryLimitMb, timeLimitMs, ...rest } = sub.spec
+    return { ...sub, spec: rest }
+  })
+  const issues = checkDraft(draft)
+  const path = 'sections[1].questions[0].subs[0].spec'
+  assert.ok(issues.some((issue) => issue.path === `${path}.judgeTimeLimitMs`))
+  assert.ok(issues.some((issue) => issue.path === `${path}.memoryLimitMb`))
+  assert.ok(issues.some((issue) => issue.path === `${path}.timeLimitMs`))
+})

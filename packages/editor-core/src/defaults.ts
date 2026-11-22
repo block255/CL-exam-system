@@ -14,6 +14,16 @@ export const DEFAULT_DURATION_MIN = 120
 /** 初始两段的分数 */
 export const DEFAULT_SECTION_SCORES = [40, 60] as const
 
+/**
+ * 编程题的三个参数默认值（新建时**直接写进草稿**，不是"留空就靠缺省"）。
+ *
+ * 展示用例时限与判题时限都取 10 秒：递归 / 长迭代 / 多层循环的题，
+ * 1 秒在机房机器上会误杀（2026-11-22 定的）。
+ */
+export const DEFAULT_CASE_TIME_LIMIT_MS = 10_000
+export const DEFAULT_JUDGE_TIME_LIMIT_MS = 10_000
+export const DEFAULT_MEMORY_LIMIT_MB = 512
+
 /** 新卷的策略：编译/运行/样例/调试开，语言智能与补全关，诊断开、对比关 */
 export const EDITOR_DEFAULT_POLICY: ExamPolicy = {
   ...DEFAULT_POLICY,

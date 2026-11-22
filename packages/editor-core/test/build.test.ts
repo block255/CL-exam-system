@@ -41,6 +41,8 @@ test('build：paper 与 answer 配对，可见用例只进 paper，全部用例�
   if (q2?.kind === 'code') {
     assert.equal(q2.max, 20)
     assert.equal(q2.entryFile, 'main.c')
+    assert.equal(q2.timeLimitMs, 10_000, '判题时限显式写进答案，不靠契约缺省')
+    assert.equal(q2.memoryLimitMb, 512)
     assert.equal(q2.cases.length, 2)
     assert.deepEqual(q2.cases.map((item) => item.score), [10, 10])
     assert.equal(q2.cases[0]?.visible, true)
@@ -56,6 +58,7 @@ test('build：paper 与 answer 配对，可见用例只进 paper，全部用例�
   if (codeSub?.answer.kind === 'code') {
     assert.equal(codeSub.answer.files.length, 2)
     assert.equal(codeSub.answer.files[1]?.role, 'readonly')
+    assert.equal(codeSub.answer.timeLimitMs, 10_000, '展示用例时限也显式写')
     assert.deepEqual(codeSub.answer.presets?.map((item) => item.name), ['样例 1'])
   }
 

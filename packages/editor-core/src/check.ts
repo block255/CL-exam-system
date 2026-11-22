@@ -136,13 +136,20 @@ function checkCode(sub: DraftSub, base: string, issues: Issue[]): void {
       issues.push({ path, message: '用例分必须是非负整数' })
     }
   })
-  if (spec.timeLimitMs !== undefined && (!Number.isInteger(spec.timeLimitMs) || spec.timeLimitMs < 1 || spec.timeLimitMs > 60000)) {
+  // 三个参数必须显式有值：编辑器新建时就填好默认值，清空又没重填 = 没填完
+  if (spec.timeLimitMs === undefined) {
+    issues.push({ path: `${base}.spec.timeLimitMs`, message: '展示用例时限没填（默认 10000 ms）' })
+  } else if (!Number.isInteger(spec.timeLimitMs) || spec.timeLimitMs < 1 || spec.timeLimitMs > 60000) {
     issues.push({ path: `${base}.spec.timeLimitMs`, message: '展示用例时限必须在 1–60000 ms' })
   }
-  if (spec.judgeTimeLimitMs !== undefined && (!Number.isInteger(spec.judgeTimeLimitMs) || spec.judgeTimeLimitMs < 1 || spec.judgeTimeLimitMs > 60000)) {
+  if (spec.judgeTimeLimitMs === undefined) {
+    issues.push({ path: `${base}.spec.judgeTimeLimitMs`, message: '判题时限没填（默认 10000 ms）' })
+  } else if (!Number.isInteger(spec.judgeTimeLimitMs) || spec.judgeTimeLimitMs < 1 || spec.judgeTimeLimitMs > 60000) {
     issues.push({ path: `${base}.spec.judgeTimeLimitMs`, message: '判题时限必须在 1–60000 ms' })
   }
-  if (spec.memoryLimitMb !== undefined && (!Number.isInteger(spec.memoryLimitMb) || spec.memoryLimitMb < 1)) {
+  if (spec.memoryLimitMb === undefined) {
+    issues.push({ path: `${base}.spec.memoryLimitMb`, message: '内存上限没填（默认 512 MB）' })
+  } else if (!Number.isInteger(spec.memoryLimitMb) || spec.memoryLimitMb < 1) {
     issues.push({ path: `${base}.spec.memoryLimitMb`, message: '内存上限必须是正整数' })
   }
   if (sub.manualScore !== undefined) {

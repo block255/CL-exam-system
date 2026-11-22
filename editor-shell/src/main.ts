@@ -10,7 +10,17 @@
  *  2. 文件对话框**只在主进程**开；页面能写的路径只来自对话框或上次保存的路径。
  *  3. 关窗先拦一次（脏了才拦）：直接放行等于让老师丢一天的工作。
  */
-import { app, BrowserWindow, dialog, ipcMain, type Event as ElectronEvent, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  type Event as ElectronEvent,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type MenuItemConstructorOptions,
+} from 'electron'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
@@ -56,6 +66,8 @@ import {
   type ReferenceResult,
   type SaveDraftRequest,
   type SaveDraftResult,
+  type TextMenuChoice,
+  type TextMenuRequest,
 } from './ipc.ts'
 import { ReferenceManager } from './reference-manager.ts'
 import {
@@ -172,6 +184,14 @@ function registerIpc(): void {
   ipcMain.handle(CHANNELS.cancelReference, (event): void => {
     requireMainWindow(event)
     reference?.cancel()
+  })
+
+  ipcMain.handle(CHANNELS.textMenu, async (event, request: unknown): Promise<TextMenuChoice> => {
+    requireMainWindow(event)
+    const canDig = typeof request === 'object' && request !== null && (request as TextMenuRequest).canDig === true
+    const target = BrowserWindow.fromWebContents(event.sender) ?? win
+    if (target === null) return null
+    return showTextMenu(target, canDig)
   })
 
   ipcMain.on(CHANNELS.dirty, (event, value: unknown) => {
@@ -418,6 +438,42 @@ async function exportDraft(request: unknown): Promise<ExportResult> {
   }
 }
 
+/**
+ * 文本框右键菜单的条目：撤销/重做 · 剪切/复制/粘贴 · 全选。
+ *
+ * Electron **不给默认右键菜单**，不写这段，桌面版里所有文本框右键都是空的
+ * （浏览器里那些菜单是浏览器自己给的）。
+ */
+function editMenuItems(): MenuItemConstructorOptions[] {
+  return [
+    { role: 'undo', label: '撤销' },
+    { role: 'redo', label: '重做' },
+    { type: 'separator' },
+    { role: 'cut', label: '剪切' },
+    { role: 'copy', label: '复制' },
+    { role: 'paste', label: '粘贴' },
+    { type: 'separator' },
+    { role: 'selectAll', label: '全选' },
+  ]
+}
+
+/** 弹原生菜单；`canDig` 时多一项「挖空」。解析成 `'dig'` 或 `null`。 */
+function showTextMenu(target: BrowserWindow, canDig: boolean): Promise<TextMenuChoice> {
+  return new Promise((resolvePromise) => {
+    let settled = false
+    const settle = (choice: TextMenuChoice): void => {
+      if (settled) return
+      settled = true
+      resolvePromise(choice)
+    }
+    const template = editMenuItems()
+    if (canDig) {
+      template.push({ type: 'separator' }, { label: '挖空（替换成 ____）', click: () => settle('dig') })
+    }
+    Menu.buildFromTemplate(template).popup({ window: target, callback: () => settle(null) })
+  })
+}
+
 // ── 窗口与关窗 ─────────────────────────────────────────
 
 function createWindow(): void {
@@ -448,6 +504,23 @@ function createWindow(): void {
   win.on('closed', () => {
     win = null
     reference?.dispose()
+  })
+
+  // 普通文本框的右键菜单（题干那条带「挖空」的走 IPC，页面会自己 preventDefault 掉这一路）
+  win.webContents.on('context-menu', (_event, params) => {
+    const target = win
+    if (target === null || target.isDestroyed()) return
+    if (params.isEditable) {
+      void showTextMenu(target, false)
+      return
+    }
+    if (params.selectionText.trim() !== '') {
+      Menu.buildFromTemplate([
+        { role: 'copy', label: '复制' },
+        { type: 'separator' },
+        { role: 'selectAll', label: '全选' },
+      ]).popup({ window: target })
+    }
   })
 
   const devUrl = process.env.HUST_EXAM_EDITOR_DEV_URL ?? process.env.HUST_EXAM_DEV_URL

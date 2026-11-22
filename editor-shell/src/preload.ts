@@ -18,6 +18,8 @@ import {
   type ReferenceResult,
   type SaveDraftRequest,
   type SaveDraftResult,
+  type TextMenuChoice,
+  type TextMenuRequest,
 } from './ipc.ts'
 
 function subscribe(channel: string, listener: () => void): () => void {
@@ -51,6 +53,9 @@ const api = {
   cancelReference: (): Promise<void> => ipcRenderer.invoke(CHANNELS.cancelReference) as Promise<void>,
   onReferenceProgress: (listener: (progress: ReferenceProgress) => void): (() => void) =>
     subscribePayload(CHANNELS.referenceProgress, listener),
+  /** 文本框右键菜单（主进程弹原生 Menu）；选了「挖空」就回 'dig' */
+  showTextMenu: (request: TextMenuRequest): Promise<TextMenuChoice> =>
+    ipcRenderer.invoke(CHANNELS.textMenu, request) as Promise<TextMenuChoice>,
   /** 页面有没有"没存下来"的改动；壳据此决定关窗时要不要拦 */
   setDirty: (dirty: boolean): void => {
     ipcRenderer.send(CHANNELS.dirty, dirty === true)

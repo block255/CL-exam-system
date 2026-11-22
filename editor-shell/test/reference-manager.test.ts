@@ -150,6 +150,7 @@ test('参考解任务：编译的是**参考解自己的入口**，不是题目�
   assert.ok('job' in built, 'error' in built ? built.error : '构建失败')
   if (!('job' in built)) return
   assert.equal(built.job.entryFile, 'solution.c')
+  assert.equal(built.job.timeoutMs, 10_000, '没填判题时限时按 10 秒（2026-11-22 从 1 秒改的）')
   assert.deepEqual(
     built.job.files.map((file) => file.path),
     ['solution.c'],

@@ -18,11 +18,26 @@ export const CHANNELS = {
   generateReference: 'editor:generate-reference',
   cancelReference: 'editor:cancel-reference',
   referenceProgress: 'editor:reference-progress',
+  textMenu: 'editor:text-menu',
   dirty: 'editor:dirty',
   requestSaveAndClose: 'editor:request-save-and-close',
   closeReady: 'editor:close-ready',
   closeFailed: 'editor:close-failed',
 } as const
+
+/**
+ * 文本框右键菜单（主进程弹原生 Menu）。
+ *
+ * 为什么不用页面自己画的菜单：剪切/复制/粘贴要靠系统剪贴板，页面只能做前两个
+ * （`execCommand('paste')` 拿不到内容）。Electron 又不给默认右键菜单，所以必须主进程搭。
+ */
+export interface TextMenuRequest {
+  /** 选区非空、且这处允许挖空时才为 true */
+  canDig: boolean
+}
+
+/** `'dig'` = 选了「挖空」；`null` = 选了编辑动作或关掉菜单 */
+export type TextMenuChoice = 'dig' | null
 
 export interface AppInfo {
   version: string

@@ -5,7 +5,12 @@
  * 进老师的成绩表；重排一次全变就对不上了。
  */
 import { withPolicyField, type ExamPolicy, type BlankKeySlot, type PolicyField } from '@hust-exam/shared'
-import { defaultEntryFile } from './defaults.ts'
+import {
+  DEFAULT_CASE_TIME_LIMIT_MS,
+  DEFAULT_JUDGE_TIME_LIMIT_MS,
+  DEFAULT_MEMORY_LIMIT_MB,
+  defaultEntryFile,
+} from './defaults.ts'
 import type { DraftCase, DraftQuestion, DraftSection, DraftSub, PaperDraft } from './types.ts'
 
 export type SubKind = 'choice' | 'blank' | 'code'
@@ -232,6 +237,10 @@ function makeSub(draft: PaperDraft, id: string, kind: SubKind): DraftSub {
       entryFile: entry,
       files: [{ path: entry, content: '', role: 'editable' }],
       cases: [{ name: '用例 1', stdin: '', visible: false }],
+      // 三个参数直接落库：输入框里看到的就是真值（清空 = 没填，导出会拦）
+      timeLimitMs: DEFAULT_CASE_TIME_LIMIT_MS,
+      judgeTimeLimitMs: DEFAULT_JUDGE_TIME_LIMIT_MS,
+      memoryLimitMb: DEFAULT_MEMORY_LIMIT_MB,
     },
   }
 }
@@ -467,6 +476,17 @@ export function setBlankScore(draft: PaperDraft, subId: string, index: number, s
     if (slot === undefined) return sub
     blanks[index] = score === undefined ? { answer: slot.answer } : { answer: slot.answer, score }
     return withBlankSlots(sub, blanks)
+  })
+}
+
+/** 删掉第 index 个空；后面的空按顺序顺延（答案与分跟着走）。 */
+export function removeBlank(draft: PaperDraft, subId: string, index: number): PaperDraft {
+  return updateSub(draft, subId, (sub) => {
+    if (sub.spec.kind !== 'blank') return sub
+    if (sub.spec.blanks <= 1) return sub
+    const blanks = blankSlotsOf(sub).filter((_, i) => i !== index)
+    const spec = { ...sub.spec, blanks: blanks.length }
+    return withBlankSlots({ ...sub, spec }, blanks)
   })
 }
 

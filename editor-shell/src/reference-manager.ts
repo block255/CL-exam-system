@@ -15,8 +15,8 @@ import { findSub, type PaperDraft } from '@hust-exam/editor-core'
 import type { CaseResult, ReferenceCaseInput, ReferenceJob, WorkerCommand, WorkerMessage } from './reference-protocol.ts'
 import type { ReferenceProgress, ReferenceRequest, ReferenceResult } from './ipc.ts'
 
-/** 缺省判题时限（与判题器一致） */
-const DEFAULT_TIMEOUT_MS = 1000
+/** 缺省判题时限（与答案契约一致：10 秒） */
+const DEFAULT_TIMEOUT_MS = 10_000
 /** 缺省内存上限（与判题器一致） */
 const DEFAULT_MEMORY_MB = 512
 

@@ -4,6 +4,7 @@ import {
   addSub,
   allLeavesManual,
   moveSub,
+  removeBlank,
   removeSub,
   rescaleChildren,
   setBlankAnswer,
@@ -26,6 +27,7 @@ import { useDialogs } from './Dialogs'
 import { MonacoEditor } from './MonacoEditor'
 import { NumberField } from './NumberField'
 import { ScoreButton } from './ScoreButton'
+import { openTextMenu, isEditableTarget } from './text-menu'
 import { questionNumber } from './question-number'
 
 export interface QuestionEditorProps {
@@ -198,6 +200,7 @@ export function QuestionEditor({
               scores={scores}
               onChange={onChange}
               onContextMenu={(event) => {
+                if (isEditableTarget(event.target)) return
                 event.preventDefault()
                 setMenu({ x: event.clientX, y: event.clientY, subId: sub.id })
               }}
@@ -250,6 +253,9 @@ function StemEditor({ question, patch }: { question: DraftQuestion; patch: (next
         rows={4}
         value={text?.kind === 'text' ? text.md : ''}
         onChange={(event) => setText(event.target.value)}
+        onContextMenu={(event) => {
+          void openTextMenu(event, kindOf(question) === 'blank')
+        }}
       />
 
       {codes.map(({ block, index }) => (
@@ -319,9 +325,10 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
   return (
     <div className="sub-body">
       <div className="inline-row">
-        <label className="check-inline">
+        <span className="check-inline">
           <input
             type="checkbox"
+            aria-label="多选"
             checked={spec.multiple}
             onChange={(event) =>
               onChange(
@@ -334,7 +341,7 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
             }
           />
           多选
-        </label>
+        </span>
         <label>
           评分规则
           <select
@@ -357,15 +364,16 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
       <div className="options">
         {spec.options.map((option, index) => (
           <div className="option-row" key={index}>
-            <label className="check-inline" title="勾选 = 正确答案">
+            <span className="check-inline" title="勾选 = 正确答案">
               <input
                 type={spec.multiple ? 'checkbox' : 'radio'}
                 name={sub.id}
+                aria-label={`选项 ${String.fromCharCode(65 + index)} 是正确答案`}
                 checked={key.correct.includes(index)}
                 onChange={() => toggleCorrect(index)}
               />
               {String.fromCharCode(65 + index)}
-            </label>
+            </span>
             <input
               value={option}
               onChange={(event) => setOptions(spec.options.map((item, i) => (i === index ? event.target.value : item)))}
@@ -448,10 +456,15 @@ function BlankBody({
         <span className="check-group">
           归一化：
           {(['trim', 'ignoreCase', 'fullWidth'] as const).map((value) => (
-            <label className="check-inline" key={value}>
-              <input type="checkbox" checked={normalize.includes(value)} onChange={() => toggleNormalize(value)} />
+            <span className="check-inline" key={value}>
+              <input
+                type="checkbox"
+                aria-label={value === 'trim' ? '去空白' : value === 'ignoreCase' ? '忽略大小写' : '全角转半角'}
+                checked={normalize.includes(value)}
+                onChange={() => toggleNormalize(value)}
+              />
               {value === 'trim' ? '去空白' : value === 'ignoreCase' ? '忽略大小写' : '全角转半角'}
-            </label>
+            </span>
           ))}
         </span>
       </div>
@@ -476,8 +489,27 @@ function BlankBody({
                 onChange={(next) => onChange(setBlankScore(draft, sub.id, index, next))}
               />
             </label>
+            <button
+              className="ghost"
+              type="button"
+              disabled={spec.blanks <= 1}
+              title={spec.blanks <= 1 ? '至少留一个空' : '删掉这一空，后面的空顺延'}
+              onClick={() => onChange(removeBlank(draft, sub.id, index))}
+            >
+              删
+            </button>
           </div>
         ))}
+      </div>
+
+      <div className="pane-actions">
+        <button
+          type="button"
+          disabled={spec.blanks >= 20}
+          onClick={() => onChange(setBlankCount(draft, sub.id, spec.blanks + 1))}
+        >
+          ＋ 空
+        </button>
       </div>
     </div>
   )
@@ -530,6 +562,9 @@ function PromptSubCard({
         rows={2}
         value={sub.prompt ?? ''}
         onChange={(event) => onChange(updateSub(draft, sub.id, (current) => ({ ...current, prompt: event.target.value })))}
+        onContextMenu={(event) => {
+          void openTextMenu(event, sub.spec.kind === 'blank')
+        }}
       />
 
       {sub.spec.kind === 'choice' ? <ChoiceBody draft={draft} sub={sub} onChange={onChange} /> : null}

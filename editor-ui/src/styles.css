@@ -117,6 +117,21 @@ textarea {
   background: var(--bg);
 }
 
+/* 勾选框/单选框不套输入框样式：只有框本身可点（2026-11-22 定的） */
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 textarea {
   resize: vertical;
   line-height: 1.5;
@@ -286,7 +301,6 @@ h4 {
   align-items: flex-start;
   gap: 10px;
   padding: 18px 0;
-  cursor: pointer;
 }
 
 .switch-row + .switch-row {
@@ -294,8 +308,12 @@ h4 {
 }
 
 .switch-row > input {
-  width: auto;
   margin-top: 3px;
+}
+
+.switch-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .switch-row strong {
@@ -342,7 +360,11 @@ h4 {
   gap: 6px;
   font-size: 12px;
   color: var(--text);
-  cursor: pointer;
+}
+
+/* 多选/归一化这种小勾选直接排在输入行里：贴着输入框底边对齐 */
+.inline-row > .check-inline {
+  padding-bottom: 8px;
 }
 
 .check-inline input {

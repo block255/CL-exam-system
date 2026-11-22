@@ -22,7 +22,7 @@ import {
   type SubQuestion,
 } from '@hust-exam/shared'
 import { checkDraft, type Issue } from './check.ts'
-import { defaultEntryFile } from './defaults.ts'
+import { DEFAULT_CASE_TIME_LIMIT_MS, DEFAULT_JUDGE_TIME_LIMIT_MS, DEFAULT_MEMORY_LIMIT_MB, defaultEntryFile } from './defaults.ts'
 import { serialize } from './json.ts'
 import { computeScores, type Scores } from './score.ts'
 import type { DraftCase, DraftFile, DraftQuestion, DraftSub, PaperDraft } from './types.ts'
@@ -92,12 +92,12 @@ function toPaperSub(sub: DraftSub, scores: Scores): SubQuestion {
     language: sub.spec.language,
     entryFile: sub.spec.entryFile,
     ...(sub.spec.compileArgs !== undefined ? { compileArgs: sub.spec.compileArgs } : {}),
-    ...(sub.spec.timeLimitMs !== undefined ? { timeLimitMs: sub.spec.timeLimitMs } : {}),
+    // 显式写：不让"契约缺省值"和"编辑器默认值"两处漂移
+    timeLimitMs: sub.spec.timeLimitMs ?? DEFAULT_CASE_TIME_LIMIT_MS,
     files: sub.spec.files.map(toSourceFile),
     ...(presets.length > 0 ? { presets } : {}),
   }
-  return { ...base, answer }
-}
+  return { ...base, answer }}
 
 function drawerSubId(question: DraftQuestion): string {
   const used = new Set(question.subs.map((sub) => sub.id))
@@ -179,8 +179,8 @@ function toAnswerSub(question: DraftQuestion, sub: DraftSub, scores: Scores): An
     ...base,
     language: sub.spec.language,
     entryFile: sub.spec.entryFile,
-    ...(sub.spec.judgeTimeLimitMs !== undefined ? { timeLimitMs: sub.spec.judgeTimeLimitMs } : {}),
-    ...(sub.spec.memoryLimitMb !== undefined ? { memoryLimitMb: sub.spec.memoryLimitMb } : {}),
+    timeLimitMs: sub.spec.judgeTimeLimitMs ?? DEFAULT_JUDGE_TIME_LIMIT_MS,
+    memoryLimitMb: sub.spec.memoryLimitMb ?? DEFAULT_MEMORY_LIMIT_MB,
     ...(sub.spec.scoring !== undefined ? { scoring: sub.spec.scoring } : {}),
     ...(readonlyFiles.length > 0 ? { readonlyFiles } : {}),
     cases,

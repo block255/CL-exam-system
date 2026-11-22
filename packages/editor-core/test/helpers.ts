@@ -44,6 +44,9 @@ export function validDraft(): PaperDraft {
           { path: 'main.c', content: 'int main(void){return 0;}', role: 'editable' },
           { path: 'util.h', content: '#pragma once', role: 'readonly' },
         ],
+        timeLimitMs: 10_000,
+        judgeTimeLimitMs: 10_000,
+        memoryLimitMb: 512,
         cases: [
           { name: '样例 1', stdin: 'ABC\n', expectedStdout: '3\n', visible: true },
           { name: 'h1', stdin: '\n', expectedStdout: '0\n', visible: false },

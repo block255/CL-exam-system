@@ -91,6 +91,14 @@ export type ReferenceProgress =
   | { phase: 'compiled'; ok: boolean; durationMs: number; diagnostics: BuildDiagnostic[]; reason?: string }
   | { phase: 'case'; index: number; ok: boolean; done: number; total: number; message?: string }
 
+export interface TextMenuRequest {
+  /** 选区非空、且这处允许挖空时才为 true */
+  canDig: boolean
+}
+
+/** `'dig'` = 选了「挖空」；`null` = 选了编辑动作或关掉菜单 */
+export type TextMenuChoice = 'dig' | null
+
 export interface EditorBridge {
   appInfo(): Promise<AppInfo>
   openDraft(): Promise<OpenDraftResult>
@@ -101,6 +109,8 @@ export interface EditorBridge {
   generateReference(request: ReferenceRequest): Promise<ReferenceResult>
   cancelReference(): Promise<void>
   onReferenceProgress(listener: (progress: ReferenceProgress) => void): () => void
+  /** 文本框右键菜单（主进程弹原生 Menu）；选了「挖空」就回 'dig' */
+  showTextMenu(request: TextMenuRequest): Promise<TextMenuChoice>
   /** 页面有没有没存下来的改动；壳据此决定关窗时要不要拦 */
   setDirty(dirty: boolean): void
   /** 关窗时选了「保存并退出」：壳让页面先存一次 */

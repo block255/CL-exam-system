@@ -1,4 +1,8 @@
+import { useState } from 'react'
 import {
+  DEFAULT_CASE_TIME_LIMIT_MS,
+  DEFAULT_JUDGE_TIME_LIMIT_MS,
+  DEFAULT_MEMORY_LIMIT_MB,
   addCase,
   removeCase,
   setCaseScore,
@@ -10,6 +14,7 @@ import {
   type Scores,
 } from '@hust-exam/editor-core'
 import { isDesktop } from './bridge'
+import { useDialogs } from './Dialogs'
 import { MonacoEditor } from './MonacoEditor'
 import { NumberField } from './NumberField'
 
@@ -55,6 +60,9 @@ export function CodeSubEditor({
   onGenerate,
   onCancelGenerate,
 }: CodeSubEditorProps): React.JSX.Element | null {
+  const dialogs = useDialogs()
+  // 取消"关掉参考解"时用一次强制重渲染把勾选框拨回去（受控组件自己不会回）
+  const [, bump] = useState(0)
   if (sub.spec.kind !== 'code') return null
   const spec = sub.spec
   const ext = extOf(spec.language)
@@ -147,7 +155,7 @@ export function CodeSubEditor({
             min={1}
             max={60000}
             allowEmpty
-            placeholder="10000"
+            placeholder={String(DEFAULT_CASE_TIME_LIMIT_MS)}
             onChange={(next) => patch({ timeLimitMs: next })}
           />
         </label>
@@ -158,7 +166,7 @@ export function CodeSubEditor({
             min={1}
             max={60000}
             allowEmpty
-            placeholder="1000"
+            placeholder={String(DEFAULT_JUDGE_TIME_LIMIT_MS)}
             onChange={(next) => patch({ judgeTimeLimitMs: next })}
           />
         </label>
@@ -168,7 +176,7 @@ export function CodeSubEditor({
             value={spec.memoryLimitMb}
             min={1}
             allowEmpty
-            placeholder="512"
+            placeholder={String(DEFAULT_MEMORY_LIMIT_MB)}
             onChange={(next) => patch({ memoryLimitMb: next })}
           />
         </label>
@@ -182,6 +190,23 @@ export function CodeSubEditor({
             <option value="strict">全过才给分</option>
           </select>
         </label>
+      </div>
+
+      <div className="pane-actions">
+        <button
+          className="ghost"
+          type="button"
+          title={`展示 ${DEFAULT_CASE_TIME_LIMIT_MS} ms / 判题 ${DEFAULT_JUDGE_TIME_LIMIT_MS} ms / 内存 ${DEFAULT_MEMORY_LIMIT_MB} MB`}
+          onClick={() =>
+            patch({
+              timeLimitMs: DEFAULT_CASE_TIME_LIMIT_MS,
+              judgeTimeLimitMs: DEFAULT_JUDGE_TIME_LIMIT_MS,
+              memoryLimitMb: DEFAULT_MEMORY_LIMIT_MB,
+            })
+          }
+        >
+          恢复默认
+        </button>
       </div>
 
       <div className="section-head">
@@ -215,9 +240,10 @@ export function CodeSubEditor({
           const failure = genFailures?.[index]
           return (
             <div className="case-row" key={`${sub.id}-${index}`}>
-              <label className="check-inline" title="勾选 = 学生考试时能看到/能跑">
+              <span className="check-inline" title="勾选 = 学生考试时能看到/能跑">
                 <input
                   type="checkbox"
+                  aria-label={`${item.name} 是否给学生看`}
                   checked={item.visible}
                   onChange={(event) =>
                     patch({
@@ -225,7 +251,7 @@ export function CodeSubEditor({
                     })
                   }
                 />
-              </label>
+              </span>
               <input
                 value={item.name}
                 onChange={(event) =>
@@ -277,24 +303,40 @@ export function CodeSubEditor({
         })}
       </div>
 
-      <label className="switch-row">
+      <div className="switch-row">
         <input
           type="checkbox"
+          aria-label="参考解"
           checked={spec.reference !== undefined}
           onChange={(event) => {
-            if (!event.target.checked) {
+            if (event.target.checked) {
+              const path = `solution.${ext}`
+              patch({ reference: { files: [{ path, content: '', role: 'editable' }], entryFile: path } })
+              return
+            }
+            // 关掉就等于删掉这组文件：有内容时先问一句（误点一下不至于丢东西）
+            const hasContent = (spec.reference?.files ?? []).some((file) => file.content.trim() !== '')
+            if (!hasContent) {
               patch({ reference: undefined })
               return
             }
-            const path = `solution.${ext}`
-            patch({ reference: { files: [{ path, content: '', role: 'editable' }], entryFile: path } })
+            void (async () => {
+              const ok = await dialogs.confirm({
+                title: '关掉参考解？',
+                message: '参考解里的文件会一起删掉，撤不回来。',
+                confirmText: '删掉',
+                danger: true,
+              })
+              if (ok) patch({ reference: undefined })
+              else bump((value) => value + 1)
+            })()
           }}
         />
-        <span>
+        <span className="switch-text">
           <strong>参考解</strong>
           <small>仅用于自动生成期望输入，不导出。</small>
         </span>
-      </label>
+      </div>
 
       {spec.reference !== undefined ? (
         <div className="reference">

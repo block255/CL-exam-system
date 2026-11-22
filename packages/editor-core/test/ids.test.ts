@@ -12,9 +12,11 @@ import {
   moveSub,
   newDraft,
   nextQuestionId,
+  removeBlank,
   removeCase,
   removeQuestion,
   removeSection,
+  updateSub,
 } from '../src/index.ts'
 
 test('新建卷：两段 40/60、默认策略、语言 C、examId 自动生成', () => {
@@ -189,6 +191,15 @@ test('新建编程题：空白 main.c + 一条空用例 + 入口指向它', () =
   assert.deepEqual(spec.cases.map((item) => item.name), ['用例 1'])
 })
 
+test('新建编程题：三个参数直接落库（10s / 10s / 512）', () => {
+  const draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-b', 'code')
+  const spec = draft.sections[1]?.questions[0]?.subs[0]?.spec
+  if (spec?.kind !== 'code') throw new Error('应当是编程小问')
+  assert.equal(spec.timeLimitMs, 10_000)
+  assert.equal(spec.judgeTimeLimitMs, 10_000)
+  assert.equal(spec.memoryLimitMb, 512)
+})
+
 // ── 小问排序：编程小问固定在最后 ─────────────────────────
 
 function codeWithPrompts(): ReturnType<typeof newDraft> {
@@ -224,4 +235,48 @@ test('小问下移到底：不会越过编程小问', () => {
   const ids = draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id)
   assert.equal(ids?.at(-1), 'q1-1', '编程小问永远最后')
   assert.deepEqual(ids, ['q1-2', 'q1-3', 'q1-1'])
+})
+
+// ── 填空：加空 / 删空 ───────────────────────────────────
+
+function blanksOf(draft: ReturnType<typeof newDraft>, subId: string): { answers: string[]; scores: (number | undefined)[] } {
+  for (const section of draft.sections) {
+    for (const question of section.questions) {
+      const sub = question.subs.find((item) => item.id === subId)
+      if (sub !== undefined) {
+        const key = sub.key
+        if (key?.kind !== 'blank') return { answers: [], scores: [] }
+        return { answers: key.blanks.map((slot) => slot.answer), scores: key.blanks.map((slot) => slot.score) }
+      }
+    }
+  }
+  return { answers: [], scores: [] }
+}
+
+test('填空：删中间那一空，后面的空与分顺延', () => {
+  let draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-a', 'blank')
+  draft = updateSub(draft, 'q1-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks: 3 },
+    key: {
+      kind: 'blank',
+      blanks: [
+        { answer: 'a', score: 1 },
+        { answer: 'b', score: 2 },
+        { answer: 'c', score: 3 },
+      ],
+    },
+  }))
+
+  draft = removeBlank(draft, 'q1-1', 1)
+  const spec = draft.sections[0]?.questions[0]?.subs[0]?.spec
+  assert.equal(spec?.kind === 'blank' ? spec.blanks : 0, 2)
+  assert.deepEqual(blanksOf(draft, 'q1-1'), { answers: ['a', 'c'], scores: [1, 3] })
+})
+
+test('填空：只剩一空时删不掉', () => {
+  const draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-a', 'blank')
+  const after = removeBlank(draft, 'q1-1', 0)
+  const spec = after.sections[0]?.questions[0]?.subs[0]?.spec
+  assert.equal(spec?.kind === 'blank' ? spec.blanks : 0, 1)
 })
