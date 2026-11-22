@@ -106,6 +106,17 @@ export interface DraftSection {
   questions: DraftQuestion[]
 }
 
+/** 上次导出的交付快照：用来拦"两份不配对"（见 `产物与校验.md` §4）。 */
+export interface Delivery {
+  /** `paper.json` 文件字节的哈希 */
+  paperSha256: string
+  answerSha256: string
+  /** 导出目录（应用级设置里记住上次，下次默认填它） */
+  dir: string
+  /** ISO 8601 带时区 */
+  at: string
+}
+
 export interface PaperDraft {
   version: 1
   meta: {
@@ -120,6 +131,10 @@ export interface PaperDraft {
   /** 完整 11 项：初始化时由默认值填满，导出原样写进 paper */
   policy: ExamPolicy
   sections: DraftSection[]
+  /** 上次导出的交付快照；没导过就没有 */
+  delivery?: Delivery
+  /** 上次保存的时刻（写盘时由 `serializeDraft` 盖戳，只用于显示） */
+  savedAt?: string
 }
 
 export function isCodeSpec(spec: DraftSpec): spec is DraftCodeSpec {

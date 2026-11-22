@@ -23,6 +23,7 @@ import {
 } from '@hust-exam/shared'
 import { checkDraft, type Issue } from './check.ts'
 import { defaultEntryFile } from './defaults.ts'
+import { serialize } from './json.ts'
 import { computeScores, type Scores } from './score.ts'
 import type { DraftCase, DraftFile, DraftQuestion, DraftSub, PaperDraft } from './types.ts'
 
@@ -47,10 +48,6 @@ export class BuildError extends Error {
     this.name = 'BuildError'
     this.issues = issues
   }
-}
-
-export function serialize(value: unknown): string {
-  return JSON.stringify(value, null, 2)
 }
 
 function toSourceFile(file: DraftFile): SourceFile {
