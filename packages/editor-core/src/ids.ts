@@ -238,6 +238,58 @@ export function removeSub(draft: PaperDraft, subId: string): PaperDraft {
 
 // ── 用例 ────────────────────────────────────────────────
 
+/** 参考解跑出来的一条结果：`stdout` 已经归一化过。 */
+export interface CaseOutput {
+  /** 用例在 `spec.cases` 里的下标 */
+  index: number
+  stdout: string
+}
+
+/** 按 id 找小问（不分题型）；找不到返回 undefined。 */
+export function findSub(draft: PaperDraft, subId: string): { questionId: string; sub: DraftSub } | undefined {
+  for (const section of draft.sections) {
+    for (const question of section.questions) {
+      for (const sub of question.subs) {
+        if (sub.id === subId) return { questionId: question.id, sub }
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * 把参考解的结果回填进 `expectedStdout`。
+ *
+ * - 越界 / 非整数下标直接忽略（生成期间用例被删过也不会写错行）；
+ * - `stdout === ''` 是合法结果（题目要求什么都不输出），照写；
+ * - 一条都没对上时返回**原对象**，避免白置一次脏。
+ */
+export function applyCaseOutputs(
+  draft: PaperDraft,
+  subId: string,
+  outputs: readonly CaseOutput[],
+): PaperDraft {
+  const byIndex = new Map<number, string>()
+  for (const item of outputs) {
+    if (!Number.isInteger(item.index)) continue
+    byIndex.set(item.index, item.stdout)
+  }
+  if (byIndex.size === 0) return draft
+
+  let changed = false
+  const next = updateSub(draft, subId, (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    const cases = sub.spec.cases.map((item, index) => {
+      const stdout = byIndex.get(index)
+      if (stdout === undefined) return item
+      changed = true
+      return { ...item, expectedStdout: stdout }
+    })
+    return changed ? { ...sub, spec: { ...sub.spec, cases } } : sub
+  })
+  return changed ? next : draft
+}
+
 export function addCase(draft: PaperDraft, subId: string): PaperDraft {
   return updateSub(draft, subId, (sub) => {
     if (sub.spec.kind !== 'code') return sub

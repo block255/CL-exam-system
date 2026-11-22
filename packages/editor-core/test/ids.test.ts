@@ -5,6 +5,8 @@ import {
   addQuestion,
   addSection,
   addSub,
+  applyCaseOutputs,
+  findSub,
   moveQuestion,
   newDraft,
   nextQuestionId,
@@ -112,4 +114,48 @@ test('区段 id：part-a / part-b / part-c，删掉后不复用空位', () => {
   draft = removeSection(draft, 'part-a')
   draft = addSection(draft)
   assert.equal(draft.sections[2]?.id, 'part-d')
+})
+
+test('findSub：按 id 找到小问，连它属于哪道题一起返回', () => {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'code')
+  const found = findSub(draft, 'q1-1')
+  assert.equal(found?.questionId, 'q1')
+  assert.equal(found?.sub.spec.kind, 'code')
+  assert.equal(findSub(draft, 'q9-9'), undefined)
+})
+
+test('applyCaseOutputs：只写选中的行，空输出照写，越界忽略', () => {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'code')
+  draft = addCase(draft, 'q1-1')
+  const before = draft.sections[0]?.questions[0]?.subs[0]
+  assert.equal(before?.spec.kind, 'code')
+  if (before?.spec.kind !== 'code') return
+  assert.deepEqual(
+    before.spec.cases.map((item) => item.expectedStdout),
+    [undefined, undefined],
+    '初始两条都没填',
+  )
+
+  const next = applyCaseOutputs(draft, 'q1-1', [
+    { index: 1, stdout: '' },
+    { index: 9, stdout: '越界不写' },
+  ])
+  const after = next.sections[0]?.questions[0]?.subs[0]
+  if (after?.spec.kind !== 'code') throw new Error('小问丢了')
+  assert.deepEqual(after.spec.cases.map((item) => item.expectedStdout), [undefined, ''])
+  // 原对象不动（纯函数）
+  assert.deepEqual(before.spec.cases.map((item) => item.expectedStdout), [undefined, undefined])
+})
+
+test('applyCaseOutputs：一条都没对上时返回原对象', () => {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'code')
+  const same = applyCaseOutputs(draft, 'q1-1', [{ index: 5, stdout: 'x' }])
+  assert.equal(same, draft)
+  assert.equal(applyCaseOutputs(draft, '不存在的小问', [{ index: 0, stdout: 'x' }]), draft)
 })
