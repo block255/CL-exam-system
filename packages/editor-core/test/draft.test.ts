@@ -296,6 +296,22 @@ test('草稿：多选保留全部正确答案（归一只针对单选）', () =>
   assert.deepEqual(sub?.key, { kind: 'choice', correct: [0, 1] })
 })
 
+test('草稿：用例的 expect 读写一致（no-crash）', () => {
+  const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
+  const sections = file.sections as Array<Record<string, unknown>>
+  const codeSubs = (sections[1]!.questions as Array<Record<string, unknown>>)[0]!.subs as Array<Record<string, unknown>>
+  const spec = codeSubs[0]!.spec as Record<string, unknown>
+  const cases = spec.cases as Array<Record<string, unknown>>
+  cases[0]!.expect = 'no-crash'
+
+  const draft = parseOk(JSON.stringify(file))
+  const sub = draft.sections[1]?.questions[0]?.subs[0]
+  assert.equal(sub?.spec.kind, 'code')
+  if (sub?.spec.kind === 'code') {
+    assert.equal(sub.spec.cases[0]?.expect, 'no-crash')
+  }
+})
+
 // ── 结构错误：一次列全、指到具体位置 ─────────────────────
 
 test('草稿：结构错一次列全，路径指到具体字段', () => {

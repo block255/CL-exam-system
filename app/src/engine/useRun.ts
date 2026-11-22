@@ -9,15 +9,18 @@ import {
   Rpc,
   describeExit,
   type BuildDiagnostic,
+  type CaseExpect,
   type ExitInfo,
   type PresetCase,
   type RunEvent,
   type RunStartResult,
-  type StopReason,
 } from '@hust-exam/shared'
 import { engine } from './client'
 import { buildFailLine, type DiagnosticsMode } from './build-line'
-import { compareStdout, type DiffSegment } from './compare'
+import { judgeCase, type CaseStatus, type Outcome } from './judge'
+import type { DiffSegment } from './compare'
+
+export type { CaseStatus } from './judge'
 
 export type TerminalKind = 'cmd' | 'out' | 'err' | 'info' | 'stdin'
 
@@ -27,12 +30,12 @@ export interface TerminalLine {
   text: string
 }
 
-export type CaseStatus = 'pending' | 'running' | 'pass' | 'diff' | 'timeout' | 'crash' | 'build-failed'
-
 export interface CaseResult {
   name: string
   stdin: string
   expected: string
+  /** 缺省 stdout；no-crash 时不比对输出 */
+  expect?: CaseExpect
   status: CaseStatus
   actual: string
   /** 差异分段：期望侧标绿、实际侧标红；通过或没跑时不填 */
@@ -61,15 +64,6 @@ export interface RunRequest {
 /** 自定义运行不限时：学生要边看提示边敲，任何"总时长"都会惩罚认真思考 */
 const CUSTOM_TIMEOUT_MS = 0
 
-interface Outcome {
-  buildOk: boolean
-  stdout: string
-  stderr: string
-  exitCode: number | null
-  stopReason: StopReason
-  durationMs: number
-}
-
 /** 终端最多留这么多块，超出丢最早的（引擎那边还另有 2 MB 上限） */
 const MAX_LINES = 1500
 
@@ -80,17 +74,6 @@ const EMPTY_OUTCOME: Outcome = {
   exitCode: null,
   stopReason: 'exit',
   durationMs: 0,
-}
-
-function judgeCase(expected: string, outcome: Outcome): Omit<CaseResult, 'name' | 'stdin' | 'expected'> {
-  const exit = describeExit(outcome.exitCode, outcome.stopReason)
-  const base = { actual: outcome.stdout, exitLabel: exit.label, durationMs: outcome.durationMs }
-
-  if (exit.kind === 'timeout') return { ...base, status: 'timeout' }
-  if (exit.kind === 'crash' || exit.kind === 'nonzero') return { ...base, status: 'crash' }
-
-  const diff = compareStdout(expected, outcome.stdout)
-  return diff.same ? { ...base, status: 'pass' } : { ...base, status: 'diff', diff }
 }
 
 export interface RunOptions {
@@ -276,6 +259,7 @@ export function useRun(options: RunOptions = { diagnostics: 'all' }) {
           name: preset.name,
           stdin: preset.stdin,
           expected: preset.expectedStdout,
+          ...(preset.expect !== undefined ? { expect: preset.expect } : {}),
           status: 'pending' as CaseStatus,
           actual: '',
         })),
@@ -299,7 +283,7 @@ export function useRun(options: RunOptions = { diagnostics: 'all' }) {
           return
         }
 
-        const verdict = judgeCase(preset.expectedStdout, outcome)
+        const verdict = judgeCase(preset.expectedStdout, outcome, preset.expect)
         setCases((prev) => prev.map((item, idx) => (idx === i ? { ...item, ...verdict } : item)))
       }
     },

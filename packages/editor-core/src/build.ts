@@ -59,7 +59,13 @@ function toSourceFile(file: DraftFile): SourceFile {
 function visiblePresets(cases: DraftCase[]): PresetCase[] {
   return cases
     .filter((item) => item.visible)
-    .map((item) => ({ name: item.name, stdin: item.stdin, expectedStdout: item.expectedStdout ?? '' }))
+    .map((item) => ({
+      name: item.name,
+      stdin: item.stdin,
+      // no-crash 用例不采用任何期望输出（草稿里留着的旧文本也不带出去）
+      expectedStdout: item.expect === 'no-crash' ? '' : (item.expectedStdout ?? ''),
+      ...(item.expect === 'no-crash' ? { expect: 'no-crash' as const } : {}),
+    }))
 }
 
 function displayOf(question: DraftQuestion, sub: DraftSub): AnswerDisplay | undefined {
@@ -178,9 +184,11 @@ function toAnswerSub(question: DraftQuestion, sub: DraftSub, scores: Scores): An
   const cases: AnswerCase[] = sub.spec.cases.map((item, index) => ({
     name: item.name,
     stdin: item.stdin,
-    expectedStdout: item.expectedStdout ?? '',
+    // no-crash：判分不看输出，产物里写空串，避免把草稿里的旧文本当成"兜底"带出去
+    expectedStdout: item.expect === 'no-crash' ? '' : (item.expectedStdout ?? ''),
     score: scores.cases[`${sub.id}#${index}`] ?? 0,
     ...(item.visible ? { visible: true } : {}),
+    ...(item.expect === 'no-crash' ? { expect: 'no-crash' as const } : {}),
   }))
   const out: CodeKey = {
     kind: 'code',

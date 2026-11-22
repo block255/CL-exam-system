@@ -44,6 +44,8 @@
 .wb-text {
   margin: 0 0 12px;
   line-height: 1.75;
+  /* 题干里的换行要原样显示（浏览器默认会把换行折成空格）；多余空格仍折叠 */
+  white-space: pre-line;
 }
 
 .wb-inline-code {

@@ -351,21 +351,43 @@ export interface ExitInfo {
   label: string
 }
 
-/** Windows 的 NTSTATUS（4 字节，无符号解读）→ 中文 */
+/** Windows 的 NTSTATUS（4 字节，无符号解读）→ 中文。 */
 const NTSTATUS_LABELS: Record<number, string> = {
   0xc0000005: '访问越界',
-  0xc00000fd: '栈溢出',
-  0xc0000094: '整数除零',
-  0xc0000409: '栈缓冲区溢出',
+  0xc0000006: '内存页读取失败',
+  0xc0000017: '内存不足',
   0xc000001d: '非法指令',
-  0xc000013a: '被强制终止',
+  0xc000008c: '数组越界',
+  0xc000008d: '浮点操作数异常',
+  0xc000008e: '浮点除零',
+  0xc000008f: '浮点结果不精确',
+  0xc0000090: '浮点非法操作',
+  0xc0000091: '浮点溢出',
+  0xc0000092: '浮点栈检查失败',
+  0xc0000093: '浮点下溢',
+  0xc0000094: '整数除零',
+  0xc00000fd: '栈溢出',
+  0xc0000135: '缺少 DLL',
+  0xc0000139: '缺少入口点',
+  0xc000013a: '被 Ctrl+C 终止',
+  0xc0000142: 'DLL 初始化失败',
+  0xc0000374: '堆损坏',
+  0xc0000409: '栈缓冲区溢出',
+  0xc0000420: '断言失败',
+  0xc0000602: 'fail-fast（强制终止）',
+  0x80000003: '断点（无调试器）',
+  0xe06d7363: '未处理的 C++ 异常',
 }
 
 /**
  * 把 exitCode + stopReason 翻译成人话。
  *
- * 崩溃不是一个模糊概念：Windows 上崩溃会以 NTSTATUS 作为退出码返回，
+ * 崩溃不是一个模糊概念：Windows 上未处理的异常会以 **NTSTATUS 码**作为退出码返回，
  * 例如 -1073741819 = 0xC0000005。学生看到"崩溃：访问越界"比看到一串负数有用得多。
+ *
+ * ⚠ 不能"最高位为 1 就一律算崩溃"：`return -1` 是 `0xFFFFFFFF`，那只是普通返回值。
+ * 系统异常码集中在 `0xC0000000–0xC0000FFF`，外加断点与 C++ 异常两个已知值；
+ * 其余一律按"退出码 X"处理（abort / 断言通常是 3，和 return 3 分不清，不算崩溃）。
  */
 export function describeExit(exitCode: number | null, stopReason: StopReason): ExitInfo {
   if (stopReason === 'timeout') return { kind: 'timeout', label: '运行超时' }
@@ -379,7 +401,9 @@ export function describeExit(exitCode: number | null, stopReason: StopReason): E
   const hex = `0x${unsigned.toString(16).toUpperCase()}`
   const crash = NTSTATUS_LABELS[unsigned]
   if (crash !== undefined) return { kind: 'crash', label: `崩溃：${crash}（${hex}）` }
-  if (unsigned >= 0xc0000000) return { kind: 'crash', label: `崩溃（${hex}）` }
+  if (unsigned >= 0xc0000000 && unsigned <= 0xc0000fff) {
+    return { kind: 'crash', label: `崩溃（${hex}）` }
+  }
   return { kind: 'nonzero', label: `退出码 ${exitCode}` }
 }
 
@@ -620,11 +644,22 @@ export interface SourceFile {
   role?: 'editable' | 'readonly'
 }
 
-/** 可见样例：学生能跑、能看期望输出，**不判分**。 */
+/**
+ * 用例的判定方式（2026-11-22 定）：
+ *  - `stdout`（缺省）：比对程序输出与 `expectedStdout`；
+ *  - `no-crash`：**只要求程序不崩溃**——不比对输出，退出码是什么都不管
+ *    （`0`、`1`、`-1` 都可以；超时 / 内存超限 / 被停 / 输出超限 / 崩溃码算失败）。
+ *    用于除零、越界之类的"兜底"用例。
+ */
+export type CaseExpect = 'stdout' | 'no-crash'
+
+/** 可见样例：学生能跑、能看期望输出；判分在 `answer.json` 的 `cases` 里（同一条）。 */
 export interface PresetCase {
   name: string
   stdin: string
   expectedStdout: string
+  /** 缺省 `stdout`；`no-crash` 时 `expectedStdout` 只是占位，学生看到的是「只要求不崩溃」 */
+  expect?: CaseExpect
 }
 
 /** 作答方式：代码（题面侧，**不含隐藏用例**）。 */
@@ -776,6 +811,8 @@ export interface AnswerCase {
   score: number
   /** `true` = 也进了 `paper.presets`；只给复核显示，不影响判分 */
   visible?: boolean
+  /** 缺省 `stdout`；`no-crash` 时不比对输出（`expectedStdout` 写 `""` 占位） */
+  expect?: CaseExpect
 }
 
 export interface CodeKey extends AnswerKeyBase {

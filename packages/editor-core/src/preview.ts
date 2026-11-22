@@ -4,7 +4,7 @@
  * 预览用空答案 + `readOnly`，所以这里只造题面侧；编程题的初始文件在右栏
  * 由编辑器另画（exam-ui 的 `QuestionView` 不带编辑器）。
  */
-import type { CodeAnswer, PresetCase, Question, SourceFile, SubQuestion } from '@hust-exam/shared'
+import type { CaseExpect, CodeAnswer, PresetCase, Question, SourceFile, SubQuestion } from '@hust-exam/shared'
 import { computeScores } from './score.ts'
 import type { DraftFile, PaperDraft } from './types.ts'
 
@@ -14,10 +14,17 @@ function toSourceFile(file: DraftFile): SourceFile {
     : { path: file.path, content: file.content }
 }
 
-function presetsOf(cases: Array<{ name: string; stdin: string; expectedStdout?: string; visible: boolean }>): PresetCase[] {
+function presetsOf(
+  cases: Array<{ name: string; stdin: string; expectedStdout?: string; visible: boolean; expect?: CaseExpect }>,
+): PresetCase[] {
   return cases
     .filter((item) => item.visible)
-    .map((item) => ({ name: item.name, stdin: item.stdin, expectedStdout: item.expectedStdout ?? '' }))
+    .map((item) => ({
+      name: item.name,
+      stdin: item.stdin,
+      expectedStdout: item.expect === 'no-crash' ? '' : (item.expectedStdout ?? ''),
+      ...(item.expect === 'no-crash' ? { expect: 'no-crash' as const } : {}),
+    }))
 }
 
 export function toQuestion(draft: PaperDraft, questionId: string): Question | null {

@@ -81,7 +81,13 @@ export default function CaseTable({ cases }: CaseTableProps) {
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">期望</span>
-                  <pre>{detail && item.diff !== undefined ? renderSegments(item.diff.expected) : item.expected || '（无）'}</pre>
+                  <pre>
+                    {item.expect === 'no-crash'
+                      ? '只要求不崩溃（不比对输出）'
+                      : detail && item.diff !== undefined
+                        ? renderSegments(item.diff.expected)
+                        : item.expected || '（无）'}
+                  </pre>
                 </div>
                 <div className="wb-case-line">
                   <span className="wb-case-label">实际</span>

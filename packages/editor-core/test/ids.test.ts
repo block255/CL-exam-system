@@ -155,6 +155,31 @@ test('applyCaseOutputs：只写选中的行，空输出照写，越界忽略', (
   assert.deepEqual(before.spec.cases.map((item) => item.expectedStdout), [undefined, undefined])
 })
 
+test('applyCaseOutputs：no-crash 用例不写期望输出（参考解的输出不采用）', () => {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'code')
+  draft = addCase(draft, 'q1-1')
+  draft = updateSub(draft, 'q1-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        cases: sub.spec.cases.map((item, index) => (index === 0 ? { ...item, expect: 'no-crash' as const } : item)),
+      },
+    }
+  })
+
+  const next = applyCaseOutputs(draft, 'q1-1', [
+    { index: 0, stdout: '不该被采用' },
+    { index: 1, stdout: '照写' },
+  ])
+  const after = next.sections[0]?.questions[0]?.subs[0]
+  if (after?.spec.kind !== 'code') throw new Error('小问丢了')
+  assert.deepEqual(after.spec.cases.map((item) => item.expectedStdout), [undefined, '照写'])
+})
+
 test('applyCaseOutputs：一条都没对上时返回原对象', () => {
   let draft = newDraft({ title: 'T' })
   draft = addQuestion(draft, 'part-a')

@@ -111,3 +111,30 @@ test('自检：试卷里的每空分与答案不一致 → 抓住（两边该是
   const issues = await verifyPair(JSON.stringify(paper), files.answerText)
   assert.ok(paths(issues).includes('paper.subs.q3-1.blankScores'), paths(issues).join(', '))
 })
+
+test('自检：no-crash 标记两边不一致 → 抓住', async () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q2-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        cases: sub.spec.cases.map((item, index) =>
+          index === 0 ? { ...item, expect: 'no-crash' as const } : item,
+        ),
+      },
+    }
+  })
+
+  const files = await build(draft, { sha256, now: new Date('2026-05-08T15:20:00+08:00') })
+  const paper = JSON.parse(files.paperText) as {
+    sections: Array<{ questions: Array<{ subs: Array<{ answer: { presets?: Array<{ expect?: string }> } }> }> }>
+  }
+  delete paper.sections[1]!.questions[0]!.subs[0]!.answer.presets![0]!.expect
+  const issues = await verifyPair(JSON.stringify(paper), files.answerText)
+  assert.ok(
+    paths(issues).some((path) => path.includes('.presets[0]')),
+    paths(issues).join(', '),
+  )
+})

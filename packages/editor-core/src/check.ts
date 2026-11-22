@@ -129,8 +129,8 @@ function checkCode(sub: DraftSub, base: string, issues: Issue[]): void {
       issues.push({ path, message: `用例名重复：${item.name}` })
     }
     names.add(item.name)
-    if (item.expectedStdout === undefined) {
-      issues.push({ path, message: '期望输出还没填' })
+    if (item.expect !== 'no-crash' && item.expectedStdout === undefined) {
+      issues.push({ path, message: '期望输出还没填（或改成「只要求不崩溃」）' })
     }
     if (item.manualScore !== undefined && !isNonNegativeInt(item.manualScore)) {
       issues.push({ path, message: '用例分必须是非负整数' })

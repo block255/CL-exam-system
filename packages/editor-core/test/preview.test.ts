@@ -40,6 +40,29 @@ test('预览：题号不存在返回 null', () => {
   assert.equal(toQuestion(validDraft(), 'q9'), null)
 })
 
+test('预览：展示用例带 no-crash 标记', () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q2-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        cases: sub.spec.cases.map((item, index) =>
+          index === 0 ? { ...item, expectedStdout: undefined, expect: 'no-crash' as const } : item,
+        ),
+      },
+    }
+  })
+
+  const sub = toQuestion(draft, 'q2')?.subs[0]
+  assert.equal(sub?.answer.kind, 'code')
+  if (sub?.answer.kind === 'code') {
+    assert.equal(sub.answer.presets?.[0]?.expect, 'no-crash')
+    assert.equal(sub.answer.presets?.[0]?.expectedStdout, '')
+  }
+})
+
 test('预览：填空带每空分（学生视角要显示每空几分）', () => {
   let draft = addQuestionOfType(validDraft(), 'part-a', 'blank')
   draft = updateQuestion(draft, 'q3', (question) => ({ ...question, content: [{ kind: 'text', md: '填三个空' }] }))

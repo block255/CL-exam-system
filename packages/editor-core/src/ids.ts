@@ -344,6 +344,8 @@ export function applyCaseOutputs(
   const next = updateSub(draft, subId, (sub) => {
     if (sub.spec.kind !== 'code') return sub
     const cases = sub.spec.cases.map((item, index) => {
+      // no-crash 用例没有"期望输出"可写：参考解的输出不采用，只校验它没崩
+      if (item.expect === 'no-crash') return item
       const stdout = byIndex.get(index)
       if (stdout === undefined) return item
       changed = true

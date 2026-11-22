@@ -36,6 +36,9 @@ export interface QuestionEditorProps {
   draft: PaperDraft
   questionId: string
   scores: Scores
+  /** 右栏「完整输入输出」正在看第几条用例；表格高亮这一行 */
+  selectedCase?: number
+  onSelectCase?: (index: number) => void
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
   /** 当前小问的参考解生成进度（只对编程小问有意义） */
@@ -71,6 +74,8 @@ export function QuestionEditor({
   draft,
   questionId,
   scores,
+  selectedCase,
+  onSelectCase,
   onChange,
   onToast,
   generation = null,
@@ -215,6 +220,8 @@ export function QuestionEditor({
               questionId={question.id}
               sub={codeSub}
               scores={scores}
+              selectedCase={selectedCase}
+              onSelectCase={onSelectCase}
               onChange={onChange}
               onToast={onToast}
               generation={generation !== null && generation.subId === codeSub.id ? generation : null}

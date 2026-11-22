@@ -23,6 +23,9 @@ export interface CodeSubEditorProps {
   questionId: string
   sub: DraftSub
   scores: Scores
+  /** 右栏「完整输入输出」正在看第几条用例；表格高亮这一行 */
+  selectedCase?: number
+  onSelectCase?: (index: number) => void
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
   /** 只有正在跑参考解的小问拿得到非 null（父组件已按 subId 过滤） */
@@ -54,6 +57,8 @@ export function CodeSubEditor({
   draft,
   sub,
   scores,
+  selectedCase,
+  onSelectCase,
   onChange,
   generation,
   genFailures,
@@ -239,7 +244,7 @@ export function CodeSubEditor({
         {spec.cases.map((item, index) => {
           const failure = genFailures?.[index]
           return (
-            <div className="case-row" key={`${sub.id}-${index}`}>
+            <div className={`case-row${selectedCase === index ? ' is-selected' : ''}`} key={`${sub.id}-${index}`}>
               <span className="check-inline" title="勾选 = 学生考试时能看到/能跑">
                 <input
                   type="checkbox"
@@ -261,23 +266,36 @@ export function CodeSubEditor({
               <textarea
                 rows={2}
                 value={item.stdin}
+                onFocus={() => onSelectCase?.(index)}
                 onChange={(event) =>
                   patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, stdin: event.target.value } : current)) })
                 }
               />
-              <textarea
-                rows={2}
-                value={item.expectedStdout ?? ''}
-                placeholder={failure !== undefined ? `失败：${failure}` : '未填'}
-                title={failure ?? undefined}
-                onChange={(event) =>
-                  patch({
-                    cases: spec.cases.map((current, i) =>
-                      i === index ? { ...current, expectedStdout: event.target.value } : current,
-                    ),
-                  })
-                }
-              />
+              {item.expect === 'no-crash' ? (
+                <button
+                  type="button"
+                  className="ghost case-nocrash"
+                  title="这类用例只要求程序不崩溃，不比对输出（在右栏「完整输入/输出」里可以改回来）"
+                  onClick={() => onSelectCase?.(index)}
+                >
+                  不崩溃
+                </button>
+              ) : (
+                <textarea
+                  rows={2}
+                  value={item.expectedStdout ?? ''}
+                  placeholder={failure !== undefined ? `失败：${failure}` : '未填'}
+                  title={failure ?? undefined}
+                  onFocus={() => onSelectCase?.(index)}
+                  onChange={(event) =>
+                    patch({
+                      cases: spec.cases.map((current, i) =>
+                        i === index ? { ...current, expectedStdout: event.target.value } : current,
+                      ),
+                    })
+                  }
+                />
+              )}
               <NumberField
                 className="narrow"
                 value={item.manualScore}

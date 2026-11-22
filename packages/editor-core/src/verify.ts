@@ -9,6 +9,7 @@ import type {
   AnswerKey,
   BlankAnswer,
   BlankKey,
+  CaseExpect,
   CodeAnswer,
   CodeKey,
   Paper,
@@ -52,8 +53,13 @@ function readonlyOf(files: SourceFile[]): Array<{ path: string; content: string 
     .map((file) => ({ path: file.path, content: file.content }))
 }
 
-function presetOf(cases: Array<{ name: string; stdin: string; expectedStdout: string }>): PresetCase[] {
-  return cases.map((item) => ({ name: item.name, stdin: item.stdin, expectedStdout: item.expectedStdout }))
+function presetOf(cases: Array<{ name: string; stdin: string; expectedStdout: string; expect?: CaseExpect }>): PresetCase[] {
+  return cases.map((item) => ({
+    name: item.name,
+    stdin: item.stdin,
+    expectedStdout: item.expectedStdout,
+    ...(item.expect === 'no-crash' ? { expect: 'no-crash' as const } : {}),
+  }))
 }
 
 function verifyCodeSub(id: string, key: CodeKey, paper: CodeAnswer, issues: Issue[]): void {
@@ -77,7 +83,13 @@ function verifyCodeSub(id: string, key: CodeKey, paper: CodeAnswer, issues: Issu
   } else {
     presets.forEach((item, index) => {
       const other = visible[index]
-      if (other === undefined || item.name !== other.name || item.stdin !== other.stdin || item.expectedStdout !== other.expectedStdout) {
+      if (
+        other === undefined ||
+        item.name !== other.name ||
+        item.stdin !== other.stdin ||
+        item.expectedStdout !== other.expectedStdout ||
+        (item.expect ?? 'stdout') !== (other.expect ?? 'stdout')
+      ) {
         issues.push({ path: `paper.subs.${id}.presets[${index}]`, message: '展示用例与答案里 visible 的用例不一致' })
       }
     })

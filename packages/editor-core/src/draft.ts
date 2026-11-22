@@ -633,12 +633,14 @@ function toCases(value: unknown): DraftCase[] {
     const entry = asObject(item)
     const expectedStdout = optionalString(entry.expectedStdout)
     const manualScore = optionalNumber(entry.manualScore)
+    const expect = entry.expect === 'no-crash' ? 'no-crash' : undefined
     return {
       name: asString(entry.name),
       stdin: typeof entry.stdin === 'string' ? entry.stdin : '',
       ...(expectedStdout !== undefined ? { expectedStdout } : {}),
       visible: entry.visible === true,
       ...(manualScore !== undefined ? { manualScore } : {}),
+      ...(expect !== undefined ? { expect } : {}),
     }
   })
 }

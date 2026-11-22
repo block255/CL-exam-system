@@ -10,6 +10,7 @@ import type {
   BlankAnswer,
   BlankKeySlot,
   BlankNormalize,
+  CaseExpect,
   ChoiceAnswer,
   ContentBlock,
   ExamPolicy,
@@ -57,6 +58,11 @@ export interface DraftCase {
   visible: boolean
   /** 不设 = 自动分 */
   manualScore?: number
+  /**
+   * 缺省 `stdout`（比对输出）；`no-crash` = 只要求程序不崩溃，
+   * 不比对输出、也不需要填期望输出（除零/越界这类兜底用例）。
+   */
+  expect?: CaseExpect
 }
 
 export interface DraftCodeSpec {

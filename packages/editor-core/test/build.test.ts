@@ -97,6 +97,40 @@ test('build：常驻编辑器打开 → 非编程题补一条空白抽屉，不�
   assert.equal(paperQ2?.subs.filter((sub) => sub.submit === false).length, 0)
 })
 
+test('build：no-crash 用例带 expect，paper 与 answer 一致，期望输出占位为空串', async () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q2-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        cases: sub.spec.cases.map((item, index) =>
+          index === 0
+            ? { name: '除零', stdin: '0 0\n', expectedStdout: '旧文本', visible: true, expect: 'no-crash' as const }
+            : item,
+        ),
+      },
+    }
+  })
+
+  const built = await build(draft, { sha256, now: NOW })
+  const paperSub = built.paper.sections[1]?.questions[0]?.subs[0]
+  assert.equal(paperSub?.answer.kind, 'code')
+  if (paperSub?.answer.kind === 'code') {
+    const preset = paperSub.answer.presets?.[0]
+    assert.equal(preset?.expect, 'no-crash')
+    assert.equal(preset?.expectedStdout, '')
+  }
+
+  const key = built.answer.subs['q2-1']
+  assert.equal(key?.kind, 'code')
+  if (key?.kind === 'code') {
+    assert.equal(key.cases[0]?.expect, 'no-crash')
+    assert.equal(key.cases[0]?.expectedStdout, '')
+  }
+})
+
 test('build：校验不过时抛 BuildError，带全部问题', async () => {
   const draft = newDraft({ title: '' })
   assert.ok(checkDraft(draft).length > 0)

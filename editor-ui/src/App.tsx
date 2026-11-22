@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BuildDiagnostic } from '@hust-exam/shared'
+import { describeExit } from '@hust-exam/shared'
 import {
   addQuestionOfType,
   allQuestionsManual,
@@ -28,7 +29,7 @@ import {
 import { SettingsForm } from './SettingsForm'
 import { LeftTree } from './LeftTree'
 import { QuestionEditor, KIND_LABEL } from './QuestionEditor'
-import { Preview } from './Preview'
+import { RightPanel, type RightTab } from './RightPanel'
 import { demoDraft } from './demo'
 import { ContextMenu } from './ContextMenu'
 import { DialogProvider, useDialogs } from './Dialogs'
@@ -57,6 +58,11 @@ function formatClock(iso: string): string {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+/** 导出结果的 `files` 是完整路径；状态条只显示文件名（目录已经单独显示了） */
+function fileNameOf(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path
+}
+
 /** 编译诊断 → 问题弹窗里的行（与导出校验共用同一个弹窗） */
 function diagnosticsAsIssues(diagnostics: BuildDiagnostic[]): Issue[] {
   if (diagnostics.length === 0) return [{ path: '', message: '没有更细的诊断信息' }]
@@ -79,6 +85,10 @@ function AppInner(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('home')
   const [draft, setDraft] = useState<PaperDraft | null>(null)
   const [selection, setSelection] = useState<Selection>({ kind: 'settings' })
+  /** 右栏页签：学生视角 / 完整输入输出 */
+  const [rightTab, setRightTab] = useState<RightTab>('preview')
+  /** 「完整输入输出」页签当前看第几条用例（越界时会夹住） */
+  const [caseIndex, setCaseIndex] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   const [lastLanguage, setLastLanguage] = useState<string>(() => window.localStorage.getItem(LANG_KEY) ?? 'c')
 
@@ -114,6 +124,12 @@ function AppInner(): React.JSX.Element {
   const draftRef = useRef<PaperDraft | null>(null)
 
   draftRef.current = draft
+
+  // 换题时回到第一条用例（不同题的用例数不同，别停在越界下标上）
+  const selectedQuestionId = selection.kind === 'question' ? selection.id : ''
+  useEffect(() => {
+    setCaseIndex(0)
+  }, [selectedQuestionId])
 
   const scores = useMemo(() => (draft !== null ? computeScores(draft) : null), [draft])
   const issues = useMemo(() => (draft !== null && screen === 'editor' ? checkDraft(draft) : []), [draft, screen])
@@ -372,7 +388,10 @@ function AppInner(): React.JSX.Element {
       const targets = indexes ?? spec.cases.map((_, index) => index)
       /** 生成期间用例被改过就丢弃结果（不按下标错位回填） */
       const signature = JSON.stringify(spec.cases.map((item) => [item.name, item.stdin]))
-      const overwritten = targets.filter((index) => spec.cases[index]?.expectedStdout !== undefined).length
+      const overwritten = targets.filter(
+        (index) =>
+          spec.cases[index]?.expect !== 'no-crash' && spec.cases[index]?.expectedStdout !== undefined,
+      ).length
 
       setGenFailures(null)
       setGenerating({ subId, total: targets.length, done: 0 })
@@ -407,21 +426,36 @@ function AppInner(): React.JSX.Element {
           return
         }
 
-        const ok = result.results.filter((item) => item.ok)
-        const failed = result.results.filter((item) => !item.ok)
-        if (ok.length > 0) {
-          apply(applyCaseOutputs(latest, subId, ok.map((item) => ({ index: item.index, stdout: item.stdout }))))
+        // 判过口径和客户端一致：崩溃 / 超时 / 内存 / 被停 / 输出超限 → 失败；
+        // 普通非零退出码不影响；no-crash 用例只验"没崩"，不写期望输出。
+        const written: Array<{ index: number; stdout: string }> = []
+        const failures: Record<number, string> = {}
+        let noCrashPassed = 0
+        for (const item of result.results) {
+          const exit = describeExit(item.exitCode, item.stopReason)
+          const hardFail =
+            exit.kind === 'crash' ||
+            exit.kind === 'timeout' ||
+            exit.kind === 'killed' ||
+            exit.kind === 'truncated' ||
+            exit.kind === 'memory'
+          if (hardFail) {
+            failures[item.index] = exit.label
+            continue
+          }
+          if (spec.cases[item.index]?.expect === 'no-crash') {
+            noCrashPassed += 1
+            continue
+          }
+          written.push({ index: item.index, stdout: item.stdout })
         }
-        if (failed.length > 0) {
-          setGenFailures({
-            subId,
-            failures: Object.fromEntries(failed.map((item) => [item.index, item.message ?? '失败'])),
-          })
-        }
+        if (written.length > 0) apply(applyCaseOutputs(latest, subId, written))
+        if (Object.keys(failures).length > 0) setGenFailures({ subId, failures })
 
-        const parts = [`已生成 ${ok.length} 条`]
+        const parts = [`已生成 ${written.length} 条`]
+        if (noCrashPassed > 0) parts.push(`${noCrashPassed} 条只验了不崩溃`)
         if (overwritten > 0) parts.push(`覆盖 ${overwritten} 条`)
-        if (failed.length > 0) parts.push(`${failed.length} 条失败`)
+        if (Object.keys(failures).length > 0) parts.push(`${Object.keys(failures).length} 条失败`)
         setToast(parts.join('，'))
       } catch (error) {
         setToast(`生成失败：${error instanceof Error ? error.message : String(error)}`)
@@ -602,6 +636,7 @@ function AppInner(): React.JSX.Element {
       ? ''
       : [exported.files.paper, exported.files.answer]
           .filter((name): name is string => name !== undefined)
+          .map(fileNameOf)
           .join(' + ')
   const exportLine =
     exported === null
@@ -699,6 +734,8 @@ function AppInner(): React.JSX.Element {
               draft={draft}
               questionId={selection.id}
               scores={scores as Scores}
+              selectedCase={caseIndex}
+              onSelectCase={setCaseIndex}
               onChange={apply}
               onToast={setToast}
               generation={generating}
@@ -710,7 +747,17 @@ function AppInner(): React.JSX.Element {
             />
           )}
         </main>
-        {showPreview ? <Preview draft={draft} questionId={selection.id} /> : null}
+        {showPreview ? (
+          <RightPanel
+            draft={draft}
+            questionId={selection.kind === 'question' ? selection.id : null}
+            tab={rightTab}
+            onTab={setRightTab}
+            caseIndex={caseIndex}
+            onCaseIndex={setCaseIndex}
+            onChange={apply}
+          />
+        ) : null}
       </div>
 
       <footer className="bottombar">

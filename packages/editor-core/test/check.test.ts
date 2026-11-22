@@ -48,7 +48,7 @@ test('check：选择题至少 2 个选项、正确答案至少 1 个', () => {
   assert.ok(issues.some((issue) => issue.path === 'sections[0].questions[0].subs[0].key.correct'))
 })
 
-test('check：用例的期望输出不能是 undefined', () => {
+test('check：用例的期望输出不能是 undefined（stdout 模式）', () => {
   let draft = validDraft()
   draft = updateSub(draft, 'q2-1', (sub) => {
     if (sub.spec.kind !== 'code') return sub
@@ -62,6 +62,27 @@ test('check：用例的期望输出不能是 undefined', () => {
   })
   const issues = checkDraft(draft)
   assert.ok(issues.some((issue) => issue.path === 'sections[1].questions[0].subs[0].spec.cases[0]'))
+})
+
+test('check：no-crash 用例不要求填期望输出', () => {
+  let draft = validDraft()
+  draft = updateSub(draft, 'q2-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        cases: sub.spec.cases.map((item, index) =>
+          index === 0 ? { ...item, expectedStdout: undefined, expect: 'no-crash' as const } : item,
+        ),
+      },
+    }
+  })
+  const issues = checkDraft(draft)
+  assert.equal(
+    issues.filter((issue) => issue.path.startsWith('sections[1].questions[0].subs[0].spec.cases[0]')).length,
+    0,
+  )
 })
 
 test('check：编程小问不能设手动分（分数由用例决定）', () => {
