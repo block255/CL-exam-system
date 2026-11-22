@@ -567,28 +567,13 @@ function SectionPane({
   return (
     <div className="pane">
       <div className="pane-head">
-        <h2>
-          第 {index + 1} 阶段 <span className="muted">{section.access === 'gate' ? '门控段' : '开放段'}</span>
-        </h2>
+        <h2>第 {index + 1} 阶段</h2>
       </div>
 
       <div className="form-grid">
         <label className="field">
           <span>阶段名</span>
           <input value={section.title} onChange={(event) => patch({ title: event.target.value })} />
-        </label>
-
-        <label className="field">
-          <span>访问控制</span>
-          <select
-            value={section.access}
-            disabled={first}
-            onChange={(event) => patch({ access: event.target.value as 'open' | 'gate' })}
-          >
-            <option value="open">开放（整段随时可改）</option>
-            <option value="gate">门控（进入后前面的段只读）</option>
-          </select>
-          {first ? <small className="hint">第一个区段不能是门控段</small> : null}
         </label>
 
         <label className="field">

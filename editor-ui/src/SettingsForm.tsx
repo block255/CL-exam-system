@@ -121,7 +121,7 @@ export function SettingsForm({
           <input type="checkbox" checked={policy.gate} onChange={(event) => setPolicy('gate', event.target.checked)} />
           <span>
             <strong>阶段门控</strong>
-            <small>可在第一道编程题前设一道门；学生确认后，前面的段只读。</small>
+            <small>可在任意一段前加一道门：没过门之前，这一段和后面的题都进不去；过门之后，前面的段只读。</small>
           </span>
         </label>
 

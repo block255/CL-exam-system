@@ -93,7 +93,7 @@ export function LeftTree({
             >
               <span className="tree-caret">▾</span>
               <span className="tree-title">{section.title.trim() === '' ? '未命名阶段' : section.title}</span>
-              {section.access === 'gate' ? <span className="tag gate">门控</span> : null}
+              {draft.policy.gate && section.access === 'gate' ? <span className="tag gate">阶段门</span> : null}
               <span className="tree-score">{scores.sections[section.id] ?? section.score} 分</span>
             </button>
 
@@ -172,18 +172,20 @@ export function LeftTree({
                 >
                   下移
                 </button>
-                {menuSectionIndex > 0 ? (
+                {draft.policy.gate && menuSectionIndex > 0 ? (
                   <button
                     type="button"
                     onClick={() => {
+                      const adding = menuSection.access !== 'gate'
                       onChange(updateSection(draft, menuSection.id, (section) => ({
                         ...section,
                         access: section.access === 'gate' ? 'open' : 'gate',
                       })))
+                      onToast(adding ? '已添加阶段门' : '已删除阶段门')
                       closeMenu()
                     }}
                   >
-                    {menuSection.access === 'gate' ? '改为开放段' : '改为门控段'}
+                    {menuSection.access === 'gate' ? '删除阶段门' : '添加阶段门'}
                   </button>
                 ) : null}
                 <button
