@@ -85,8 +85,9 @@
       "id": "editor",
       "name": "试卷编辑器",
       "group": "editor",
-      "hint": "还没实现（三份设计已就绪）",
-      "implemented": false
+      "hint": "绿色目录里的 exe（先跑 scripts/pack_editor.ps1）；数据在它自己的 data 目录下",
+      "kind": "exe",
+      "entry": "${RUN}/editor-dist/HUST-Exam-Editor.exe"
     }
   ],
   "stack": ["server", "engine", "web"],

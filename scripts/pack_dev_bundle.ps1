@@ -7,13 +7,14 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipRuntime   # 复用运行时，只换应用
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipBuild     # 复用前端产物
 #
-# 包内形状（现在是这四个目录；editor / grader 实现后再加）：
+# 包内形状（现在是这五个目录；grader 实现后再加）：
 #
 #   hust-exam-dev\
 #   ├─ console\     控制台（壳 + 后端 + 页面）           ← pack_console.ps1
 #   ├─ client\      客户端正常版（工具链**真拷贝**）      ← pack_client.ps1 -CopyTools
 #   ├─ client-debug\ 客户端 debug 版（策略面板 + 退出全屏锁定）← pack_client.ps1 -CopyTools -Edition debug
 #   ├─ server\      服务端（管理端壳 + 页面 + 后端）      ← pack_admin.ps1
+#   ├─ editor\      试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）← pack_editor.ps1
 #   ├─ samples\     样卷与名单
 #   ├─ start-console.cmd
 #   └─ README.txt
@@ -56,6 +57,7 @@ $consoleDir = Join-Path $OutDir 'console'
 $clientDir = Join-Path $OutDir 'client'
 $clientDebugDir = Join-Path $OutDir 'client-debug'
 $serverDir = Join-Path $OutDir 'server'
+$editorDir = Join-Path $OutDir 'editor'
 $samplesDir = Join-Path $OutDir 'samples'
 
 $runtimeArg = @{}
@@ -69,23 +71,29 @@ Write-Host "[bundle] 目标 $OutDir"
 # 开关一律用**哈希式** splat：数组式会把 '-CopyTools' 这类字符串当成前一个参数的**值**
 # （2026-11-19 实测：`& x.ps1 @('-OutDir','p','-CopyTools')` 里 $OutDir 变成 '-OutDir'，
 #  产物写进了仓库里一个叫 `-OutDir\` 的目录，413 MB —— 是自检当场抓出来的）。
-Step '1/3 控制台（壳 + 后端 + 页面）'
+Step '1/4 控制台（壳 + 后端 + 页面）'
 & (Join-Path $PSScriptRoot 'pack_console.ps1') -OutDir $consoleDir -NoShortcut @runtimeArg
 
-Step '2/3 客户端（正常版，工具链真拷贝 —— junction 搬走会断链）'
+Step '2/4 客户端（正常版，工具链真拷贝 —— junction 搬走会断链）'
 & (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDir -CopyTools @clientArg
 
 # debug 版**总是重新构建**：前端与壳的产物是按版本编出来的，复用正常版那就是发错包
 # （自检里那条"分发版搜不到面板标记"会当场把它拦下）。代价是工具链要拷第二份（约 400 MB）。
-Step '2b/3 客户端（debug 版：策略面板 + 退出全屏锁定 + 留痕）'
+Step '2b/4 客户端（debug 版：策略面板 + 退出全屏锁定 + 留痕）'
 & (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDebugDir -CopyTools -Edition debug
 
-Step '3/3 服务端（管理端壳 + 页面 + 后端单文件）'
+Step '3/4 服务端（管理端壳 + 页面 + 后端单文件）'
 & (Join-Path $PSScriptRoot 'pack_admin.ps1') -OutDir $serverDir -NoShortcut @runtimeArg
+
+# 参考解要编译器；工具链真拷贝（junction 指回开发机，搬走就断链）
+Step '4/4 试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）'
+$editorArgs = @{}
+if ($SkipBuild) { $editorArgs['SkipBuild'] = $true }
+& (Join-Path $PSScriptRoot 'pack_editor.ps1') -OutDir $editorDir @editorArgs
 
 # ── 2. 样卷与名单 ──────────────────────────────────────
 if (-not $SkipSamples) {
-  Step '4/4 样卷与名单（让人拿到包就能跑通一场考试）'
+  Step '5/5 样卷与名单（让人拿到包就能跑通一场考试）'
   New-Item -ItemType Directory -Force -Path $samplesDir | Out-Null
   $samples = @(
     'sample-cpp-paper.json',
@@ -150,7 +158,14 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
  客户端    %LOCALAPPDATA%\hust-exam\
  控制台    %LOCALAPPDATA%\hust-exam-console\   （日志）
  管理端    server\data\、server\profile\
+ 编辑器    editor\data\        上次打开/导出目录、窗口位置、参考解临时工作区
  **拷走整个文件夹 = 带走数据。**
+
+试卷编辑器
+----------------
+ 控制台点「试卷编辑器」；或在资源管理器里双击 editor\start-editor.cmd。
+ 它只出卷（paper.json + answer.json），不联网；老师的草稿与产物在对话框里自己选目录。
+ 参考解生成期望输出用的是包里自带的 MinGW（editor\resources\tools），不需要另装编译器。
 
 两个客户端版本
 ----------------
@@ -162,7 +177,7 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
 这一版没有的东西（别当成坏了）
 ----------------
  · 补全 / 悬停 / 跳转：要 C/C++ 与 Python 的语言服务（clangd / pyright 已在包内），
- · 判题器、试卷编辑器（代码为零，各有设计）
+ · 判题器（代码为零，设计已就绪）
  · 首页的「检查更新」按钮
 
 出问题看哪里
@@ -182,7 +197,8 @@ $exes = @(
   @{ Path = (Join-Path $consoleDir 'runtime\HUST-Exam-Console.exe'); What = '控制台壳' },
   @{ Path = (Join-Path $clientDir 'HUST-Exam-Client.exe'); What = '客户端入口' },
   @{ Path = (Join-Path $clientDebugDir 'HUST-Exam-Client-Debug.exe'); What = '客户端 debug 版入口' },
-  @{ Path = (Join-Path $serverDir 'runtime\HUST-Exam-Admin.exe'); What = '服务端（管理端）壳' }
+  @{ Path = (Join-Path $serverDir 'runtime\HUST-Exam-Admin.exe'); What = '服务端（管理端）壳' },
+  @{ Path = (Join-Path $editorDir 'HUST-Exam-Editor.exe'); What = '试卷编辑器入口' }
 )
 foreach ($item in $exes) {
   if (-not (Test-Path -LiteralPath $item.Path)) { $fail.Add("缺少$($item.What)：$($item.Path)") }
@@ -214,6 +230,25 @@ if (-not (Test-Path -LiteralPath $gcc)) {
   }
 }
 
+# 试卷编辑器：参考解要编译器、要语言包与 prelude（运行期按磁盘读），并且工具链不能是 junction
+$editorGcc = Join-Path $editorDir 'resources\tools\mingw\bin\gcc.exe'
+if (-not (Test-Path -LiteralPath $editorGcc)) {
+  $fail.Add("编辑器包里没有编译器：$editorGcc")
+} else {
+  $attrs = (Get-Item -LiteralPath (Join-Path $editorDir 'resources\tools\mingw')).Attributes
+  if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+    $fail.Add('编辑器包的 tools\mingw 是目录联接（junction），搬走就断链')
+  }
+}
+foreach ($extra in @('languages\c.json', 'runtime\stdio-unbuffered.h')) {
+  $path = Join-Path $editorDir "resources\runner-core\$extra"
+  if (-not (Test-Path -LiteralPath $path)) { $fail.Add("编辑器包缺 runner-core 资源：$path") }
+}
+foreach ($extra in @('resources\app\main.cjs', 'resources\app\reference-worker.mjs', 'resources\app\ui\index.html', 'start-editor.cmd')) {
+  $path = Join-Path $editorDir $extra
+  if (-not (Test-Path -LiteralPath $path)) { $fail.Add("编辑器包缺文件：$path") }
+}
+
 # 零本机路径：文本产物里不许出现盘符
 $textArtifacts = @(
   (Join-Path $consoleDir 'app\config.json'),
@@ -221,6 +256,8 @@ $textArtifacts = @(
   (Join-Path $consoleDir 'start-console.cmd'),
   (Join-Path $serverDir 'start-admin.cmd'),
   (Join-Path $serverDir 'app\server\server.mjs'),
+  (Join-Path $editorDir 'start-editor.cmd'),
+  (Join-Path $editorDir 'resources\app\package.json'),
   (Join-Path $OutDir 'start-console.cmd')
 )
 foreach ($file in $textArtifacts) {
