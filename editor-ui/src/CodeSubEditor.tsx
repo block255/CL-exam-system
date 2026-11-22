@@ -9,6 +9,7 @@ import {
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
+import { isDesktop } from './bridge'
 import { MonacoEditor } from './MonacoEditor'
 
 export interface CodeSubEditorProps {
@@ -18,6 +19,12 @@ export interface CodeSubEditorProps {
   scores: Scores
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
+  /** 只有正在跑参考解的小问拿得到非 null（父组件已按 subId 过滤） */
+  generation: { subId: string; total: number; done: number } | null
+  /** 上一次生成里失败的用例：下标 → 原因 */
+  genFailures?: Record<number, string>
+  onGenerate: (subId: string, indexes?: number[]) => void
+  onCancelGenerate: () => void
 }
 
 function extOf(language: string): string {
@@ -42,10 +49,30 @@ export function CodeSubEditor({
   sub,
   scores,
   onChange,
+  generation,
+  genFailures,
+  onGenerate,
+  onCancelGenerate,
 }: CodeSubEditorProps): React.JSX.Element | null {
   if (sub.spec.kind !== 'code') return null
   const spec = sub.spec
   const ext = extOf(spec.language)
+  const reference = spec.reference
+  const referenceReady =
+    reference !== undefined &&
+    reference.files.length > 0 &&
+    reference.files.some((file) => file.path === reference.entryFile)
+  const canGenerate = isDesktop && referenceReady && spec.cases.length > 0
+  const running = generation !== null
+  const generateTitle = !isDesktop
+    ? '在桌面程序里才能生成'
+    : reference === undefined
+      ? '先写一份参考解'
+      : !referenceReady
+        ? '参考解至少一个文件，且入口在文件里'
+        : spec.cases.length === 0
+          ? '先添加用例'
+          : '编译参考解，逐条跑用例并把输出填进「期望输出」'
 
   const patch = (next: Partial<DraftCodeSpec>): void => {
     onChange(
@@ -174,9 +201,14 @@ export function CodeSubEditor({
           <button type="button" onClick={() => onChange(addCase(draft, sub.id))}>
             ＋ 添加用例
           </button>
-          <button type="button" disabled title="接 runner 后可用">
-            用参考解生成期望输出
+          <button type="button" disabled={!canGenerate || running} title={generateTitle} onClick={() => onGenerate(sub.id)}>
+            {running ? `生成中… ${generation?.done ?? 0}/${generation?.total ?? 0}` : '用参考解生成期望输出'}
           </button>
+          {running ? (
+            <button className="ghost" type="button" onClick={onCancelGenerate}>
+              取消
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -188,61 +220,75 @@ export function CodeSubEditor({
           <span>期望输出</span>
           <span>分值</span>
           <span />
+          <span />
         </div>
-        {spec.cases.map((item, index) => (
-          <div className="case-row" key={`${sub.id}-${index}`}>
-            <label className="check-inline" title="勾选 = 学生考试时能看到/能跑">
+        {spec.cases.map((item, index) => {
+          const failure = genFailures?.[index]
+          return (
+            <div className="case-row" key={`${sub.id}-${index}`}>
+              <label className="check-inline" title="勾选 = 学生考试时能看到/能跑">
+                <input
+                  type="checkbox"
+                  checked={item.visible}
+                  onChange={(event) =>
+                    patch({
+                      cases: spec.cases.map((current, i) => (i === index ? { ...current, visible: event.target.checked } : current)),
+                    })
+                  }
+                />
+              </label>
               <input
-                type="checkbox"
-                checked={item.visible}
+                value={item.name}
+                onChange={(event) =>
+                  patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, name: event.target.value } : current)) })
+                }
+              />
+              <input
+                value={item.stdin}
+                placeholder="支持 \n"
+                onChange={(event) =>
+                  patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, stdin: event.target.value } : current)) })
+                }
+              />
+              <textarea
+                rows={2}
+                value={item.expectedStdout ?? ''}
+                placeholder={failure !== undefined ? `失败：${failure}` : '未填'}
+                title={failure ?? undefined}
                 onChange={(event) =>
                   patch({
-                    cases: spec.cases.map((current, i) => (i === index ? { ...current, visible: event.target.checked } : current)),
+                    cases: spec.cases.map((current, i) =>
+                      i === index ? { ...current, expectedStdout: event.target.value } : current,
+                    ),
                   })
                 }
               />
-            </label>
-            <input
-              value={item.name}
-              onChange={(event) =>
-                patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, name: event.target.value } : current)) })
-              }
-            />
-            <input
-              value={item.stdin}
-              placeholder="支持 \n"
-              onChange={(event) =>
-                patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, stdin: event.target.value } : current)) })
-              }
-            />
-            <textarea
-              rows={2}
-              value={item.expectedStdout ?? ''}
-              placeholder="未填"
-              onChange={(event) =>
-                patch({
-                  cases: spec.cases.map((current, i) =>
-                    i === index ? { ...current, expectedStdout: event.target.value } : current,
-                  ),
-                })
-              }
-            />
-            <input
-              className="score-mini"
-              type="number"
-              min={0}
-              value={item.manualScore ?? ''}
-              placeholder={`自动 ${scores.cases[`${sub.id}#${index}`] ?? 0}`}
-              onChange={(event) => {
-                const raw = event.target.value
-                onChange(setCaseScore(draft, sub.id, index, raw === '' ? undefined : Math.max(0, Math.round(Number(raw)))))
-              }}
-            />
-            <button className="ghost" type="button" onClick={() => onChange(removeCase(draft, sub.id, index))}>
-              删
-            </button>
-          </div>
-        ))}
+              <input
+                className="score-mini"
+                type="number"
+                min={0}
+                value={item.manualScore ?? ''}
+                placeholder={`自动 ${scores.cases[`${sub.id}#${index}`] ?? 0}`}
+                onChange={(event) => {
+                  const raw = event.target.value
+                  onChange(setCaseScore(draft, sub.id, index, raw === '' ? undefined : Math.max(0, Math.round(Number(raw)))))
+                }}
+              />
+              <button
+                className="ghost"
+                type="button"
+                disabled={!canGenerate || running}
+                title={generateTitle}
+                onClick={() => onGenerate(sub.id, [index])}
+              >
+                生成
+              </button>
+              <button className="ghost" type="button" onClick={() => onChange(removeCase(draft, sub.id, index))}>
+                删
+              </button>
+            </div>
+          )
+        })}
       </div>
 
       <label className="switch-row">
@@ -299,9 +345,6 @@ export function CodeSubEditor({
                 ))}
               </select>
             </label>
-            <button type="button" disabled title="接 runner 后可用">
-              用参考解生成全部期望输出
-            </button>
           </div>
         </div>
       ) : null}

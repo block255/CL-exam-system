@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { BuildDiagnostic } from '@hust-exam/shared'
 import {
   addQuestion,
+  applyCaseOutputs,
   checkDraft,
   computeScores,
+  findSub,
   moveSection,
   newDraft,
   removeSection,
@@ -41,6 +44,15 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+/** 编译诊断 → 问题弹窗里的行（与导出校验共用同一个弹窗） */
+function diagnosticsAsIssues(diagnostics: BuildDiagnostic[]): Issue[] {
+  if (diagnostics.length === 0) return [{ path: '', message: '没有更细的诊断信息' }]
+  return diagnostics.map((item) => ({
+    path: item.file === '' ? (item.line > 0 ? `第 ${item.line} 行` : '（编译输出）') : `${item.file}:${item.line}`,
+    message: `${item.severity === 'error' ? '错误' : item.severity === 'warning' ? '警告' : '提示'}：${item.message}`,
+  }))
+}
+
 export default function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('home')
   const [draft, setDraft] = useState<PaperDraft | null>(null)
@@ -64,6 +76,10 @@ export default function App(): React.JSX.Element {
     summary: ExportSummary
   } | null>(null)
   const [exporting, setExporting] = useState(false)
+  /** 正在跑参考解的编程小问与进度；null = 没在跑 */
+  const [generating, setGenerating] = useState<{ subId: string; total: number; done: number } | null>(null)
+  /** 上一次生成里失败的用例（下标 → 原因） */
+  const [genFailures, setGenFailures] = useState<{ subId: string; failures: Record<number, string> } | null>(null)
   /** 保存排队：自动保存与「保存并退出」可能撞在一起，排队而不是丢掉 */
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   /** 最新草稿的引用：旧保存完成时不能把新改动误标成"已存" */
@@ -135,6 +151,16 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     bridge?.setDirty(dirty)
   }, [dirty])
+
+  // 参考解生成的逐条进度；终态（结果/取消/失败）由 generateExpected 的返回值处理
+  useEffect(() => {
+    const api = bridge
+    if (api === undefined) return
+    return api.onReferenceProgress((progress) => {
+      if (progress.phase !== 'case') return
+      setGenerating((current) => (current === null ? current : { ...current, done: progress.done }))
+    })
+  }, [])
 
   // Ctrl+S：没路径时走另存为；Ctrl+Shift+S 总是另存为
   useEffect(() => {
@@ -279,6 +305,85 @@ export default function App(): React.JSX.Element {
       }
     },
     [draft, exporting, issues, path, saveNow, saveWith],
+  )
+
+  const generateExpected = useCallback(
+    async (subId: string, indexes?: number[]): Promise<void> => {
+      const api = bridge
+      const current = draftRef.current
+      if (api === undefined || current === null) return
+      if (generating !== null) {
+        setToast('已经在生成参考解，等它结束或先取消')
+        return
+      }
+
+      const found = findSub(current, subId)
+      if (found === undefined || found.sub.spec.kind !== 'code') {
+        setToast('这个小问没有参考解')
+        return
+      }
+      const spec = found.sub.spec
+      const targets = indexes ?? spec.cases.map((_, index) => index)
+      /** 生成期间用例被改过就丢弃结果（不按下标错位回填） */
+      const signature = JSON.stringify(spec.cases.map((item) => [item.name, item.stdin]))
+      const overwritten = targets.filter((index) => spec.cases[index]?.expectedStdout !== undefined).length
+
+      setGenFailures(null)
+      setGenerating({ subId, total: targets.length, done: 0 })
+      try {
+        const result = await api.generateReference({
+          draft: current,
+          subId,
+          ...(indexes !== undefined ? { indexes } : {}),
+        })
+
+        if (result.status === 'failed') {
+          setIssueDialog({
+            title: '参考解没跑起来',
+            subtitle: result.message,
+            issues: diagnosticsAsIssues(result.diagnostics),
+          })
+          return
+        }
+        if (result.status === 'canceled') {
+          setToast('已取消，没有写入')
+          return
+        }
+
+        const latest = draftRef.current
+        const after = latest === null ? undefined : findSub(latest, subId)
+        const afterSignature =
+          after?.sub.spec.kind === 'code'
+            ? JSON.stringify(after.sub.spec.cases.map((item) => [item.name, item.stdin]))
+            : undefined
+        if (latest === null || afterSignature !== signature) {
+          setToast('生成期间用例被改过，结果已丢弃')
+          return
+        }
+
+        const ok = result.results.filter((item) => item.ok)
+        const failed = result.results.filter((item) => !item.ok)
+        if (ok.length > 0) {
+          apply(applyCaseOutputs(latest, subId, ok.map((item) => ({ index: item.index, stdout: item.stdout }))))
+        }
+        if (failed.length > 0) {
+          setGenFailures({
+            subId,
+            failures: Object.fromEntries(failed.map((item) => [item.index, item.message ?? '失败'])),
+          })
+        }
+
+        const parts = [`已生成 ${ok.length} 条`]
+        if (overwritten > 0) parts.push(`覆盖 ${overwritten} 条`)
+        if (failed.length > 0) parts.push(`${failed.length} 条失败`)
+        setToast(parts.join('，'))
+      } catch (error) {
+        setToast(`生成失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        setGenerating(null)
+      }
+    },
+    [apply, generating],
   )
 
   const dialogs = (
@@ -478,7 +583,7 @@ export default function App(): React.JSX.Element {
           )}
           <button
             type="button"
-            disabled={!isDesktop || exporting}
+            disabled={!isDesktop || exporting || generating !== null}
             onClick={() => void exportNow('paper')}
             title={isDesktop ? '导出 paper.json（发给学生的那份）' : '在桌面程序里才能导出'}
           >
@@ -486,7 +591,7 @@ export default function App(): React.JSX.Element {
           </button>
           <button
             type="button"
-            disabled={!isDesktop || exporting}
+            disabled={!isDesktop || exporting || generating !== null}
             onClick={() => void exportNow('answer')}
             title={isDesktop ? '导出 answer.json（只给判题器）' : '在桌面程序里才能导出'}
           >
@@ -522,6 +627,12 @@ export default function App(): React.JSX.Element {
               scores={scores as Scores}
               onChange={apply}
               onToast={setToast}
+              generation={generating}
+              genFailureState={genFailures}
+              onGenerate={(subId, indexes) => void generateExpected(subId, indexes)}
+              onCancelGenerate={() => {
+                void bridge?.cancelReference()
+              }}
             />
           )}
         </main>
@@ -531,6 +642,7 @@ export default function App(): React.JSX.Element {
       <footer className="bottombar">
         <span>
           {draft.sections.length} 区段 · {questionCount} 题 · 满分 {scores?.total ?? 0} · 用例 {caseCount} 条
+          {generating !== null ? ` · 参考解生成中 ${generating.done}/${generating.total}` : ''}
         </span>
         <span className="muted">{saveState}</span>
       </footer>

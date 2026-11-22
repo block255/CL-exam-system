@@ -14,6 +14,13 @@ import {
   type PaperDraft,
 } from '@hust-exam/editor-core'
 
+// 题给的只读 main.c 与示例参考解（参考解只存草稿、不导出；正式版不会用示例卷）
+const MAIN_C =
+  '#include <stdio.h>\n#include "util.h"\n\nint main(void) {\n    char s[256];\n    if (scanf("%255s", s) != 1) return 0;\n    printf("%d\\n", count_upper(s));\n    return 0;\n}\n'
+const UTIL_H = '#pragma once\nint count_upper(const char *s);\n'
+const COUNT_UPPER_C =
+  '#include "util.h"\n\nint count_upper(const char *s) {\n    int n = 0;\n    for (; *s != \'\\0\'; ++s) {\n        if (*s >= \'A\' && *s <= \'Z\') ++n;\n    }\n    return n;\n}\n'
+
 export function demoDraft(): PaperDraft {
   let draft = newDraft({ title: '2026 春 C 语言期中上机考试', durationMin: 120 })
 
@@ -94,21 +101,24 @@ export function demoDraft(): PaperDraft {
         language: 'c',
         entryFile: 'main.c',
         files: [
-          {
-            path: 'main.c',
-            content:
-              '#include <stdio.h>\n#include "util.h"\n\nint main(void) {\n    char s[256];\n    if (scanf("%255s", s) != 1) return 0;\n    printf("%d\\n", count_upper(s));\n    return 0;\n}\n',
-            role: 'readonly',
-          },
-          { path: 'util.h', content: '#pragma once\nint count_upper(const char *s);\n', role: 'readonly' },
+          { path: 'main.c', content: MAIN_C, role: 'readonly' },
+          { path: 'util.h', content: UTIL_H, role: 'readonly' },
           { path: 'count_upper.c', content: '', role: 'editable' },
         ],
         cases: [
           { name: '样例 1', stdin: 'AbC123dE\n', expectedStdout: '3\n', visible: true },
           { name: '样例 2', stdin: 'hello\n', expectedStdout: '0\n', visible: true },
-          { name: '用例 3', stdin: '\n', expectedStdout: '0\n', visible: false },
+          { name: '用例 3', stdin: '\n', expectedStdout: '', visible: false },
           { name: '用例 4', stdin: 'aA1Bb\n', expectedStdout: '2\n', visible: false },
         ],
+        reference: {
+          entryFile: 'main.c',
+          files: [
+            { path: 'main.c', content: MAIN_C, role: 'editable' },
+            { path: 'util.h', content: UTIL_H, role: 'editable' },
+            { path: 'count_upper.c', content: COUNT_UPPER_C, role: 'editable' },
+          ],
+        },
       },
     }
   })

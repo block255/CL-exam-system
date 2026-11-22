@@ -23,6 +23,12 @@ export interface QuestionEditorProps {
   scores: Scores
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
+  /** 当前小问的参考解生成进度（只对编程小问有意义） */
+  generation?: { subId: string; total: number; done: number } | null
+  /** 上一次生成里失败的用例（带小问 id，避免把别的题的失败标到这道题上） */
+  genFailureState?: { subId: string; failures: Record<number, string> } | null
+  onGenerate: (subId: string, indexes?: number[]) => void
+  onCancelGenerate: () => void
 }
 
 export function QuestionEditor({
@@ -31,6 +37,10 @@ export function QuestionEditor({
   scores,
   onChange,
   onToast,
+  generation = null,
+  genFailureState = null,
+  onGenerate,
+  onCancelGenerate,
 }: QuestionEditorProps): React.JSX.Element {
   const found = findQuestion(draft, questionId)
   if (found === null) return <div className="pane">题目不存在</div>
@@ -180,6 +190,10 @@ export function QuestionEditor({
             scores={scores}
             onChange={onChange}
             onToast={onToast}
+            generation={generation !== null && generation.subId === sub.id ? generation : null}
+            genFailures={genFailureState !== null && genFailureState.subId === sub.id ? genFailureState.failures : undefined}
+            onGenerate={onGenerate}
+            onCancelGenerate={onCancelGenerate}
           />
         ))}
       </div>
@@ -195,6 +209,10 @@ function SubEditor({
   scores,
   onChange,
   onToast,
+  generation,
+  genFailures,
+  onGenerate,
+  onCancelGenerate,
 }: {
   draft: PaperDraft
   question: DraftQuestion
@@ -203,6 +221,10 @@ function SubEditor({
   scores: Scores
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
+  generation: { subId: string; total: number; done: number } | null
+  genFailures?: Record<number, string>
+  onGenerate: (subId: string, indexes?: number[]) => void
+  onCancelGenerate: () => void
 }): React.JSX.Element {
   const computed = scores.subs[sub.id] ?? 0
   const kindLabel = sub.spec.kind === 'choice' ? '选择题' : sub.spec.kind === 'blank' ? '填空题' : '编程题'
@@ -266,6 +288,10 @@ function SubEditor({
           scores={scores}
           onChange={onChange}
           onToast={onToast}
+          generation={generation}
+          genFailures={genFailures}
+          onGenerate={onGenerate}
+          onCancelGenerate={onCancelGenerate}
         />
       ) : null}
     </div>

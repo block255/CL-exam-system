@@ -9,6 +9,7 @@
  * （`app/src/shell.ts` 的 ShellBridge 与 `desktop/src/preload.ts`）的做法，
  * 这点重复换来"预加载脚本不依赖主进程代码"。改一边记得改另一边。
  */
+import type { BuildDiagnostic, StopReason } from '@hust-exam/shared'
 import type { Delivery, Issue, PaperDraft } from '@hust-exam/editor-core'
 
 export type OpenDraftResult =
@@ -60,12 +61,46 @@ export interface AppInfo {
   dataRoot: string
 }
 
+// ── 参考解生成期望输出（形状与 editor-shell/src/ipc.ts 一一对应）──
+
+export interface CaseResult {
+  index: number
+  ok: boolean
+  /** 归一化后的 stdout */
+  stdout: string
+  exitCode: number | null
+  stopReason: StopReason
+  durationMs: number
+  message?: string
+}
+
+export interface ReferenceRequest {
+  draft: PaperDraft
+  subId: string
+  /** 不传 = 生成全部用例；传了 = 只生成这几条（下标） */
+  indexes?: number[]
+}
+
+export type ReferenceResult =
+  | { status: 'generated'; results: CaseResult[] }
+  | { status: 'canceled' }
+  | { status: 'failed'; message: string; diagnostics: BuildDiagnostic[] }
+
+export type ReferenceProgress =
+  | { phase: 'compiling' }
+  | { phase: 'compiled'; ok: boolean; durationMs: number; diagnostics: BuildDiagnostic[]; reason?: string }
+  | { phase: 'case'; index: number; ok: boolean; done: number; total: number; message?: string }
+
 export interface EditorBridge {
   appInfo(): Promise<AppInfo>
   openDraft(): Promise<OpenDraftResult>
   saveDraft(request: SaveDraftRequest): Promise<SaveDraftResult>
   saveDraftAs(request: SaveDraftRequest): Promise<SaveDraftResult>
   exportDraft(request: ExportDraftRequest): Promise<ExportResult>
+  /** 用参考解生成期望输出；进度走 `onReferenceProgress`，取消用 `cancelReference` */
+  generateReference(request: ReferenceRequest): Promise<ReferenceResult>
+  cancelReference(): Promise<void>
+  onReferenceProgress(listener: (progress: ReferenceProgress) => void): () => void
   /** 页面有没有没存下来的改动；壳据此决定关窗时要不要拦 */
   setDirty(dirty: boolean): void
   /** 关窗时选了「保存并退出」：壳让页面先存一次 */
