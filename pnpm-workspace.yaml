@@ -6,6 +6,7 @@ packages:
   - console-shell
   - admin-shell
   - admin-ui
+  - editor-ui
   - packages/*
 
 # ── 包仓库位置 ───────────────────────────────────────────────

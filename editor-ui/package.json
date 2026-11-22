@@ -1,0 +1,26 @@
+{
+  "name": "@hust-exam/editor-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "试卷编辑器页面（Vite + React）——三栏编辑、设定页、学生视角预览",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/editor-core": "workspace:*",
+    "@hust-exam/exam-ui": "workspace:*",
+    "@hust-exam/shared": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.7"
+  }
+}
