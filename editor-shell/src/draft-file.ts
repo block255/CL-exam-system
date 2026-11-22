@@ -38,6 +38,16 @@ export function ensureDraftExtension(path: string): string {
   return `${path}${DRAFT_SUFFIX}`
 }
 
+/** 交付物文件名：`<examId>-paper.json`（`产物与校验.md` §1） */
+export function paperFileName(examId: string): string {
+  return `${examId}-paper.json`
+}
+
+/** 交付物文件名：`<examId>-answer.json` */
+export function answerFileName(examId: string): string {
+  return `${examId}-answer.json`
+}
+
 /**
  * 原子写：先写同目录的临时文件，再改名覆盖。
  *

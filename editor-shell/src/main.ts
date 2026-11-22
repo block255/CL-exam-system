@@ -11,8 +11,9 @@
  *  3. 关窗先拦一次（脏了才拦）：直接放行等于让老师丢一天的工作。
  */
 import { app, BrowserWindow, dialog, ipcMain, type Event as ElectronEvent, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   applyWindowState,
@@ -25,11 +26,32 @@ import {
   secureWebPreferences,
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
-import { parseDraft, serializeDraft, type PaperDraft } from '@hust-exam/editor-core'
-import { ensureDraftExtension, suggestDraftFileName, writeTextAtomic } from './draft-file.ts'
+import {
+  build,
+  BuildError,
+  checkDraft,
+  computeScores,
+  isSameDelivery,
+  parseDraft,
+  serializeDraft,
+  verifyDelivery,
+  type BuiltFiles,
+  type Delivery,
+  type PaperDraft,
+} from '@hust-exam/editor-core'
+import {
+  answerFileName,
+  ensureDraftExtension,
+  paperFileName,
+  suggestDraftFileName,
+  writeTextAtomic,
+} from './draft-file.ts'
 import {
   CHANNELS,
   type AppInfo,
+  type ExportDraftRequest,
+  type ExportKind,
+  type ExportResult,
   type OpenDraftResult,
   type SaveDraftRequest,
   type SaveDraftResult,
@@ -119,6 +141,11 @@ function registerIpc(): void {
   ipcMain.handle(CHANNELS.saveDraftAs, async (event, request: unknown): Promise<SaveDraftResult> => {
     requireMainWindow(event)
     return saveDraft(request, true)
+  })
+
+  ipcMain.handle(CHANNELS.exportDraft, async (event, request: unknown): Promise<ExportResult> => {
+    requireMainWindow(event)
+    return exportDraft(request)
   })
 
   ipcMain.on(CHANNELS.dirty, (event, value: unknown) => {
@@ -226,6 +253,143 @@ async function saveDraft(request: unknown, forceDialog: boolean): Promise<SaveDr
 function rememberDir(dir: string): void {
   settings = { ...settings, lastDir: dir }
   writeSettings(dataRoot.dir, settings)
+}
+
+// ── 导出 ───────────────────────────────────────────────
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+function isExportRequest(value: unknown): value is ExportDraftRequest {
+  if (!isObject(value)) return false
+  if (value.kind !== 'paper' && value.kind !== 'answer' && value.kind !== 'both') return false
+  return isObject(value.draft)
+}
+
+/**
+ * 一份交付物：校验 → 生成 → 快照比对 → 选目录 → 写盘 → 读回自检（`产物与校验.md` §6）。
+ *
+ * 顺序不能反：`paperSha256` 是 **paper 文本的哈希**，所以先序列化 paper、再算哈希、
+ * 再拿它生成 answer。**快照比对放在选目录之前**——不配对时不该先让老师挑目录。
+ */
+async function exportDraft(request: unknown): Promise<ExportResult> {
+  if (!isExportRequest(request)) return { status: 'failed', message: '请求格式不对', issues: [] }
+  const draft = request.draft as PaperDraft
+  const kind: ExportKind = request.kind
+
+  // 1) 校验：不过就一个文件都不写
+  const issues = checkDraft(draft)
+  if (issues.length > 0) {
+    return { status: 'failed', message: `还差 ${issues.length} 项，改完再导`, issues }
+  }
+
+  // 2) 生成快照
+  let built: BuiltFiles
+  try {
+    built = await build(draft, { sha256, editorVersion: app.getVersion() })
+  } catch (error) {
+    if (error instanceof BuildError) {
+      return { status: 'failed', message: `校验没通过（${error.issues.length} 项）`, issues: error.issues }
+    }
+    return { status: 'failed', message: `生成失败：${errorText(error)}`, issues: [] }
+  }
+
+  // 3) 单导一份时先比对上次交付快照；不配对只给「两份一起重导」，别让人白挑目录
+  const snapshot = { paperSha256: built.answer.paperSha256, answerSha256: sha256(built.answerText) }
+  if (kind !== 'both' && !isSameDelivery(draft.delivery, snapshot)) {
+    return { status: 'blocked', message: '上次导出的文件是旧版，两份不配对。只能「两份一起重导」。' }
+  }
+
+  // 4) 选目录（记住上次）
+  if (win === null || win.isDestroyed()) return { status: 'canceled' }
+  const title =
+    kind === 'both' ? '选导出目录（试卷 + 答案一起）' : kind === 'paper' ? '选导出目录（试卷）' : '选导出目录（答案）'
+  const picked = await dialog.showOpenDialog(win, {
+    title,
+    properties: ['openDirectory', 'createDirectory'],
+    defaultPath: settings.exportDir ?? app.getPath('documents'),
+  })
+  const dir = picked.filePaths[0]
+  if (picked.canceled || dir === undefined) return { status: 'canceled' }
+
+  const delivery: Delivery = { ...snapshot, dir, at: new Date().toISOString() }
+
+  // 5) 写盘（失败就把已经写出去的删掉，不留半成品）
+  const paperPath = join(dir, paperFileName(draft.meta.examId))
+  const answerPath = join(dir, answerFileName(draft.meta.examId))
+  const written: string[] = []
+  try {
+    if (kind !== 'answer') {
+      await writeTextAtomic(paperPath, built.paperText)
+      written.push(paperPath)
+    }
+    if (kind !== 'paper') {
+      await writeTextAtomic(answerPath, built.answerText)
+      written.push(answerPath)
+    }
+  } catch (error) {
+    for (const path of written) {
+      try {
+        await rm(path, { force: true })
+      } catch {
+        /* 删不掉也不拦 */
+      }
+    }
+    return { status: 'failed', message: `写不进文件：${errorText(error)}`, issues: [] }
+  }
+
+  // 6) 读回来双向核对：抓"序列化不稳定"与"写盘时被改动"
+  let paperText = built.paperText
+  let answerText = built.answerText
+  try {
+    if (kind !== 'answer') paperText = await readFile(paperPath, 'utf8')
+    if (kind !== 'paper') answerText = await readFile(answerPath, 'utf8')
+  } catch (error) {
+    return { status: 'failed', message: `读回失败：${errorText(error)}`, issues: [] }
+  }
+
+  const verifyIssues = await verifyDelivery({ paperText, answerText }, { sha256 })
+  if (verifyIssues.length > 0) {
+    return {
+      status: 'failed',
+      message: '导出后自检没过：文件已保留，请把这两个文件发给开发者',
+      issues: verifyIssues,
+    }
+  }
+
+  // 7) 记目录与汇总
+  settings = { ...settings, exportDir: dir }
+  writeSettings(dataRoot.dir, settings)
+
+  const scores = computeScores(draft)
+  const questionCount = draft.sections.reduce((total, section) => total + section.questions.length, 0)
+  let caseCount = 0
+  for (const section of draft.sections) {
+    for (const question of section.questions) {
+      for (const sub of question.subs) {
+        if (sub.spec.kind === 'code') caseCount += sub.spec.cases.length
+      }
+    }
+  }
+
+  return {
+    status: 'exported',
+    dir,
+    files: {
+      ...(kind !== 'answer' ? { paper: paperPath } : {}),
+      ...(kind !== 'paper' ? { answer: answerPath } : {}),
+    },
+    delivery,
+    summary: {
+      examId: draft.meta.examId,
+      questionCount,
+      caseCount,
+      total: scores.total,
+      paperBytes: Buffer.byteLength(built.paperText, 'utf8'),
+      answerBytes: Buffer.byteLength(built.answerText, 'utf8'),
+    },
+  }
 }
 
 // ── 窗口与关窗 ─────────────────────────────────────────

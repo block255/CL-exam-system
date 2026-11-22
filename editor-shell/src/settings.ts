@@ -20,6 +20,8 @@ import { dirname, join } from 'node:path'
 export interface EditorSettings {
   /** 上次打开/保存文件的目录；下次对话框默认填它 */
   lastDir?: string
+  /** 上次导出的目录；导出对话框默认填它 */
+  exportDir?: string
 }
 
 export interface DataRoot {
@@ -55,7 +57,10 @@ export function resolveDataRoot(): DataRoot {
 export function readSettings(dataRoot: string): EditorSettings {
   try {
     const raw = JSON.parse(readFileSync(join(dataRoot, 'settings.json'), 'utf8')) as Partial<EditorSettings>
-    return typeof raw.lastDir === 'string' && raw.lastDir !== '' ? { lastDir: raw.lastDir } : {}
+    return {
+      ...(typeof raw.lastDir === 'string' && raw.lastDir !== '' ? { lastDir: raw.lastDir } : {}),
+      ...(typeof raw.exportDir === 'string' && raw.exportDir !== '' ? { exportDir: raw.exportDir } : {}),
+    }
   } catch {
     return {}
   }

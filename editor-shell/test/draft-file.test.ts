@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
-import { ensureDraftExtension, suggestDraftFileName, writeTextAtomic } from '../src/draft-file.ts'
+import { answerFileName, ensureDraftExtension, paperFileName, suggestDraftFileName, writeTextAtomic } from '../src/draft-file.ts'
 
 let dir = ''
 
@@ -64,6 +64,13 @@ test('扩展名：手打 .json 换成 .examdraft.json，不是叠两层', () => 
 
 test('扩展名：没有扩展名就补上', () => {
   assert.equal(ensureDraftExtension('D:\\卷\\A'), 'D:\\卷\\A.examdraft.json')
+})
+
+// ── 交付物文件名 ────────────────────────────────────────
+
+test('交付物文件名：<examId>-paper.json / <examId>-answer.json', () => {
+  assert.equal(paperFileName('exam-20260508-152000'), 'exam-20260508-152000-paper.json')
+  assert.equal(answerFileName('exam-20260508-152000'), 'exam-20260508-152000-answer.json')
 })
 
 // ── 原子写 ──────────────────────────────────────────────

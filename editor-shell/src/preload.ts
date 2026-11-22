@@ -10,6 +10,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   CHANNELS,
   type AppInfo,
+  type ExportDraftRequest,
+  type ExportResult,
   type OpenDraftResult,
   type SaveDraftRequest,
   type SaveDraftResult,
@@ -30,6 +32,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.saveDraft, request) as Promise<SaveDraftResult>,
   saveDraftAs: (request: SaveDraftRequest): Promise<SaveDraftResult> =>
     ipcRenderer.invoke(CHANNELS.saveDraftAs, request) as Promise<SaveDraftResult>,
+  exportDraft: (request: ExportDraftRequest): Promise<ExportResult> =>
+    ipcRenderer.invoke(CHANNELS.exportDraft, request) as Promise<ExportResult>,
   /** 页面有没有"没存下来"的改动；壳据此决定关窗时要不要拦 */
   setDirty: (dirty: boolean): void => {
     ipcRenderer.send(CHANNELS.dirty, dirty === true)

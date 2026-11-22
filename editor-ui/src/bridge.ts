@@ -9,7 +9,7 @@
  * （`app/src/shell.ts` 的 ShellBridge 与 `desktop/src/preload.ts`）的做法，
  * 这点重复换来"预加载脚本不依赖主进程代码"。改一边记得改另一边。
  */
-import type { Issue, PaperDraft } from '@hust-exam/editor-core'
+import type { Delivery, Issue, PaperDraft } from '@hust-exam/editor-core'
 
 export type OpenDraftResult =
   | { status: 'canceled' }
@@ -27,6 +27,34 @@ export interface SaveDraftRequest {
   path: string | null
 }
 
+export type ExportKind = 'paper' | 'answer' | 'both'
+
+export interface ExportDraftRequest {
+  kind: ExportKind
+  draft: PaperDraft
+}
+
+export interface ExportSummary {
+  examId: string
+  questionCount: number
+  caseCount: number
+  total: number
+  paperBytes: number
+  answerBytes: number
+}
+
+export type ExportResult =
+  | { status: 'canceled' }
+  | { status: 'failed'; message: string; issues: Issue[] }
+  | { status: 'blocked'; message: string }
+  | {
+      status: 'exported'
+      dir: string
+      files: { paper?: string; answer?: string }
+      delivery: Delivery
+      summary: ExportSummary
+    }
+
 export interface AppInfo {
   version: string
   dataRoot: string
@@ -37,6 +65,7 @@ export interface EditorBridge {
   openDraft(): Promise<OpenDraftResult>
   saveDraft(request: SaveDraftRequest): Promise<SaveDraftResult>
   saveDraftAs(request: SaveDraftRequest): Promise<SaveDraftResult>
+  exportDraft(request: ExportDraftRequest): Promise<ExportResult>
   /** 页面有没有没存下来的改动；壳据此决定关窗时要不要拦 */
   setDirty(dirty: boolean): void
   /** 关窗时选了「保存并退出」：壳让页面先存一次 */

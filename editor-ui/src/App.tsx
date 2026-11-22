@@ -12,7 +12,13 @@ import {
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
-import { bridge, isDesktop, type SaveDraftResult } from './bridge'
+import {
+  bridge,
+  isDesktop,
+  type ExportKind,
+  type ExportSummary,
+  type SaveDraftResult,
+} from './bridge'
 import { SettingsForm } from './SettingsForm'
 import { LeftTree } from './LeftTree'
 import { QuestionEditor } from './QuestionEditor'
@@ -47,8 +53,17 @@ export default function App(): React.JSX.Element {
   const [savedAt, setSavedAt] = useState<string | null>(null)
   /** 有没存下来的改动（壳靠它拦关窗） */
   const [dirty, setDirty] = useState(false)
-  /** 打开失败时列出来的问题 */
-  const [openIssues, setOpenIssues] = useState<{ path: string; issues: Issue[] } | null>(null)
+  /** 打开失败 / 导出校验失败时列出来的问题 */
+  const [issueDialog, setIssueDialog] = useState<{ title: string; subtitle?: string; issues: Issue[] } | null>(null)
+  /** 交付快照不配对（只给「两份一起重导」） */
+  const [blocked, setBlocked] = useState<string | null>(null)
+  /** 导出完成后的结果单 */
+  const [exportDone, setExportDone] = useState<{
+    dir: string
+    files: { paper?: string; answer?: string }
+    summary: ExportSummary
+  } | null>(null)
+  const [exporting, setExporting] = useState(false)
   /** 保存排队：自动保存与「保存并退出」可能撞在一起，排队而不是丢掉 */
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   /** 最新草稿的引用：旧保存完成时不能把新改动误标成"已存" */
@@ -71,13 +86,14 @@ export default function App(): React.JSX.Element {
     setDirty(true)
   }, [])
 
-  const saveNow = useCallback(
-    async (saveAs = false): Promise<SaveDraftResult | null> => {
+  const saveWith = useCallback(
+    async (snapshot: PaperDraft, saveAs: boolean, knownPath: string | null): Promise<SaveDraftResult | null> => {
       const api = bridge
-      if (api === undefined || draft === null) return null
-      const snapshot = draft
+      if (api === undefined) return null
       const result = queueRef.current.then(async (): Promise<SaveDraftResult> => {
-        return saveAs ? api.saveDraftAs({ draft: snapshot, path }) : api.saveDraft({ draft: snapshot, path })
+        return saveAs
+          ? api.saveDraftAs({ draft: snapshot, path: knownPath })
+          : api.saveDraft({ draft: snapshot, path: knownPath })
       })
       queueRef.current = result.then(
         () => undefined,
@@ -95,7 +111,15 @@ export default function App(): React.JSX.Element {
       }
       return outcome
     },
-    [draft, path],
+    [],
+  )
+
+  const saveNow = useCallback(
+    (saveAs = false): Promise<SaveDraftResult | null> => {
+      if (draft === null) return Promise.resolve(null)
+      return saveWith(draft, saveAs, path)
+    },
+    [draft, path, saveWith],
   )
 
   // 自动保存：停笔 2 秒；只在已经有路径时生效（第一次必须手动选位置）
@@ -155,7 +179,7 @@ export default function App(): React.JSX.Element {
       setSelection({ kind: 'settings' })
       setToast('已打开')
     } else if (result.status === 'invalid') {
-      setOpenIssues({ path: result.path, issues: result.issues })
+      setIssueDialog({ title: '打不开这份草稿', subtitle: result.path, issues: result.issues })
     }
   }, [dirty])
 
@@ -216,25 +240,120 @@ export default function App(): React.JSX.Element {
     [dirty, path, saveNow],
   )
 
-  const issuesModal =
-    openIssues !== null ? (
-      <div className="modal-backdrop">
-        <div className="modal">
-          <h2>打不开这份草稿</h2>
-          <p className="muted">{openIssues.path}</p>
-          <ul className="issue-list">
-            {openIssues.issues.map((issue, index) => (
-              <li key={`${issue.path}-${index}`}>{issue.path === '' ? '（文件）' : issue.path}：{issue.message}</li>
-            ))}
-          </ul>
-          <div className="pane-actions">
-            <button className="primary" type="button" onClick={() => setOpenIssues(null)}>
-              知道了
-            </button>
+  const exportNow = useCallback(
+    async (kind: ExportKind): Promise<void> => {
+      const api = bridge
+      if (api === undefined || draft === null || exporting) return
+
+      if (issues.length > 0) {
+        setIssueDialog({ title: `还差 ${issues.length} 项`, subtitle: '导出前要先把这些问题改完。', issues })
+        return
+      }
+
+      // 导出前先存一次草稿（没有路径就先选）；存不下去就不导
+      let target = path
+      if (target === null) {
+        const saved = await saveNow(true)
+        if (saved === null || saved.status !== 'saved') return
+        target = saved.path
+      } else {
+        const saved = await saveNow(false)
+        if (saved !== null && saved.status === 'failed') return
+      }
+
+      setExporting(true)
+      try {
+        const result = await api.exportDraft({ kind, draft })
+        if (result.status === 'exported') {
+          const next: PaperDraft = { ...draft, delivery: result.delivery }
+          setDraft(next)
+          await saveWith(next, false, target)
+          setExportDone({ dir: result.dir, files: result.files, summary: result.summary })
+        } else if (result.status === 'blocked') {
+          setBlocked(result.message)
+        } else if (result.status === 'failed') {
+          setIssueDialog({ title: '导不了', subtitle: result.message, issues: result.issues })
+        }
+      } finally {
+        setExporting(false)
+      }
+    },
+    [draft, exporting, issues, path, saveNow, saveWith],
+  )
+
+  const dialogs = (
+    <>
+      {issueDialog !== null ? (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h2>{issueDialog.title}</h2>
+            {issueDialog.subtitle !== undefined ? <p className="muted">{issueDialog.subtitle}</p> : null}
+            <ul className="issue-list">
+              {issueDialog.issues.map((issue, index) => (
+                <li key={`${issue.path}-${index}`}>
+                  {issue.path === '' ? '（文件）' : issue.path}：{issue.message}
+                </li>
+              ))}
+            </ul>
+            <div className="pane-actions">
+              <button className="primary" type="button" onClick={() => setIssueDialog(null)}>
+                知道了
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    ) : null
+      ) : null}
+
+      {blocked !== null ? (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h2>两份文件不配对</h2>
+            <p className="muted">{blocked}</p>
+            <div className="pane-actions">
+              <button type="button" onClick={() => setBlocked(null)}>
+                取消
+              </button>
+              <button
+                className="primary"
+                type="button"
+                onClick={() => {
+                  setBlocked(null)
+                  void exportNow('both')
+                }}
+              >
+                两份一起重导
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {exportDone !== null ? (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h2>已导出</h2>
+            <p className="muted">{exportDone.dir}</p>
+            <ul className="issue-list">
+              {exportDone.files.paper !== undefined ? <li>{exportDone.files.paper}</li> : null}
+              {exportDone.files.answer !== undefined ? <li>{exportDone.files.answer}</li> : null}
+              <li>
+                {exportDone.summary.questionCount} 题 · 满分 {exportDone.summary.total} · 用例 {exportDone.summary.caseCount} 条
+              </li>
+              <li>
+                试卷 {Math.round(exportDone.summary.paperBytes / 1024)} KB · 答案{' '}
+                {Math.round(exportDone.summary.answerBytes / 1024)} KB
+              </li>
+            </ul>
+            <div className="pane-actions">
+              <button className="primary" type="button" onClick={() => setExportDone(null)}>
+                知道了
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
 
   if (screen === 'home') {
     return (
@@ -242,7 +361,6 @@ export default function App(): React.JSX.Element {
         <div className="home-card">
           <div className="home-mark">HUST 考试系统</div>
           <h1>试卷编辑器</h1>
-          <p className="muted">出卷：题面、作答定义、用例、分数；一次导出试卷与答案。</p>
           <div className="home-actions">
             <button className="primary" type="button" onClick={startNew}>
               新建试卷
@@ -255,15 +373,15 @@ export default function App(): React.JSX.Element {
             >
               打开编辑中的试卷
             </button>
-            <button type="button" onClick={loadDemo} title="不用新建，直接看三栏与示例内容">
-              载入示例
-            </button>
+            {!isDesktop ? (
+              <button type="button" onClick={loadDemo} title="不用新建，直接看三栏与示例内容">
+                载入示例
+              </button>
+            ) : null}
           </div>
-          <p className="hint">
-            {isDesktop ? '草稿保存为 .examdraft.json，停笔 2 秒自动存；关掉再打开可以接着编。' : '浏览器预览版：能编辑，但打开 / 保存要在桌面程序里用。'}
-          </p>
+          {!isDesktop ? <p className="hint">浏览器预览版：能编辑，但打开 / 保存要在桌面程序里用。</p> : null}
         </div>
-        {issuesModal}
+        {dialogs}
       </div>
     )
   }
@@ -288,7 +406,7 @@ export default function App(): React.JSX.Element {
           onCancel={() => setScreen('home')}
         />
         {toast !== null ? <div className="toast">{toast}</div> : null}
-        {issuesModal}
+        {dialogs}
       </div>
     )
   }
@@ -345,13 +463,33 @@ export default function App(): React.JSX.Element {
           >
             另存为
           </button>
-          <span className={`badge ${issues.length === 0 ? 'ok' : 'warn'}`} title={issues.map((issue) => issue.message).join('\n')}>
-            {issues.length === 0 ? '可导出' : `还差 ${issues.length} 项`}
-          </span>
-          <button type="button" disabled title="导出在下一批接">
+          {issues.length === 0 ? (
+            <span className="badge ok">可导出</span>
+          ) : (
+            <button
+              type="button"
+              className="badge warn"
+              onClick={() =>
+                setIssueDialog({ title: `还差 ${issues.length} 项`, subtitle: '导出前要先把这些问题改完。', issues })
+              }
+            >
+              还差 {issues.length} 项
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!isDesktop || exporting}
+            onClick={() => void exportNow('paper')}
+            title={isDesktop ? '导出 paper.json（发给学生的那份）' : '在桌面程序里才能导出'}
+          >
             导出试卷
           </button>
-          <button type="button" disabled title="导出在下一批接">
+          <button
+            type="button"
+            disabled={!isDesktop || exporting}
+            onClick={() => void exportNow('answer')}
+            title={isDesktop ? '导出 answer.json（只给判题器）' : '在桌面程序里才能导出'}
+          >
             导出答案
           </button>
         </div>
@@ -398,7 +536,7 @@ export default function App(): React.JSX.Element {
       </footer>
 
       {toast !== null ? <div className="toast">{toast}</div> : null}
-      {issuesModal}
+      {dialogs}
     </div>
   )
 }

@@ -8,7 +8,7 @@
 > 考试服务（五个学生端点 + `/admin/*` 管理接口 + 批次包）、
 > 考试服务管理端（场次 / 监考 / 收卷 + 名单导入）、
 > 开发控制台（进程起停、日志、测试数据）。
-> **判题器还没有代码；试卷编辑器已有纯模型 `packages/editor-core`、页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存已接，导出未接）。**（设计与契约已定稿）。
+> **判题器还没有代码；试卷编辑器已有纯模型 `packages/editor-core`、页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存 / 导出都接了）。**（设计与契约已定稿）。
 > **开发测试版大包**（`scripts\pack_dev_bundle.ps1`）已打完并搬走验过全链路；
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
