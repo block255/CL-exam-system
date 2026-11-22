@@ -9,6 +9,7 @@
 > 考试服务管理端（场次 / 监考 / 收卷 + 名单导入）、
 > 开发控制台（进程起停、日志、测试数据）。
 > **判题器还没有代码；试卷编辑器已有纯模型 `packages/editor-core`、页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存 / 导出 / 参考解生成期望输出都接了）。**（设计与契约已定稿）。
+> **试卷编辑器的绿色目录**（`scripts\pack_editor.ps1`）已能出，并已装进大包的 `editor\`、接上控制台的卡片。
 > **开发测试版大包**（`scripts\pack_dev_bundle.ps1`）已打完并搬走验过全链路；
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
@@ -66,6 +67,9 @@ pnpm.cmd --filter @hust-exam/editor-ui dev
 powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -Dev
 #    工具链在仓库里、数据根在区外时 gcc 会报 Permission denied（工作区 exe 带受限令牌）：
 #    powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\hust-exam-run\client\resources\tools
+
+# 7) 打试卷编辑器绿色目录（默认 D:\hust-exam-run\editor-dist；双击 HUST-Exam-Editor.exe）
+powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1
 ```
 
 ## 环境要求
