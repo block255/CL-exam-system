@@ -7,6 +7,8 @@
 # 用法（PowerShell 5.1）：
 #   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -Dev    # 页面走 Vite 5751
 #   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1         # 页面走 editor-ui/dist
+#   # 工作区里的 gcc 写不了工作区外（受限令牌）时，工具链指到区外副本：
+#   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\hust-exam-run\client\resources\tools
 #
 # -Dev 之前先起页面服务器：pnpm.cmd --filter @hust-exam/editor-ui dev
 
@@ -14,7 +16,10 @@ param(
   [switch]$Dev,
   [switch]$Wait,
   [string]$OutDir = 'D:\hust-exam-run\editor',
-  [string]$ElectronDir = 'D:\hust-exam-run\_electron'
+  [string]$ElectronDir = 'D:\hust-exam-run\_electron',
+  # 工具链根；默认仓库 tools\。开发机上若工作区里的 exe 带受限令牌
+  # （从工作区起的 gcc 只能写工作区内），要指到工作区外的副本，见文件头注释。
+  [string]$ToolsRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +33,11 @@ if (-not (Test-Path (Join-Path $repo 'editor-shell'))) {
 Write-Host '[build] shared'
 & pnpm.cmd --filter '@hust-exam/shared' build
 if ($LASTEXITCODE -ne 0) { throw 'shared 构建失败' }
+
+# 参考解 worker 依赖 runner-core 的 dist（语言包 / prelude 在包根，按磁盘读）
+Write-Host '[build] runner-core'
+& pnpm.cmd --filter '@hust-exam/runner-core' build
+if ($LASTEXITCODE -ne 0) { throw 'runner-core 构建失败' }
 
 if (-not $Dev) {
   Write-Host '[build] editor-ui'
@@ -63,6 +73,15 @@ if (-not $Dev) {
 }
 
 # 4) 启动（区外）
+# 工具链与语言包的位置显式告诉壳：打包态它们落在 <exe>\resources\ 下，
+# 开发态指回仓库（worker 不按包根自己猜）。
+# ⚠ 开发机若跑在 DSH 沙箱里：工作区里的 gcc 带受限令牌，写不了工作区外，
+#   参考解生成会报 "Cannot create temporary file ... Permission denied"。
+#   这时传 -ToolsRoot 指向工作区外的 MinGW 副本（打包出来的 client\resources\tools）。
+if ($ToolsRoot -eq '') { $ToolsRoot = Join-Path $repo 'tools' }
+$env:HUST_EXAM_TOOLS = $ToolsRoot
+$env:HUST_EXAM_EDITOR_RUNNER_CORE = Join-Path $repo 'packages\runner-core'
+Write-Host "[env] tools = $ToolsRoot"
 if ($Dev) {
   $env:HUST_EXAM_EDITOR_DEV_URL = 'http://localhost:5751'
 } else {
