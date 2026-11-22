@@ -14,6 +14,7 @@ import {
   type Scores,
 } from '@hust-exam/editor-core'
 import { CodeSubEditor } from './CodeSubEditor'
+import { MonacoEditor } from './MonacoEditor'
 import { questionNumber } from './question-number'
 
 export interface QuestionEditorProps {
@@ -132,12 +133,11 @@ export function QuestionEditor({
                     只读展示
                   </label>
                 </div>
-                <textarea
-                  rows={5}
-                  className="code-input"
+                <MonacoEditor
                   value={block.source}
-                  placeholder="题目里展示的只读代码"
-                  onChange={(event) => patchContent(index, { ...block, source: event.target.value })}
+                  language={block.language}
+                  minHeight={170}
+                  onChange={(source) => patchContent(index, { ...block, source })}
                 />
               </div>
             ) : (

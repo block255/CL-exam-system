@@ -9,6 +9,7 @@ import {
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
+import { MonacoEditor } from './MonacoEditor'
 
 export interface CodeSubEditorProps {
   draft: PaperDraft
@@ -98,6 +99,7 @@ export function CodeSubEditor({
         hint="物理上仍在同一工作区，学生能看、能 #include，不能改。"
         files={readonlyFiles}
         entryFile={spec.entryFile}
+        language={spec.language}
         onFiles={(files) => setGroup('readonly', files)}
         onAdd={() => setGroup('readonly', [...readonlyFiles, { path: uniquePath(spec.files, 'util', ext), content: '', role: 'readonly' }])}
       />
@@ -107,6 +109,7 @@ export function CodeSubEditor({
         hint="起始文件空白；学生改了可以用客户端的「重置本题」回到这里。"
         files={editableFiles}
         entryFile={spec.entryFile}
+        language={spec.language}
         onFiles={(files) => setGroup('editable', files)}
         onAdd={() => setGroup('editable', [...editableFiles, { path: uniquePath(spec.files, 'file', ext), content: '', role: 'editable' }])}
       />
@@ -268,6 +271,7 @@ export function CodeSubEditor({
             hint="编译参数、输出归一化与判题器同一份；不导出。"
             files={spec.reference.files}
             entryFile={spec.reference.entryFile}
+            language={spec.language}
             onFiles={(files) => patch({ reference: { files, entryFile: spec.reference?.entryFile ?? '' } })}
             onAdd={() =>
               patch({
@@ -310,6 +314,7 @@ function FileGroup({
   hint,
   files,
   entryFile,
+  language,
   onFiles,
   onAdd,
 }: {
@@ -317,6 +322,7 @@ function FileGroup({
   hint: string
   files: DraftFile[]
   entryFile: string
+  language: string
   onFiles: (files: DraftFile[]) => void
   onAdd: () => void
 }): React.JSX.Element {
@@ -345,12 +351,11 @@ function FileGroup({
               删除
             </button>
           </div>
-          <textarea
-            className="code-input"
-            rows={5}
+          <MonacoEditor
             value={file.content}
-            placeholder="文件内容（空白 = 学生从头写）"
-            onChange={(event) => onFiles(files.map((item, i) => (i === index ? { ...item, content: event.target.value } : item)))}
+            language={language}
+            minHeight={150}
+            onChange={(content) => onFiles(files.map((item, i) => (i === index ? { ...item, content } : item)))}
           />
         </div>
       ))}

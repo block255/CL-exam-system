@@ -172,6 +172,9 @@ importers:
       '@hust-exam/shared':
         specifier: workspace:*
         version: link:../packages/shared
+      monaco-editor:
+        specifier: 0.55.1
+        version: 0.55.1
       react:
         specifier: ^19.3.1
         version: 19.3.1

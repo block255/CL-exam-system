@@ -973,3 +973,11 @@ button.badge.warn:hover:not(:disabled) {
   flex-direction: column;
   gap: 4px;
 }
+/* Monaco 薄封装：容器边框与深色底（配色由主题 defineTheme 负责） */
+.monaco-host {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #1e1e1e;
+}
