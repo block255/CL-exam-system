@@ -1,0 +1,64 @@
+/**
+ * 预览适配：`PaperDraft` 的某道题 → `exam-ui` 认识的 `Question`。
+ *
+ * 预览用空答案 + `readOnly`，所以这里只造题面侧；编程题的初始文件在右栏
+ * 由编辑器另画（exam-ui 的 `QuestionView` 不带编辑器）。
+ */
+import type { CodeAnswer, PresetCase, Question, SourceFile, SubQuestion } from '@hust-exam/shared'
+import { computeScores } from './score.ts'
+import type { DraftFile, PaperDraft } from './types.ts'
+
+function toSourceFile(file: DraftFile): SourceFile {
+  return file.role === 'readonly'
+    ? { path: file.path, content: file.content, role: 'readonly' }
+    : { path: file.path, content: file.content }
+}
+
+function presetsOf(cases: Array<{ name: string; stdin: string; expectedStdout?: string; visible: boolean }>): PresetCase[] {
+  return cases
+    .filter((item) => item.visible)
+    .map((item) => ({ name: item.name, stdin: item.stdin, expectedStdout: item.expectedStdout ?? '' }))
+}
+
+export function toQuestion(draft: PaperDraft, questionId: string): Question | null {
+  const scores = computeScores(draft)
+
+  for (const section of draft.sections) {
+    for (const question of section.questions) {
+      if (question.id !== questionId) continue
+
+      const realCode = question.subs.some((sub) => sub.spec.kind === 'code')
+      const subs: SubQuestion[] = question.subs.map((sub) => {
+        const base = {
+          id: sub.id,
+          score: scores.subs[sub.id] ?? 0,
+          ...(sub.prompt !== undefined ? { prompt: sub.prompt } : {}),
+        }
+        if (sub.spec.kind === 'choice') return { ...base, answer: sub.spec }
+        if (sub.spec.kind === 'blank') return { ...base, answer: sub.spec }
+        const presets = presetsOf(sub.spec.cases)
+        const answer: CodeAnswer = {
+          kind: 'code',
+          language: sub.spec.language,
+          entryFile: sub.spec.entryFile,
+          ...(sub.spec.compileArgs !== undefined ? { compileArgs: sub.spec.compileArgs } : {}),
+          ...(sub.spec.timeLimitMs !== undefined ? { timeLimitMs: sub.spec.timeLimitMs } : {}),
+          files: sub.spec.files.map(toSourceFile),
+          ...(presets.length > 0 ? { presets } : {}),
+        }
+        return { ...base, answer }
+      })
+
+      return {
+        id: question.id,
+        ...(question.title !== undefined ? { title: question.title } : {}),
+        score: scores.questions[question.id] ?? 0,
+        editor: realCode ? 'on' : 'off',
+        content: question.content,
+        subs,
+      }
+    }
+  }
+
+  return null
+}

@@ -3,17 +3,17 @@
 > 目录名 `hust_CL_examination_system` 里的 **CL = Computer Language**，不是 C 语言——别把它"改对"。
 > 语言包有 c / cpp / python 三门，具体某场考试用哪些由试卷的 `policy.languages` 决定。
 
-> 状态：**开发中**（2026-11-19）。**四个程序**：
+> 状态：**开发中**（2026-11-22）。**四个程序**：
 > 客户端（登录 → 待考 → 答题 → 交卷；调试器、语言智能、阶段门控、全屏锁定、沙箱；桌面绿色目录与浏览器两形态）、
 > 考试服务（五个学生端点 + `/admin/*` 管理接口 + 批次包）、
 > 考试服务管理端（场次 / 监考 / 收卷 + 名单导入）、
 > 开发控制台（进程起停、日志、测试数据）。
-> **判题器与试卷编辑器还没有代码**（各三份设计已定稿）。
+> **判题器还没有代码；试卷编辑器已有纯模型 `packages/editor-core`（UI 还没开始）**（设计与契约已定稿）。
 > **开发测试版大包**（`scripts\pack_dev_bundle.ps1`）已打完并搬走验过全链路；
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
 >
-> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261120.md)。
+> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261122.md)。
 
 Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引擎。
 
@@ -29,6 +29,7 @@ Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引�
 | [`admin-shell/`](admin-shell/) | 管理端的 Electron 壳；页面在 [`admin-ui/`](admin-ui/) |
 | [`packages/shared/`](packages/shared/) | 四个程序的唯一契约层（协议版本、DTO、方法名） |
 | [`packages/runner-core/`](packages/runner-core/) | 编译 / 运行 / 语言包（引擎、判题器、编辑器共用） |
+| [`packages/editor-core/`](packages/editor-core/) | 试卷编辑器的纯模型：`PaperDraft`、分数树、导出、校验、预览适配（不依赖 Electron/React） |
 | [`packages/roster-import/`](packages/roster-import/) | 名单导入（xlsx / csv → 学生列表），管理端用 |
 | [`packages/desktop-kit/`](packages/desktop-kit/) | 三个 Electron 壳共用的边缘能力（单实例 / 窗口 / 日志 / 路径） |
 | [`scripts/`](scripts/) | 开发与构建脚本（`.ps1` 带 BOM、`.cmd` 不带） |

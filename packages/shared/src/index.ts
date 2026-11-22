@@ -539,7 +539,7 @@ export function withPolicyField<K extends PolicyField>(
   return normalizePolicy(out)
 }
 
-/** 12 个策略变量的**人话名**：调试面板与编辑器的策略行都读这一份，别各写一套 */
+/** 11 个策略变量的**人话名**：调试面板与编辑器的策略行都读这一份，别各写一套 */
 export const POLICY_LABELS: Record<PolicyField, string> = {
   compile: '允许编译',
   run: '允许运行',
@@ -681,6 +681,8 @@ export interface Section {
   id: string
   title: string
   access: SectionAccess
+  /** 阶段分 = 本段题目分之和（编辑器导出时写；手写卷可省） */
+  score?: number
   questions: Question[]
 }
 
@@ -715,7 +717,23 @@ export type ScoringMode = 'strict' | 'partial'
 /** 填空比对前的归一化。 */
 export type BlankNormalize = 'trim' | 'ignoreCase' | 'fullWidth'
 
-export interface ChoiceKey {
+/** 判题器复核界面显示用；不参与判分。 */
+export interface AnswerDisplay {
+  title?: string
+  prompt?: string
+}
+
+/** 每个判分小问的公共字段。 */
+export interface AnswerKeyBase {
+  /** 所属题目；`results.json` 要它 */
+  questionId: string
+  /** 该小问满分（>= 0） */
+  max: number
+  /** 复核界面显示用（题目标题 + 小问提示） */
+  display?: AnswerDisplay
+}
+
+export interface ChoiceKey extends AnswerKeyBase {
   kind: 'choice'
   /** 正确选项的下标（0 起，与 paper 里 options 顺序对应） */
   correct: number[]
@@ -727,7 +745,7 @@ export interface BlankKeySlot {
   accept: string[]
 }
 
-export interface BlankKey {
+export interface BlankKey extends AnswerKeyBase {
   kind: 'blank'
   /** 长度必须等于 paper 里的 blanks */
   blanks: BlankKeySlot[]
@@ -735,22 +753,31 @@ export interface BlankKey {
   scoring?: ScoringMode
 }
 
-export interface HiddenCase {
-  /** 显示名，小问内唯一：h1 / h2… */
+/** 判题用的用例：**全部用例**（含展示的），判题都跑。 */
+export interface AnswerCase {
+  /** 显示名，小问内唯一 */
   name: string
   stdin: string
   expectedStdout: string
-  /** 该用例分值；缺省按用例数均分 */
-  score?: number
+  /** 该用例分值；`Σ score === max` */
+  score: number
+  /** `true` = 也进了 `paper.presets`；只给复核显示，不影响判分 */
+  visible?: boolean
 }
 
-export interface CodeKey {
+export interface CodeKey extends AnswerKeyBase {
   kind: 'code'
-  /** **判题时限**（毫秒），1–60000，缺省 1000。与 paper 里的可见样例时限是两回事 */
+  language: string
+  /** **主文件**；判题只认它，不再按扩展名猜 */
+  entryFile: string
+  /** **判题时限**（毫秒），1–60000，缺省 1000。与 paper 里的展示用例时限是两回事 */
   timeLimitMs?: number
   memoryLimitMb?: number
   scoring?: ScoringMode
-  hiddenCases: HiddenCase[]
+  /** 只读文件原文；判题前用它覆盖学生交的副本 */
+  readonlyFiles?: SourceFile[]
+  /** 全部用例（含展示的）；至少一条 */
+  cases: AnswerCase[]
 }
 
 /** 某个小问"怎么判"。 */

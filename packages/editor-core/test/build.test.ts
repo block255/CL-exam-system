@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AnswerKey } from '@hust-exam/shared'
+import {
+  BuildError,
+  build,
+  checkDraft,
+  newDraft,
+  setPolicyField,
+} from '../src/index.ts'
+import { validDraft } from './helpers.ts'
+
+const NOW = new Date('2026-05-12T10:00:00+08:00')
+const sha256 = (text: string): string => `sha-${text.length}`
+
+test('build：paper 与 answer 配对，可见用例只进 paper，全部用例进 answer', async () => {
+  const draft = validDraft()
+  const built = await build(draft, { sha256, now: NOW })
+
+  assert.equal(built.paper.schema, 2)
+  assert.equal(built.paper.contract, 'paper')
+  assert.equal(built.answer.contract, 'answer')
+  assert.equal(built.answer.paperSha256, `sha-${built.paperText.length}`)
+  assert.equal(built.answer.meta?.createdAt, NOW.toISOString())
+  assert.deepEqual(Object.keys(built.answer.subs), ['q1-1', 'q2-1'])
+
+  const q1 = built.answer.subs['q1-1'] as AnswerKey | undefined
+  assert.equal(q1?.kind, 'choice')
+  if (q1?.kind === 'choice') {
+    assert.equal(q1.max, 4)
+    assert.equal(q1.questionId, 'q1')
+    assert.deepEqual(q1.correct, [1])
+  }
+
+  const q2 = built.answer.subs['q2-1'] as AnswerKey | undefined
+  assert.equal(q2?.kind, 'code')
+  if (q2?.kind === 'code') {
+    assert.equal(q2.max, 20)
+    assert.equal(q2.entryFile, 'main.c')
+    assert.equal(q2.cases.length, 2)
+    assert.deepEqual(q2.cases.map((item) => item.score), [10, 10])
+    assert.equal(q2.cases[0]?.visible, true)
+    assert.equal(q2.cases[1]?.visible, undefined)
+    assert.deepEqual(q2.readonlyFiles, [{ path: 'util.h', content: '#pragma once' }])
+    assert.deepEqual(q2.display, { title: '统计', prompt: '在右侧编辑器中完成' })
+  }
+
+  const paperQ2 = built.paper.sections[1]?.questions[0]
+  assert.equal(paperQ2?.editor, 'on')
+  const codeSub = paperQ2?.subs[0]
+  assert.equal(codeSub?.answer.kind, 'code')
+  if (codeSub?.answer.kind === 'code') {
+    assert.equal(codeSub.answer.files.length, 2)
+    assert.equal(codeSub.answer.files[1]?.role, 'readonly')
+    assert.deepEqual(codeSub.answer.presets?.map((item) => item.name), ['样例 1'])
+  }
+
+  assert.equal(built.paper.sections[0]?.score, 4)
+  assert.equal(built.paper.sections[1]?.score, 20)
+  assert.deepEqual(built.paper.policy?.languages, ['c'])
+})
+
+test('build：同一草稿、同一时刻 → 同字节', async () => {
+  const draft = validDraft()
+  const a = await build(draft, { sha256, now: NOW })
+  const b = await build(draft, { sha256, now: NOW })
+  assert.equal(a.paperText, b.paperText)
+  assert.equal(a.answerText, b.answerText)
+  assert.equal(a.answer.paperSha256, b.answer.paperSha256)
+})
+
+test('build：常驻编辑器打开 → 非编程题补一条空白抽屉，不进答案', async () => {
+  const draft = setPolicyField(validDraft(), 'drawer', true)
+  const built = await build(draft, { sha256, now: NOW })
+
+  const paperQ1 = built.paper.sections[0]?.questions[0]
+  assert.equal(paperQ1?.editor, 'off')
+  const drawer = paperQ1?.subs.find((sub) => sub.submit === false)
+  assert.ok(drawer, '应当有抽屉小问')
+  assert.equal(drawer?.score, 0)
+  assert.equal(drawer?.answer.kind, 'code')
+  if (drawer?.answer.kind === 'code') {
+    assert.equal(drawer.answer.entryFile, 'main.c')
+    assert.deepEqual(drawer.answer.files, [{ path: 'main.c', content: '' }])
+  }
+  assert.equal(built.answer.subs[drawer?.id ?? ''], undefined)
+
+  // 已经有真编程小问的题不补抽屉
+  const paperQ2 = built.paper.sections[1]?.questions[0]
+  assert.equal(paperQ2?.subs.filter((sub) => sub.submit === false).length, 0)
+})
+
+test('build：校验不过时抛 BuildError，带全部问题', async () => {
+  const draft = newDraft({ title: '' })
+  assert.ok(checkDraft(draft).length > 0)
+  await assert.rejects(
+    () => build(draft, { sha256 }),
+    (error: unknown) => error instanceof BuildError && error.issues.length > 0,
+  )
+})
