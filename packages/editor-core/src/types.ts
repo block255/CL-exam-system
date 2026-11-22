@@ -23,7 +23,7 @@ export interface DraftChoiceKey {
   scoring?: ScoringMode
 }
 
-/** 草稿里的填空题答案。 */
+/** 草稿里的填空题答案。每空一个标准答案 + 可选的分值（缺省 = 自动均分）。 */
 export interface DraftBlankKey {
   kind: 'blank'
   blanks: BlankKeySlot[]
@@ -80,8 +80,12 @@ export type DraftSpec = ChoiceAnswer | BlankAnswer | DraftCodeSpec
 
 export interface DraftSub {
   id: string
+  /** 题面提示（编程题里的小问用它；选择题/填空题的题干在 `question.content` 里） */
   prompt?: string
-  /** 只有选择题/填空题用；不设 = 自动分 */
+  /**
+   * 只有**选择题**用：不设 = 按题目剩余自动分配。
+   * 填空题的分 = 各空分之和、编程题的分 = 用例分之和，都不接受手写。
+   */
   manualScore?: number
   spec: DraftSpec
   /** 选择题/填空题的答案侧；编程题没有（它在 spec.cases 里） */
@@ -118,7 +122,8 @@ export interface Delivery {
 }
 
 export interface PaperDraft {
-  version: 1
+  /** 草稿文件版本（见 `draft.ts`）；内存里的对象总是当前版本 */
+  version: 2
   meta: {
     /** 新建时自动生成，之后不改；界面不显示 */
     examId: string

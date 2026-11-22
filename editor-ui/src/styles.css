@@ -981,3 +981,145 @@ button.badge.warn:hover:not(:disabled) {
   overflow: hidden;
   background: #1e1e1e;
 }
+/* ── 题干：一段文本 + 若干代码块（2026-11-22） ─────────── */
+
+.stem {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.stem-text {
+  min-height: 96px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.lang-select {
+  width: auto;
+  min-width: 110px;
+}
+
+.name-field {
+  max-width: 320px;
+  margin-bottom: 14px;
+}
+
+.sub-prompt {
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+/* ── 分数按钮 ─────────────────────────────────────────── */
+
+.score-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.score-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-button.is-manual {
+  border-color: var(--accent);
+  color: var(--link);
+}
+
+.score-button .caret {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.score-popover-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+}
+
+.score-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 29;
+  width: 250px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 45%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.score-popover .ghost {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+}
+
+/* ── 数字框（窄） ─────────────────────────────────────── */
+
+.narrow {
+  width: 84px;
+}
+
+/* ── 填空：每空一行 ───────────────────────────────────── */
+
+.blank-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.blank-index {
+  flex: 0 0 64px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.blank-answer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.blank-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── 应用内对话框 ─────────────────────────────────────── */
+
+.modal.dialog {
+  width: min(460px, 90vw);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ── 编程题主体 ───────────────────────────────────────── */
+
+.code-body {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}

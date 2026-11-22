@@ -66,7 +66,7 @@ export function newDraft(input: NewDraftInput = {}): PaperDraft {
     { id: 'part-b', title: '二、编程题', access: 'gate', score: DEFAULT_SECTION_SCORES[1], questions: [] },
   ]
   return {
-    version: 1,
+    version: 2,
     meta: {
       examId: newExamId(input.now),
       title: input.title ?? '',

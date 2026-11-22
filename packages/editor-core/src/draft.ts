@@ -27,7 +27,16 @@ import type {
 } from './types.ts'
 
 export const DRAFT_CONTRACT = 'draft'
-export const DRAFT_VERSION = 1
+/**
+ * 草稿版本。
+ *
+ * v2：填空每空一个答案 + 每空分（v1 的 `accept: string[]` 已废弃）。
+ * 旧草稿**不做迁移**：编辑器直接拒绝，让老师重建（2026-11-22 定的）。
+ */
+export const DRAFT_VERSION = 2
+
+/** 认识但已不再支持的旧版本：给出"请重建"的明确提示。 */
+const DEPRECATED_VERSIONS = new Set<number>([1])
 
 export interface SerializeDraftOptions {
   /** 写盘时刻；缺省用当前时间 */
@@ -125,6 +134,13 @@ function migrate(
     return undefined
   }
   if (version === DRAFT_VERSION) return raw
+  if (DEPRECATED_VERSIONS.has(version)) {
+    issues.push({
+      path: 'version',
+      message: `草稿版本 ${version} 已不再支持（填空题的答案格式变了），请新建试卷重做`,
+    })
+    return undefined
+  }
   const migration = MIGRATIONS[version]
   if (migration === undefined) {
     issues.push({ path: 'version', message: `不认识的草稿版本 ${version}` })
@@ -415,7 +431,8 @@ function lintBlankKey(key: Record<string, unknown>, path: string, issues: Issue[
       issues.push({ path: at, message: '应为对象' })
       return
     }
-    stringArrayAt(item, 'accept', at, issues)
+    stringAt(item, 'answer', at, issues, { required: true })
+    intAt(item, 'score', at, issues, 0)
   })
   const normalize = arrayAt(key, 'normalize', path, issues)
   normalize?.forEach((item, index) => {
@@ -687,9 +704,14 @@ function toKey(value: unknown): DraftKey | undefined {
       : undefined
     return {
       kind: 'blank',
-      blanks: asArray(value.blanks).map((slot) => ({
-        accept: Array.isArray(asObject(slot).accept) ? asArray(asObject(slot).accept).map(asString) : [],
-      })),
+      blanks: asArray(value.blanks).map((slot) => {
+        const raw = asObject(slot)
+        const score = optionalNumber(raw.score)
+        return {
+          answer: asString(raw.answer),
+          ...(score !== undefined ? { score } : {}),
+        }
+      }),
       ...(normalize !== undefined ? { normalize } : {}),
       ...(isScoring(value.scoring) ? { scoring: value.scoring } : {}),
     }

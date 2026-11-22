@@ -1,11 +1,12 @@
 /**
  * 界面预览用的示例卷（只在页面上用，不进任何产物）。
  *
- * 形状覆盖三栏要看的东西：选择/填空 + 编程（只读 main.c、学生写 count_upper.c、
- * 2 条展示用例 + 2 条不展示用例、一个"前菜"提示小问）。
+ * 覆盖三种主体：选择题（题干 + 代码块）、填空题（2 空、每空一个答案）、
+ * 编程题（带一个"前菜"选择题小问、只读 main.c、学生写 count_upper.c、
+ * 2 条展示用例 + 2 条不展示用例、一份参考解）。
  */
 import {
-  addQuestion,
+  addQuestionOfType,
   addSub,
   newDraft,
   setQuestionScore,
@@ -24,7 +25,8 @@ const COUNT_UPPER_C =
 export function demoDraft(): PaperDraft {
   let draft = newDraft({ title: '2026 春 C 语言期中上机考试', durationMin: 120 })
 
-  draft = addQuestion(draft, 'part-a')
+  // 第 1 题：选择题（题干：一句文本 + 一个代码块）
+  draft = addQuestionOfType(draft, 'part-a', 'choice')
   draft = updateQuestion(draft, 'q1', (question) => ({
     ...question,
     title: '程序输出',
@@ -38,39 +40,33 @@ export function demoDraft(): PaperDraft {
       },
     ],
   }))
-  draft = addSub(draft, 'q1', 'choice')
   draft = updateSub(draft, 'q1-1', (sub) => ({
     ...sub,
-    prompt: '输出是？',
-    spec: {
-      kind: 'choice',
-      multiple: false,
-      options: ['1', '2', '3', '未定义'],
-    },
+    spec: { kind: 'choice', multiple: false, options: ['1', '2', '3', '未定义'] },
     key: { kind: 'choice', correct: [1] },
   }))
   draft = setQuestionScore(draft, 'q1', 20)
 
-  draft = addQuestion(draft, 'part-a')
+  // 第 2 题：填空题（2 空，每空一个答案）
+  draft = addQuestionOfType(draft, 'part-a', 'blank')
   draft = updateQuestion(draft, 'q2', (question) => ({
     ...question,
     title: '数组求和',
     content: [{ kind: 'text', md: '下列程序的输出是 ____，时间复杂度是 ____。' }],
   }))
-  draft = addSub(draft, 'q2', 'blank')
   draft = updateSub(draft, 'q2-1', (sub) => ({
     ...sub,
-    prompt: '求和结果与时间复杂度',
     spec: { kind: 'blank', blanks: 2 },
     key: {
       kind: 'blank',
-      blanks: [{ accept: ['15'] }, { accept: ['O(n)', 'o(n)'] }],
+      blanks: [{ answer: '15' }, { answer: 'O(n)' }],
       normalize: ['trim', 'ignoreCase'],
     },
   }))
   draft = setQuestionScore(draft, 'q2', 20)
 
-  draft = addQuestion(draft, 'part-b')
+  // 第 3 题：编程题（先加前菜，再把编程主体填成示例）
+  draft = addQuestionOfType(draft, 'part-b', 'code')
   draft = updateQuestion(draft, 'q3', (question) => ({
     ...question,
     title: '统计大写字母',
@@ -81,21 +77,17 @@ export function demoDraft(): PaperDraft {
       },
     ],
   }))
-
   draft = addSub(draft, 'q3', 'choice')
-  draft = updateSub(draft, 'q3-1', (sub) => ({
+  draft = updateSub(draft, 'q3-2', (sub) => ({
     ...sub,
-    prompt: '提示：程序里 count_upper 返回什么？',
+    prompt: '程序里 count_upper("ABc") 返回什么？',
     spec: { kind: 'choice', multiple: false, options: ['1', '2', '3'] },
     key: { kind: 'choice', correct: [1] },
   }))
-
-  draft = addSub(draft, 'q3', 'code')
-  draft = updateSub(draft, 'q3-2', (sub) => {
+  draft = updateSub(draft, 'q3-1', (sub) => {
     if (sub.spec.kind !== 'code') return sub
     return {
       ...sub,
-      prompt: '在右侧编辑器中完成',
       spec: {
         ...sub.spec,
         language: 'c',

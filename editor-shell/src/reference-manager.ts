@@ -42,6 +42,69 @@ export function resolveReferencePaths(env: NodeJS.ProcessEnv, resourcesPath: str
   }
 }
 
+export interface ReferenceJobSource {
+  draft: PaperDraft
+  subId: string
+  /** 不传 = 全部用例 */
+  indexes?: readonly number[]
+}
+
+export interface ReferenceJobBuild {
+  job: ReferenceJob
+  totalMs: number
+}
+
+/**
+ * 草稿 → 子进程要的任务。
+ *
+ * **入口是参考解自己的入口**（`reference.entryFile`），不是题目的主文件：
+ * 参考解工作区里只放参考解那组文件，题目的 `main.c` 根本不在里面。
+ */
+export function buildReferenceJob(
+  source: ReferenceJobSource,
+  paths: ReferencePaths,
+  workRoot: string,
+): ReferenceJobBuild | { error: string } {
+  const found = findSub(source.draft, source.subId)
+  if (found === undefined) return { error: '找不到这个小问' }
+  if (found.sub.spec.kind !== 'code') return { error: '只有编程小问能跑参考解' }
+
+  const spec = found.sub.spec
+  const reference = spec.reference
+  if (reference === undefined) return { error: '这个小问还没有参考解' }
+  if (reference.files.length === 0) return { error: '参考解还没有文件' }
+  if (!reference.files.some((file) => file.path === reference.entryFile)) {
+    return { error: '参考解入口不在文件里' }
+  }
+  if (spec.cases.length === 0) return { error: '还没有用例' }
+
+  const selected = selectIndexes(source.indexes, spec.cases.length)
+  if (selected === undefined) return { error: '要生成的用例下标不合法' }
+  if (selected.length === 0) return { error: '没有要生成的用例' }
+
+  const cases: ReferenceCaseInput[] = selected.map((index) => ({
+    index,
+    stdin: spec.cases[index]?.stdin ?? '',
+  }))
+  const timeoutMs = clamp(spec.judgeTimeLimitMs ?? DEFAULT_TIMEOUT_MS, 1, 60_000)
+  const memoryLimitMb = Math.max(1, Math.round(spec.memoryLimitMb ?? DEFAULT_MEMORY_MB))
+
+  return {
+    job: {
+      language: spec.language,
+      entryFile: reference.entryFile,
+      files: reference.files.map((file) => ({ path: file.path, content: file.content })),
+      cases,
+      timeoutMs,
+      memoryLimitMb,
+      ...(spec.compileArgs !== undefined ? { compileArgs: spec.compileArgs } : {}),
+      workRoot,
+      ...paths,
+    },
+    totalMs: Math.max(60_000, 30_000 + cases.length * timeoutMs),
+  }
+}
+
 export interface ReferenceManagerOptions {
   dataRoot: string
   resourcesPath: string
@@ -220,46 +283,16 @@ export class ReferenceManager {
     if (typeof value.draft !== 'object' || value.draft === null) return { error: '请求里没有草稿' }
     if (typeof value.subId !== 'string') return { error: '请求里没有小问 id' }
 
-    const draft = value.draft as PaperDraft
-    const found = findSub(draft, value.subId)
-    if (found === undefined) return { error: '找不到这个小问' }
-    if (found.sub.spec.kind !== 'code') return { error: '只有编程小问能跑参考解' }
-
-    const spec = found.sub.spec
-    const reference = spec.reference
-    if (reference === undefined) return { error: '这个小问还没有参考解' }
-    if (reference.files.length === 0) return { error: '参考解还没有文件' }
-    if (!reference.files.some((file) => file.path === reference.entryFile)) {
-      return { error: '参考解入口不在文件里' }
-    }
-    if (spec.cases.length === 0) return { error: '还没有用例' }
-
-    const selected = selectIndexes(value.indexes, spec.cases.length)
-    if (selected === undefined) return { error: '要生成的用例下标不合法' }
-    if (selected.length === 0) return { error: '没有要生成的用例' }
-
     const paths = resolveReferencePaths(this.opts.env ?? process.env, this.opts.resourcesPath)
-    const cases: ReferenceCaseInput[] = selected.map((index) => ({
-      index,
-      stdin: spec.cases[index]?.stdin ?? '',
-    }))
-    const timeoutMs = clamp(spec.judgeTimeLimitMs ?? DEFAULT_TIMEOUT_MS, 1, 60_000)
-    const memoryLimitMb = Math.max(1, Math.round(spec.memoryLimitMb ?? DEFAULT_MEMORY_MB))
-
-    return {
-      job: {
-        language: spec.language,
-        entryFile: spec.entryFile,
-        files: reference.files.map((file) => ({ path: file.path, content: file.content })),
-        cases,
-        timeoutMs,
-        memoryLimitMb,
-        ...(spec.compileArgs !== undefined ? { compileArgs: spec.compileArgs } : {}),
-        workRoot: join(this.opts.dataRoot, 'reference'),
-        ...paths,
+    return buildReferenceJob(
+      {
+        draft: value.draft as PaperDraft,
+        subId: value.subId,
+        ...(value.indexes !== undefined ? { indexes: value.indexes } : {}),
       },
-      totalMs: Math.max(60_000, 30_000 + cases.length * timeoutMs),
-    }
+      paths,
+      join(this.opts.dataRoot, 'reference'),
+    )
   }
 
   private log(chunk: string): void {

@@ -160,14 +160,33 @@
   background: var(--bg-3, #2d2d30);
 }
 
+/* 宿主（编辑器）可能给所有 input 设了 width:100%：
+   组件自己把圈/框收回原尺寸，否则圆圈会被拉成整行、文字被挤到右边 */
+.wb-option input[type='radio'],
+.wb-option input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent, #0e639c);
+}
+
 .wb-option.is-checked {
   border-color: var(--accent, #0e639c);
   background: #04395e;
 }
 
 .wb-option-key {
-  width: 18px;
+  flex: 0 0 18px;
+  text-align: center;
   color: var(--fg-dim, #9d9d9d);
+}
+
+.wb-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* 预览模式（编辑器里）：看得见、点不动 */
@@ -188,6 +207,8 @@
 }
 
 .wb-blank {
+  flex: 0 1 auto;
+  width: auto;
   background: #1b1b1b;
   border: 1px solid var(--border, #3c3c3c);
   border-radius: 3px;

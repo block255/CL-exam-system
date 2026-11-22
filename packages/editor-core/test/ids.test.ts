@@ -3,11 +3,13 @@ import { test } from 'node:test'
 import {
   addCase,
   addQuestion,
+  addQuestionOfType,
   addSection,
   addSub,
   applyCaseOutputs,
   findSub,
   moveQuestion,
+  moveSub,
   newDraft,
   nextQuestionId,
   removeCase,
@@ -158,4 +160,68 @@ test('applyCaseOutputs：一条都没对上时返回原对象', () => {
   const same = applyCaseOutputs(draft, 'q1-1', [{ index: 5, stdout: 'x' }])
   assert.equal(same, draft)
   assert.equal(applyCaseOutputs(draft, '不存在的小问', [{ index: 0, stdout: 'x' }]), draft)
+})
+
+// ── 新建题目：先选类型，立刻带最小内容 ───────────────────
+
+test('新建选择题：一个空题干 + 一个小问（2 个空选项）', () => {
+  let draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-a', 'choice')
+  const question = draft.sections[0]?.questions[0]
+  assert.deepEqual(question?.content, [{ kind: 'text', md: '' }])
+  assert.equal(question?.subs.length, 1)
+  assert.deepEqual(question?.subs[0]?.spec, { kind: 'choice', multiple: false, options: ['', ''] })
+})
+
+test('新建填空题：一个小问、1 个空、答案空串', () => {
+  const draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-a', 'blank')
+  const sub = draft.sections[0]?.questions[0]?.subs[0]
+  assert.deepEqual(sub?.spec, { kind: 'blank', blanks: 1 })
+  assert.deepEqual(sub?.key, { kind: 'blank', blanks: [{ answer: '' }] })
+})
+
+test('新建编程题：空白 main.c + 一条空用例 + 入口指向它', () => {
+  const draft = addQuestionOfType(newDraft({ title: 'T' }), 'part-b', 'code')
+  const spec = draft.sections[1]?.questions[0]?.subs[0]?.spec
+  assert.equal(spec?.kind, 'code')
+  if (spec?.kind !== 'code') return
+  assert.equal(spec.entryFile, 'main.c')
+  assert.deepEqual(spec.files, [{ path: 'main.c', content: '', role: 'editable' }])
+  assert.deepEqual(spec.cases.map((item) => item.name), ['用例 1'])
+})
+
+// ── 小问排序：编程小问固定在最后 ─────────────────────────
+
+function codeWithPrompts(): ReturnType<typeof newDraft> {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestionOfType(draft, 'part-b', 'code')
+  draft = addSub(draft, 'q1', 'choice')
+  draft = addSub(draft, 'q1', 'blank')
+  return draft
+}
+
+test('小问上移/下移：只在前菜之间换位，编程小问不动', () => {
+  let draft = codeWithPrompts()
+  // 前菜永远排在编程小问之前（q1-1 是编程小问，q1-2/q1-3 是前菜）
+  assert.deepEqual(draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id), ['q1-2', 'q1-3', 'q1-1'])
+
+  draft = moveSub(draft, 'q1-2', 1)
+  assert.deepEqual(draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id), ['q1-3', 'q1-2', 'q1-1'])
+
+  draft = moveSub(draft, 'q1-2', 1)
+  assert.deepEqual(draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id), ['q1-3', 'q1-2', 'q1-1'])
+
+  // 编程小问不参与排序
+  const before = draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id)
+  draft = moveSub(draft, 'q1-1', -1)
+  assert.deepEqual(draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id), before)
+})
+
+test('小问下移到底：不会越过编程小问', () => {
+  let draft = codeWithPrompts()
+  draft = moveSub(draft, 'q1-3', -1)
+  draft = moveSub(draft, 'q1-3', 1)
+  draft = moveSub(draft, 'q1-3', 1)
+  const ids = draft.sections[1]?.questions[0]?.subs.map((sub) => sub.id)
+  assert.equal(ids?.at(-1), 'q1-1', '编程小问永远最后')
+  assert.deepEqual(ids, ['q1-2', 'q1-3', 'q1-1'])
 })

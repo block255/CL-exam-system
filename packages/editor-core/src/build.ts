@@ -153,7 +153,11 @@ function toAnswerSub(question: DraftQuestion, sub: DraftSub, scores: Scores): An
     const out: BlankKey = {
       kind: 'blank',
       ...base,
-      blanks: key.blanks,
+      // 每空写**算出来的分**：答案必须自足，判题器不重新分配
+      blanks: key.blanks.map((slot, index) => ({
+        answer: slot.answer,
+        score: scores.blanks[`${sub.id}#b${index}`] ?? 0,
+      })),
       ...(key.normalize !== undefined ? { normalize: key.normalize } : {}),
       ...(key.scoring !== undefined ? { scoring: key.scoring } : {}),
     }

@@ -13,6 +13,11 @@ export function validDraft(): PaperDraft {
   let draft = newDraft({ title: 'T' })
 
   draft = addQuestion(draft, 'part-a')
+  draft = updateQuestion(draft, 'q1', (question) => ({
+    ...question,
+    title: '输出',
+    content: [{ kind: 'text', md: '下列程序的输出是：' }],
+  }))
   draft = addSub(draft, 'q1', 'choice')
   draft = updateSub(draft, 'q1-1', (sub) => ({
     ...sub,
@@ -22,7 +27,11 @@ export function validDraft(): PaperDraft {
   draft = setQuestionScore(draft, 'q1', 4)
 
   draft = addQuestion(draft, 'part-b')
-  draft = updateQuestion(draft, 'q2', (question) => ({ ...question, title: '统计' }))
+  draft = updateQuestion(draft, 'q2', (question) => ({
+    ...question,
+    title: '统计',
+    content: [{ kind: 'text', md: '实现 count_upper。' }],
+  }))
   draft = addSub(draft, 'q2', 'code')
   draft = updateSub(draft, 'q2-1', (sub) => {
     if (sub.spec.kind !== 'code') return sub

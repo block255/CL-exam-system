@@ -5,11 +5,16 @@
  * 卷总分 = Σ 阶段分
  * 阶段（手动）
  *  └─ 题目（手动，或按阶段剩余在未设题目间均分）
- *      └─ 判分叶子（选择题/填空题的小问 ＋ 编程题的用例，同级）
+ *      └─ 判分叶子（同级）：
+ *           选择题小问 ／ 填空题的每一个空 ／ 编程题的每一条用例
+ *         （手动，或按题目剩余在未设叶子间均分）
  * ```
  *
  * 规则：手动项踢出平均，余数只在未设项之间分（整数，余数补前几项）；
  * 子级全手动时父级跟随子级之和；0 分合法。
+ *
+ * 填空小问和编程小问**不是**分配单位：它们的分 = 各自叶子之和，
+ * 界面上只显示、不能手写。
  */
 import type { DraftQuestion, DraftSub, PaperDraft } from './types.ts'
 
@@ -31,40 +36,53 @@ export interface Scores {
   sections: Record<string, number>
   /** 题目 id → 题目分 */
   questions: Record<string, number>
-  /** 小问 id → 小问分（选择题/填空题是叶子分；编程题是用例之和） */
+  /** 小问 id → 小问分（选择题是叶子分；填空/编程是用例、空之和） */
   subs: Record<string, number>
   /** `${subId}#${序号}` → 用例分 */
   cases: Record<string, number>
+  /** `${subId}#b${空序号}` → 该空的分 */
+  blanks: Record<string, number>
   /** 卷总分 */
   total: number
   adjustments: ScoreAdjustment[]
   issues: ScoreIssue[]
 }
 
-interface Leaf {
-  /** 选择题/填空题 = 小问 id；编程题 = `${subId}#${序号}` */
+export interface Leaf {
+  /**
+   * 选择题 = 小问 id；编程题 = `${subId}#${序号}`；填空题 = `${subId}#b${空序号}`
+   */
   key: string
   sub: DraftSub
   index?: number
   manual?: number
 }
 
-function leavesOf(question: DraftQuestion): Leaf[] {
+export function leavesOf(question: DraftQuestion): Leaf[] {
   const out: Leaf[] = []
   for (const sub of question.subs) {
     if (sub.spec.kind === 'code') {
       sub.spec.cases.forEach((item, index) => {
         out.push({ key: `${sub.id}#${index}`, sub, index, manual: item.manualScore })
       })
-    } else {
-      out.push({ key: sub.id, sub, manual: sub.manualScore })
+      continue
     }
+    if (sub.spec.kind === 'blank') {
+      const slots = sub.key?.kind === 'blank' ? sub.key.blanks : []
+      for (let index = 0; index < sub.spec.blanks; index += 1) {
+        out.push({ key: `${sub.id}#b${index}`, sub, index, manual: slots[index]?.score })
+      }
+      continue
+    }
+    out.push({ key: sub.id, sub, manual: sub.manualScore })
   }
   return out
 }
 
 function setLeaf(out: Scores, leaf: Leaf, value: number): void {
-  if (leaf.sub.spec.kind === 'code') out.cases[leaf.key] = value
+  const kind = leaf.sub.spec.kind
+  if (kind === 'code') out.cases[leaf.key] = value
+  else if (kind === 'blank') out.blanks[leaf.key] = value
   else out.subs[leaf.sub.id] = value
 }
 
@@ -85,6 +103,7 @@ export function computeScores(draft: PaperDraft): Scores {
     questions: {},
     subs: {},
     cases: {},
+    blanks: {},
     total: 0,
     adjustments: [],
     issues: [],
@@ -176,14 +195,23 @@ export function computeScores(draft: PaperDraft): Scores {
         }
       }
 
-      // 编程小问的分 = 用例之和（即使没有用例也写 0）
+      // 编程小问的分 = 用例之和；填空小问的分 = 各空之和（没有子叶子也写 0）
       for (const sub of question.subs) {
-        if (sub.spec.kind !== 'code') continue
-        let total = 0
-        sub.spec.cases.forEach((_, index) => {
-          total += out.cases[`${sub.id}#${index}`] ?? 0
-        })
-        out.subs[sub.id] = total
+        if (sub.spec.kind === 'code') {
+          let total = 0
+          sub.spec.cases.forEach((_, index) => {
+            total += out.cases[`${sub.id}#${index}`] ?? 0
+          })
+          out.subs[sub.id] = total
+          continue
+        }
+        if (sub.spec.kind === 'blank') {
+          let total = 0
+          for (let index = 0; index < sub.spec.blanks; index += 1) {
+            total += out.blanks[`${sub.id}#b${index}`] ?? 0
+          }
+          out.subs[sub.id] = total
+        }
       }
     }
 

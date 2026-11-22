@@ -84,6 +84,9 @@ function checkBlank(sub: DraftSub, base: string, issues: Issue[]): void {
   if (sub.spec.blanks < 1) {
     issues.push({ path: `${base}.spec.blanks`, message: '空数至少 1' })
   }
+  if (sub.manualScore !== undefined) {
+    issues.push({ path: `${base}.manualScore`, message: '填空题的分由各空决定，不能设手动分' })
+  }
   const key = sub.key
   if (key === undefined || key.kind !== 'blank') {
     issues.push({ path: `${base}.key`, message: '缺少填空题答案' })
@@ -93,11 +96,11 @@ function checkBlank(sub: DraftSub, base: string, issues: Issue[]): void {
     issues.push({ path: `${base}.key.blanks`, message: '答案的空数与题面的空数不一致' })
   }
   key.blanks.forEach((slot, index) => {
-    if (slot.accept.length === 0) {
-      issues.push({ path: `${base}.key.blanks[${index}]`, message: '每空至少一个可接受答案' })
+    if (slot.answer.trim() === '') {
+      issues.push({ path: `${base}.key.blanks[${index}]`, message: '这一空还没填答案' })
     }
-    if (!slot.accept.some((answer) => answer.trim() !== '')) {
-      issues.push({ path: `${base}.key.blanks[${index}]`, message: '可接受答案不能全是空串' })
+    if (slot.score !== undefined && !isNonNegativeInt(slot.score)) {
+      issues.push({ path: `${base}.key.blanks[${index}].score`, message: '空的分必须是非负整数' })
     }
   })
 }
@@ -148,9 +151,20 @@ function checkCode(sub: DraftSub, base: string, issues: Issue[]): void {
   checkReference(spec, base, issues)
 }
 
+function hasStem(question: DraftQuestion): boolean {
+  return question.content.some((block) => {
+    if (block.kind === 'text') return block.md.trim() !== ''
+    if (block.kind === 'code') return block.source.trim() !== ''
+    return true
+  })
+}
+
 function checkQuestion(question: DraftQuestion, base: string, issues: Issue[]): void {
+  if (!hasStem(question)) {
+    issues.push({ path: `${base}.content`, message: '题干还没写' })
+  }
   if (question.subs.length === 0) {
-    issues.push({ path: `${base}.subs`, message: '每题至少一个小问' })
+    issues.push({ path: `${base}.subs`, message: '每题至少一个作答项' })
   }
   if (question.manualScore !== undefined && !isNonNegativeInt(question.manualScore)) {
     issues.push({ path: `${base}.manualScore`, message: '题目分必须是非负整数' })
@@ -158,6 +172,10 @@ function checkQuestion(question: DraftQuestion, base: string, issues: Issue[]): 
   const codeSubs = question.subs.filter((sub) => sub.spec.kind === 'code')
   if (codeSubs.length > 1) {
     issues.push({ path: `${base}.subs`, message: '一道题最多一个编程小问' })
+  }
+  // 题的"主体类型"由内容决定：有编程小问 = 编程题（可以带前菜）；否则是小题，只能有一个作答项
+  if (codeSubs.length === 0 && question.subs.length > 1) {
+    issues.push({ path: `${base}.subs`, message: '选择题/填空题只能有一个作答项；要多问请用编程题' })
   }
   const subIds = new Set<string>()
   question.subs.forEach((sub, index) => {

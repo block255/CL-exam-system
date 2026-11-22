@@ -711,7 +711,12 @@ export interface Paper {
 // 四、答案 answer.json —— 只给判题器
 // ══════════════════════════════════════════════════════════
 
-/** 评分规则：全对才给分 / 按比例给分。 */
+/**
+ * 评分规则：全对才给分 / 按比例给分。
+ *  - 选择题：`partial` = 按选中的正确项比例；
+ *  - 填空题：`partial` = 各空得分累加（每空自己的分）；
+ *  - 编程题：`partial` = 按通过的用例分累加。
+ */
 export type ScoringMode = 'strict' | 'partial'
 
 /** 填空比对前的归一化。 */
@@ -741,13 +746,15 @@ export interface ChoiceKey extends AnswerKeyBase {
 }
 
 export interface BlankKeySlot {
-  /** 该空可接受的任意一个答案；空数组 = 这空不判分 */
-  accept: string[]
+  /** 该空的标准答案（**只一个**；空字符串 = 没填，判题器视为出题错误） */
+  answer: string
+  /** 该空分值；缺省 = 由小问 `max` 在未设分的空之间均分 */
+  score?: number
 }
 
 export interface BlankKey extends AnswerKeyBase {
   kind: 'blank'
-  /** 长度必须等于 paper 里的 blanks */
+  /** 长度必须等于 paper 里的 blanks；`Σ score === max`（缺省 score 的空按剩余均分） */
   blanks: BlankKeySlot[]
   normalize?: BlankNormalize[]
   scoring?: ScoringMode
@@ -942,8 +949,13 @@ export interface ChoiceDetail {
 export interface BlankSlotResult {
   /** 学生原样提交的（未归一化） */
   value: string
-  accept: string[]
+  /** 标准答案（复核时给学生看的那一个） */
+  answer: string
   ok: boolean
+  /** 这一空得到的分 */
+  score: number
+  /** 这一空的满分 */
+  max: number
 }
 
 export interface BlankDetail {
@@ -1357,15 +1369,14 @@ export function normalizeBlank(value: string, rules: readonly BlankNormalize[] =
   return out
 }
 
-/** 填空单空判定：归一化后与 accept 里任一相等即对。 */
+/** 填空单空判定：归一化后与标准答案相等即对。空字符串 = 没填，判错。 */
 export function blankMatches(
   value: string,
-  accept: readonly string[],
+  answer: string,
   rules?: readonly BlankNormalize[],
 ): boolean {
-  if (accept.length === 0) return true // 这空不判分
-  const v = normalizeBlank(value, rules)
-  return accept.some((a) => normalizeBlank(a, rules) === v)
+  if (answer === '') return false
+  return normalizeBlank(value, rules) === normalizeBlank(answer, rules)
 }
 
 /** 把试卷级 / 题目级 / 本地覆盖逐字段合并成完整策略。 */

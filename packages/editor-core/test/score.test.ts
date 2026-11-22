@@ -6,9 +6,11 @@ import {
   addSub,
   computeScores,
   newDraft,
+  setBlankScore,
   setCaseScore,
   setQuestionScore,
   setSectionScore,
+  updateSub,
   type PaperDraft,
 } from '../src/index.ts'
 
@@ -147,4 +149,75 @@ test('改阶段分：自动题重新均分', () => {
   assert.deepEqual(scores.questions, { q1: 15, q2: 15 })
   assert.equal(scores.sections['part-a'], 30)
   assert.equal(scores.total, 90)
+})
+
+// ── 填空题：每个空是一片叶子 ─────────────────────────────
+
+function blankQuestion(blanks: number, questionScore: number): { draft: PaperDraft; subId: string } {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'blank')
+  draft = updateSub(draft, 'q1-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks },
+    key: { kind: 'blank', blanks: Array.from({ length: blanks }, (_, i) => ({ answer: `a${i}` })) },
+  }))
+  draft = setQuestionScore(draft, 'q1', questionScore)
+  return { draft, subId: 'q1-1' }
+}
+
+test('填空：3 空 / 题目 30 → 每空 10，小问分 = 30', () => {
+  const { draft, subId } = blankQuestion(3, 30)
+  const scores = computeScores(draft)
+  assert.deepEqual([0, 1, 2].map((i) => scores.blanks[`${subId}#b${i}`]), [10, 10, 10])
+  assert.equal(scores.subs[subId], 30)
+  assert.equal(scores.questions['q1'], 30)
+})
+
+test('填空：除不尽按余数补前几项（20 / 3 → 7、7、6）', () => {
+  const { draft, subId } = blankQuestion(3, 20)
+  const scores = computeScores(draft)
+  assert.deepEqual([0, 1, 2].map((i) => scores.blanks[`${subId}#b${i}`]), [7, 7, 6])
+  assert.equal(scores.subs[subId], 20)
+})
+
+test('填空：单空手写 8 → 其余两空分 12（6/6），小问仍是 20', () => {
+  const base = blankQuestion(3, 20)
+  const draft = setBlankScore(base.draft, base.subId, 0, 8)
+  const scores = computeScores(draft)
+  assert.deepEqual([0, 1, 2].map((i) => scores.blanks[`${base.subId}#b${i}`]), [8, 6, 6])
+  assert.equal(scores.subs[base.subId], 20)
+})
+
+test('填空：全部空手写 → 题目分跟随空之和，带提示', () => {
+  const base = blankQuestion(2, 20)
+  let draft = setBlankScore(base.draft, base.subId, 0, 3)
+  draft = setBlankScore(draft, base.subId, 1, 4)
+  const scores = computeScores(draft)
+  assert.equal(scores.subs[base.subId], 7)
+  assert.equal(scores.questions['q1'], 7)
+  assert.deepEqual(scores.adjustments, [
+    { kind: 'question', id: 'q1', from: 20, to: 7 },
+    { kind: 'section', id: 'part-a', from: 40, to: 7 },
+  ])
+})
+
+test('填空与用例同级：一道编程题带一个 2 空的填空前菜 + 2 条用例 → 4 片叶子', () => {
+  let draft = newDraft({ title: 'T' })
+  draft = addQuestion(draft, 'part-a')
+  draft = addSub(draft, 'q1', 'blank')
+  draft = updateSub(draft, 'q1-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks: 2 },
+    key: { kind: 'blank', blanks: [{ answer: 'x' }, { answer: 'y' }] },
+  }))
+  draft = addSub(draft, 'q1', 'code')
+  draft = addCase(draft, 'q1-2')
+  draft = setQuestionScore(draft, 'q1', 20)
+
+  const scores = computeScores(draft)
+  assert.deepEqual([0, 1].map((i) => scores.blanks[`q1-1#b${i}`]), [5, 5])
+  assert.equal(scores.subs['q1-1'], 10)
+  assert.deepEqual([0, 1].map((i) => scores.cases[`q1-2#${i}`]), [5, 5])
+  assert.equal(scores.subs['q1-2'], 10)
 })

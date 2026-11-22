@@ -11,6 +11,7 @@ import {
 } from '@hust-exam/editor-core'
 import { isDesktop } from './bridge'
 import { MonacoEditor } from './MonacoEditor'
+import { NumberField } from './NumberField'
 
 export interface CodeSubEditorProps {
   draft: PaperDraft
@@ -95,7 +96,7 @@ export function CodeSubEditor({
   }
 
   return (
-    <div className="sub-body">
+    <div className="sub-body code-body">
       <div className="inline-row">
         <label>
           语言
@@ -106,7 +107,7 @@ export function CodeSubEditor({
           </select>
         </label>
         <label>
-          入口（主文件）
+          入口
           <select value={spec.entryFile} onChange={(event) => patch({ entryFile: event.target.value })}>
             {!spec.files.some((file) => file.path === spec.entryFile) ? (
               <option value={spec.entryFile}>（入口不在文件里）</option>
@@ -118,12 +119,10 @@ export function CodeSubEditor({
             ))}
           </select>
         </label>
-        <span className="hint">题给的只读 main.c 也可以是入口；学生写的函数文件只是被一起编译。</span>
       </div>
 
       <FileGroup
-        title="只读源码区（学生不能改）"
-        hint="物理上仍在同一工作区，学生能看、能 #include，不能改。"
+        title="只读源码区"
         files={readonlyFiles}
         entryFile={spec.entryFile}
         language={spec.language}
@@ -132,8 +131,7 @@ export function CodeSubEditor({
       />
 
       <FileGroup
-        title="学生工作区（初始内容，学生可改）"
-        hint="起始文件空白；学生改了可以用客户端的「重置本题」回到这里。"
+        title="学生工作区"
         files={editableFiles}
         entryFile={spec.entryFile}
         language={spec.language}
@@ -144,43 +142,34 @@ export function CodeSubEditor({
       <div className="form-grid four">
         <label className="field">
           <span>展示用例时限（ms）</span>
-          <input
-            type="number"
+          <NumberField
+            value={spec.timeLimitMs}
             min={1}
             max={60000}
-            value={spec.timeLimitMs ?? ''}
+            allowEmpty
             placeholder="10000"
-            onChange={(event) => {
-              const raw = event.target.value
-              patch({ timeLimitMs: raw === '' ? undefined : Math.max(1, Math.round(Number(raw))) })
-            }}
+            onChange={(next) => patch({ timeLimitMs: next })}
           />
         </label>
         <label className="field">
           <span>判题时限（ms）</span>
-          <input
-            type="number"
+          <NumberField
+            value={spec.judgeTimeLimitMs}
             min={1}
             max={60000}
-            value={spec.judgeTimeLimitMs ?? ''}
+            allowEmpty
             placeholder="1000"
-            onChange={(event) => {
-              const raw = event.target.value
-              patch({ judgeTimeLimitMs: raw === '' ? undefined : Math.max(1, Math.round(Number(raw))) })
-            }}
+            onChange={(next) => patch({ judgeTimeLimitMs: next })}
           />
         </label>
         <label className="field">
           <span>内存上限（MB）</span>
-          <input
-            type="number"
+          <NumberField
+            value={spec.memoryLimitMb}
             min={1}
-            value={spec.memoryLimitMb ?? ''}
+            allowEmpty
             placeholder="512"
-            onChange={(event) => {
-              const raw = event.target.value
-              patch({ memoryLimitMb: raw === '' ? undefined : Math.max(1, Math.round(Number(raw))) })
-            }}
+            onChange={(next) => patch({ memoryLimitMb: next })}
           />
         </label>
         <label className="field">
@@ -243,9 +232,9 @@ export function CodeSubEditor({
                   patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, name: event.target.value } : current)) })
                 }
               />
-              <input
+              <textarea
+                rows={2}
                 value={item.stdin}
-                placeholder="支持 \n"
                 onChange={(event) =>
                   patch({ cases: spec.cases.map((current, i) => (i === index ? { ...current, stdin: event.target.value } : current)) })
                 }
@@ -263,16 +252,13 @@ export function CodeSubEditor({
                   })
                 }
               />
-              <input
-                className="score-mini"
-                type="number"
+              <NumberField
+                className="narrow"
+                value={item.manualScore}
                 min={0}
-                value={item.manualScore ?? ''}
-                placeholder={`自动 ${scores.cases[`${sub.id}#${index}`] ?? 0}`}
-                onChange={(event) => {
-                  const raw = event.target.value
-                  onChange(setCaseScore(draft, sub.id, index, raw === '' ? undefined : Math.max(0, Math.round(Number(raw)))))
-                }}
+                allowEmpty
+                placeholder={String(scores.cases[`${sub.id}#${index}`] ?? 0)}
+                onChange={(next) => onChange(setCaseScore(draft, sub.id, index, next))}
               />
               <button
                 className="ghost"
@@ -305,8 +291,8 @@ export function CodeSubEditor({
           }}
         />
         <span>
-          <strong>写一份参考解（不导出）</strong>
-          <small>用来生成用例的期望输出；只存在草稿里。</small>
+          <strong>参考解</strong>
+          <small>仅用于自动生成期望输入，不导出。</small>
         </span>
       </label>
 
@@ -314,7 +300,6 @@ export function CodeSubEditor({
         <div className="reference">
           <FileGroup
             title="参考解文件"
-            hint="编译参数、输出归一化与判题器同一份；不导出。"
             files={spec.reference.files}
             entryFile={spec.reference.entryFile}
             language={spec.language}
@@ -354,7 +339,6 @@ export function CodeSubEditor({
 
 function FileGroup({
   title,
-  hint,
   files,
   entryFile,
   language,
@@ -362,7 +346,6 @@ function FileGroup({
   onAdd,
 }: {
   title: string
-  hint: string
   files: DraftFile[]
   entryFile: string
   language: string
@@ -373,7 +356,6 @@ function FileGroup({
     <div className="file-group">
       <div className="file-group-head">
         <strong>{title}</strong>
-        <small className="hint">{hint}</small>
       </div>
 
       {files.length === 0 ? <div className="empty-hint">还没有文件。</div> : null}

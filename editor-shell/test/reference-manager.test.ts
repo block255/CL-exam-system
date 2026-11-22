@@ -19,7 +19,7 @@ import {
   updateSub,
   type PaperDraft,
 } from '@hust-exam/editor-core'
-import { ReferenceManager, resolveReferencePaths } from '../src/reference-manager.ts'
+import { ReferenceManager, buildReferenceJob, resolveReferencePaths } from '../src/reference-manager.ts'
 import type { ReferenceProgress } from '../src/ipc.ts'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
@@ -118,8 +118,72 @@ test('参考解任务：起 worker、收结果与进度、清临时目录', { sk
   }
 })
 
-test('参考解任务：没有参考解时直接拒绝，不起进程', async () => {
+/** 题目入口 main.c、参考解入口 solution.c —— 两个名字不一样（2026-11-22 真机踩过的坑） */
+function draftWithOtherReferenceEntry(): PaperDraft {
+  let draft = newDraft({ title: '入口不同' })
+  draft = addQuestion(draft, 'part-b')
+  draft = addSub(draft, 'q1', 'code')
+  return updateSub(draft, 'q1-1', (sub) => {
+    if (sub.spec.kind !== 'code') return sub
+    return {
+      ...sub,
+      spec: {
+        ...sub.spec,
+        entryFile: 'main.c',
+        files: [{ path: 'main.c', content: 'int main(void) { return 0; }\n', role: 'readonly' }],
+        cases: [{ name: '加一加', stdin: '3 4\n', visible: true }],
+        reference: {
+          entryFile: 'solution.c',
+          files: [{ path: 'solution.c', content: PROGRAM, role: 'editable' }],
+        },
+      },
+    }
+  })
+}
+
+test('参考解任务：编译的是**参考解自己的入口**，不是题目主文件', () => {
+  const built = buildReferenceJob(
+    { draft: draftWithOtherReferenceEntry(), subId: 'q1-1' },
+    { toolsRoot: 'T', languagesDir: 'L', runtimeDir: 'R', installRoot: 'I' },
+    'W',
+  )
+  assert.ok('job' in built, 'error' in built ? built.error : '构建失败')
+  if (!('job' in built)) return
+  assert.equal(built.job.entryFile, 'solution.c')
+  assert.deepEqual(
+    built.job.files.map((file) => file.path),
+    ['solution.c'],
+  )
+})
+
+test('参考解任务：入口不同也能真编译跑通（真 MinGW）', { skip: SKIP }, async () => {
   const dir = await tempDir()
+  const manager = new ReferenceManager({
+    dataRoot: dir,
+    resourcesPath: join(dir, 'resources'),
+    execPath: process.execPath,
+    workerPath: join(REPO, 'editor-shell', 'src', 'reference-worker.ts'),
+    env: {
+      ...process.env,
+      HUST_EXAM_TOOLS: join(REPO, 'tools'),
+      HUST_EXAM_EDITOR_RUNNER_CORE: join(REPO, 'packages', 'runner-core'),
+    },
+    emit: () => undefined,
+  })
+
+  try {
+    const result = await manager.run({ draft: draftWithOtherReferenceEntry(), subId: 'q1-1' })
+    assert.equal(result.status, 'generated', result.status === 'failed' ? result.message : result.status)
+    if (result.status !== 'generated') return
+    assert.equal(result.results[0]?.ok, true, result.results[0]?.message ?? '参考解没跑通')
+    assert.equal(result.results[0]?.stdout, '7')
+  } finally {
+    manager.dispose()
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
+})
+
+test('参考解任务：没有参考解时直接拒绝，不起进程', async () => {  const dir = await tempDir()
   const manager = new ReferenceManager({
     dataRoot: dir,
     resourcesPath: join(dir, 'resources'),

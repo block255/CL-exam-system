@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BuildDiagnostic } from '@hust-exam/shared'
 import {
-  addQuestion,
+  addQuestionOfType,
+  allQuestionsManual,
   applyCaseOutputs,
   checkDraft,
   computeScores,
@@ -9,7 +10,9 @@ import {
   moveSection,
   newDraft,
   removeSection,
+  rescaleChildren,
   setDefaultLanguage,
+  setSectionScore,
   updateSection,
   type Issue,
   type PaperDraft,
@@ -24,9 +27,12 @@ import {
 } from './bridge'
 import { SettingsForm } from './SettingsForm'
 import { LeftTree } from './LeftTree'
-import { QuestionEditor } from './QuestionEditor'
+import { QuestionEditor, KIND_LABEL } from './QuestionEditor'
 import { Preview } from './Preview'
 import { demoDraft } from './demo'
+import { ContextMenu } from './ContextMenu'
+import { DialogProvider, useDialogs } from './Dialogs'
+import { NumberField } from './NumberField'
 
 type Screen = 'home' | 'init' | 'editor'
 
@@ -54,6 +60,15 @@ function diagnosticsAsIssues(diagnostics: BuildDiagnostic[]): Issue[] {
 }
 
 export default function App(): React.JSX.Element {
+  return (
+    <DialogProvider>
+      <AppInner />
+    </DialogProvider>
+  )
+}
+
+function AppInner(): React.JSX.Element {
+  const dialogs = useDialogs()
   const [screen, setScreen] = useState<Screen>('home')
   const [draft, setDraft] = useState<PaperDraft | null>(null)
   const [selection, setSelection] = useState<Selection>({ kind: 'settings' })
@@ -194,7 +209,14 @@ export default function App(): React.JSX.Element {
 
   const openFromDisk = useCallback(async () => {
     if (bridge === undefined) return
-    if (dirty && !window.confirm('当前草稿有没保存的改动，打开另一份会丢掉。继续？')) return
+    const proceed = dirty
+      ? await dialogs.confirm({
+          title: '当前草稿有没保存的改动',
+          message: '打开另一份会把它们丢掉。继续？',
+          confirmText: '继续打开',
+        })
+      : true
+    if (!proceed) return
     const result = await bridge.openDraft()
     if (result.status === 'loaded') {
       setDraft(result.draft)
@@ -239,15 +261,21 @@ export default function App(): React.JSX.Element {
   }
 
   const backHome = (): void => {
-    if (screen === 'editor' && dirty) {
-      const ok = window.confirm('返回首页会离开这份草稿（还没保存的改动会丢）。继续？')
-      if (!ok) return
-    }
-    setDraft(null)
-    setPath(null)
-    setSavedAt(null)
-    setDirty(false)
-    setScreen('home')
+    void (async () => {
+      if (screen === 'editor' && dirty) {
+        const ok = await dialogs.confirm({
+          title: '回首页会离开这份草稿',
+          message: '还没保存的改动会丢。继续？',
+          confirmText: '回首页',
+        })
+        if (!ok) return
+      }
+      setDraft(null)
+      setPath(null)
+      setSavedAt(null)
+      setDirty(false)
+      setScreen('home')
+    })()
   }
 
   const changeLanguage = (language: string): void => {
@@ -386,7 +414,7 @@ export default function App(): React.JSX.Element {
     [apply, generating],
   )
 
-  const dialogs = (
+  const overlays = (
     <>
       {issueDialog !== null ? (
         <div className="modal-backdrop">
@@ -486,7 +514,7 @@ export default function App(): React.JSX.Element {
           </div>
           {!isDesktop ? <p className="hint">浏览器预览版：能编辑，但打开 / 保存要在桌面程序里用。</p> : null}
         </div>
-        {dialogs}
+        {overlays}
       </div>
     )
   }
@@ -511,7 +539,7 @@ export default function App(): React.JSX.Element {
           onCancel={() => setScreen('home')}
         />
         {toast !== null ? <div className="toast">{toast}</div> : null}
-        {dialogs}
+        {overlays}
       </div>
     )
   }
@@ -619,9 +647,11 @@ export default function App(): React.JSX.Element {
               scores={scores as Scores}
               onChange={apply}
               onToast={setToast}
+              onCreated={(id) => setSelection({ kind: 'question', id })}
             />
           ) : (
             <QuestionEditor
+              key={selection.id}
               draft={draft}
               questionId={selection.id}
               scores={scores as Scores}
@@ -648,7 +678,7 @@ export default function App(): React.JSX.Element {
       </footer>
 
       {toast !== null ? <div className="toast">{toast}</div> : null}
-      {dialogs}
+      {overlays}
     </div>
   )
 }
@@ -659,13 +689,17 @@ function SectionPane({
   scores,
   onChange,
   onToast,
+  onCreated,
 }: {
   draft: PaperDraft
   sectionId: string
   scores: Scores
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
+  onCreated: (questionId: string) => void
 }): React.JSX.Element {
+  const dialogs = useDialogs()
+  const [typeMenu, setTypeMenu] = useState<{ x: number; y: number } | null>(null)
   const index = draft.sections.findIndex((section) => section.id === sectionId)
   const section = draft.sections[index]
   if (section === undefined) return <div className="pane">区段不存在</div>
@@ -674,6 +708,34 @@ function SectionPane({
 
   const patch = (next: Partial<typeof section>): void => {
     onChange(updateSection(draft, section.id, (current) => ({ ...current, ...next })))
+  }
+
+  const setScore = (next: number | undefined): void => {
+    void (async () => {
+      if (next === undefined) {
+        onChange(setSectionScore(draft, section.id, 0))
+        return
+      }
+      if (allQuestionsManual(draft, section.id)) {
+        const ok = await dialogs.confirm({
+          title: '下面每道题的分都是手写的',
+          message: `按现在的比例，把这一阶段重算成 ${next} 分？`,
+          confirmText: '按比例重算',
+        })
+        if (!ok) return
+        onChange(rescaleChildren(draft, { kind: 'section', id: section.id }, next))
+        return
+      }
+      onChange(setSectionScore(draft, section.id, next))
+    })()
+  }
+
+  const addQuestion = (kind: 'choice' | 'blank' | 'code'): void => {
+    const next = addQuestionOfType(draft, section.id, kind)
+    onChange(next)
+    const created = next.sections.find((item) => item.id === section.id)?.questions.at(-1)?.id
+    if (created !== undefined) onCreated(created)
+    onToast(`已新建${KIND_LABEL[kind]}`)
   }
 
   return (
@@ -690,28 +752,24 @@ function SectionPane({
 
         <label className="field">
           <span>阶段分</span>
-          <input
-            type="number"
-            min={0}
+          <NumberField
             value={section.score}
-            onChange={(event) => {
-              const value = Number(event.target.value)
-              if (Number.isFinite(value) && value >= 0) patch({ score: Math.round(value) })
-            }}
+            min={0}
+            allowEmpty
+            onChange={setScore}
           />
-          <small className="hint">
-            当前计算 {computed} 分
-            {computed !== section.score ? '（题目全部定了分，导出按合计写）' : ''}
-          </small>
+          {computed !== section.score ? (
+            <small className="hint">题目都定了分，按合计 {computed} 分</small>
+          ) : null}
         </label>
       </div>
 
       <div className="pane-actions">
         <button
           type="button"
-          onClick={() => {
-            onChange(addQuestion(draft, section.id))
-            onToast('已新建题目')
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            setTypeMenu({ x: rect.left, y: rect.bottom + 4 })
           }}
         >
           ＋ 新建题目
@@ -731,9 +789,17 @@ function SectionPane({
           type="button"
           disabled={draft.sections.length <= 1}
           onClick={() => {
-            if (!window.confirm(`删除阶段「${section.title}」？`)) return
-            onChange(removeSection(draft, section.id))
-            onToast('已删除阶段')
+            void (async () => {
+              const ok = await dialogs.confirm({
+                title: `删除「${section.title.trim() === '' ? '这个阶段' : section.title}」？`,
+                message: '这一阶段里的题会一起删掉。',
+                confirmText: '删除',
+                danger: true,
+              })
+              if (!ok) return
+              onChange(removeSection(draft, section.id))
+              onToast('已删除阶段')
+            })()
           }}
         >
           删除阶段
@@ -743,6 +809,19 @@ function SectionPane({
       <div className="empty-hint">
         这个阶段有 {section.questions.length} 道题。左侧题目行点一下就能编辑；右键可改名、移动、删除。
       </div>
+
+      {typeMenu !== null ? (
+        <ContextMenu
+          x={typeMenu.x}
+          y={typeMenu.y}
+          entries={[
+            { label: '选择题', onSelect: () => addQuestion('choice') },
+            { label: '填空题', onSelect: () => addQuestion('blank') },
+            { label: '编程题', onSelect: () => addQuestion('code') },
+          ]}
+          onClose={() => setTypeMenu(null)}
+        />
+      ) : null}
     </div>
   )
 }

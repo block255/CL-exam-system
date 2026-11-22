@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  addQuestion,
+  addQuestionOfType,
   addSection,
   moveQuestion,
   moveSection,
@@ -12,6 +12,9 @@ import {
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
+import { ContextMenu, type MenuEntry } from './ContextMenu'
+import { useDialogs } from './Dialogs'
+import { KIND_LABEL, kindOf } from './QuestionEditor'
 import { questionNumber } from './question-number'
 
 type Selection =
@@ -26,6 +29,18 @@ interface MenuState {
   id: string
 }
 
+interface TypeMenuState {
+  x: number
+  y: number
+  sectionId: string
+}
+
+const TYPE_LABEL: Record<'choice' | 'blank' | 'code', string> = {
+  choice: '选',
+  blank: '填',
+  code: '编',
+}
+
 export interface LeftTreeProps {
   draft: PaperDraft
   scores: Scores
@@ -33,20 +48,6 @@ export interface LeftTreeProps {
   onSelect: (selection: Selection) => void
   onChange: (draft: PaperDraft) => void
   onToast: (message: string) => void
-}
-
-function typeOf(question: DraftQuestion): 'choice' | 'blank' | 'code' | 'empty' {
-  if (question.subs.some((sub) => sub.spec.kind === 'code')) return 'code'
-  const first = question.subs[0]
-  if (first === undefined) return 'empty'
-  return first.spec.kind
-}
-
-const TYPE_LABEL: Record<ReturnType<typeof typeOf>, string> = {
-  choice: '选',
-  blank: '填',
-  code: '编',
-  empty: '空',
 }
 
 export function LeftTree({
@@ -57,7 +58,9 @@ export function LeftTree({
   onChange,
   onToast,
 }: LeftTreeProps): React.JSX.Element {
+  const dialogs = useDialogs()
   const [menu, setMenu] = useState<MenuState | null>(null)
+  const [typeMenu, setTypeMenu] = useState<TypeMenuState | null>(null)
 
   const openMenu = (event: React.MouseEvent, kind: 'section' | 'question', id: string): void => {
     event.preventDefault()
@@ -65,11 +68,129 @@ export function LeftTree({
     setMenu({ x: event.clientX, y: event.clientY, kind, id })
   }
 
-  const closeMenu = (): void => setMenu(null)
-
   const menuSection = menu?.kind === 'section' ? draft.sections.find((section) => section.id === menu.id) : undefined
   const menuSectionIndex = menuSection !== undefined ? draft.sections.indexOf(menuSection) : -1
   const menuQuestion = menu?.kind === 'question' ? findQuestion(draft, menu.id)?.question : undefined
+
+  const addQuestion = (sectionId: string, kind: 'choice' | 'blank' | 'code'): void => {
+    const next = addQuestionOfType(draft, sectionId, kind)
+    onChange(next)
+    const section = next.sections.find((item) => item.id === sectionId)
+    const id = section?.questions.at(-1)?.id
+    if (id !== undefined) onSelect({ kind: 'question', id })
+    onToast(`已新建${KIND_LABEL[kind]}`)
+  }
+
+  const sectionEntries = (): MenuEntry[] => {
+    if (menuSection === undefined) return []
+    return [
+      {
+        label: '重命名',
+        onSelect: () => {
+          void (async () => {
+            const name = await dialogs.prompt({ title: '阶段名', defaultValue: menuSection.title })
+            if (name !== null) {
+              onChange(updateSection(draft, menuSection.id, (section) => ({ ...section, title: name })))
+            }
+          })()
+        },
+      },
+      {
+        label: '新建题目',
+        onSelect: () => setTypeMenu({ x: menu?.x ?? 0, y: menu?.y ?? 0, sectionId: menuSection.id }),
+      },
+      {
+        label: '上移',
+        disabled: menuSectionIndex === 0,
+        onSelect: () => onChange(moveSection(draft, menuSection.id, -1)),
+      },
+      {
+        label: '下移',
+        disabled: menuSectionIndex === draft.sections.length - 1,
+        onSelect: () => onChange(moveSection(draft, menuSection.id, 1)),
+      },
+      ...(draft.policy.gate && menuSectionIndex > 0
+        ? [
+            {
+              label: menuSection.access === 'gate' ? '删除阶段门' : '添加阶段门',
+              onSelect: () => {
+                onChange(
+                  updateSection(draft, menuSection.id, (section) => ({
+                    ...section,
+                    access: section.access === 'gate' ? 'open' : 'gate',
+                  })),
+                )
+                onToast(menuSection.access === 'gate' ? '已删除阶段门' : '已添加阶段门')
+              },
+            },
+          ]
+        : []),
+      {
+        label: '删除阶段',
+        danger: true,
+        disabled: draft.sections.length <= 1,
+        onSelect: () => {
+          void (async () => {
+            const ok = await dialogs.confirm({
+              title: `删除「${menuSection.title.trim() === '' ? '这个阶段' : menuSection.title}」？`,
+              message: '这一阶段里的题会一起删掉。',
+              confirmText: '删除',
+              danger: true,
+            })
+            if (!ok) return
+            onChange(removeSection(draft, menuSection.id))
+            if (selection.kind === 'section' && selection.id === menuSection.id) onSelect({ kind: 'settings' })
+          })()
+        },
+      },
+    ]
+  }
+
+  const questionEntries = (): MenuEntry[] => {
+    if (menuQuestion === undefined) return []
+    const section = draft.sections.find((item) => item.questions.some((question) => question.id === menuQuestion.id))
+    const index = section?.questions.findIndex((question) => question.id === menuQuestion.id) ?? -1
+    return [
+      {
+        label: '重命名',
+        onSelect: () => {
+          void (async () => {
+            const name = await dialogs.prompt({ title: '题目名', defaultValue: menuQuestion.title ?? '' })
+            if (name !== null) {
+              onChange(updateQuestion(draft, menuQuestion.id, (question) => ({ ...question, title: name })))
+            }
+          })()
+        },
+      },
+      {
+        label: '上移',
+        disabled: index <= 0,
+        onSelect: () => onChange(moveQuestion(draft, menuQuestion.id, -1)),
+      },
+      {
+        label: '下移',
+        disabled: index < 0 || section === undefined || index >= section.questions.length - 1,
+        onSelect: () => onChange(moveQuestion(draft, menuQuestion.id, 1)),
+      },
+      {
+        label: '删除题目',
+        danger: true,
+        onSelect: () => {
+          void (async () => {
+            const ok = await dialogs.confirm({
+              title: `删除「${menuQuestion.title?.trim() ? menuQuestion.title : '这一题'}」？`,
+              message: '题面、答案和用例都会一起删掉。',
+              confirmText: '删除',
+              danger: true,
+            })
+            if (!ok) return
+            onChange(removeQuestion(draft, menuQuestion.id))
+            if (selection.kind === 'question' && selection.id === menuQuestion.id) onSelect({ kind: 'settings' })
+          })()
+        },
+      },
+    ]
+  }
 
   return (
     <aside className="left">
@@ -92,14 +213,14 @@ export function LeftTree({
               onContextMenu={(event) => openMenu(event, 'section', section.id)}
             >
               <span className="tree-caret">▾</span>
-              <span className="tree-title">{section.title.trim() === '' ? '未命名阶段' : section.title}</span>
+              <span className="tree-title">{section.title.trim() === '' ? `阶段 ${si + 1}` : section.title}</span>
               {draft.policy.gate && section.access === 'gate' ? <span className="tag gate">阶段门</span> : null}
               <span className="tree-score">{scores.sections[section.id] ?? section.score} 分</span>
             </button>
 
             <div className="tree-questions">
               {section.questions.map((question) => {
-                const kind = typeOf(question)
+                const kind = kindOf(question)
                 return (
                   <button
                     key={question.id}
@@ -109,7 +230,11 @@ export function LeftTree({
                     onContextMenu={(event) => openMenu(event, 'question', question.id)}
                   >
                     <span className="tree-num">{questionNumber(draft, question.id)}.</span>
-                    <span className="tree-title">{question.title?.trim() ? question.title : '未命名'}</span>
+                    {question.title !== undefined && question.title.trim() !== '' ? (
+                      <span className="tree-title">{question.title}</span>
+                    ) : (
+                      <span className="tree-title" />
+                    )}
                     <span className={`tag type-${kind}`}>{TYPE_LABEL[kind]}</span>
                     <span className="tree-score">{scores.questions[question.id] ?? 0} 分</span>
                   </button>
@@ -132,126 +257,34 @@ export function LeftTree({
       </button>
 
       {menu !== null ? (
-        <>
-          <div className="menu-overlay" onClick={closeMenu} onContextMenu={(event) => { event.preventDefault(); closeMenu() }} />
-          <div className="context-menu" style={{ left: menu.x, top: menu.y }}>
-            {menu.kind === 'section' && menuSection !== undefined ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = window.prompt('阶段名', menuSection.title)
-                    if (name !== null) {
-                      onChange(updateSection(draft, menuSection.id, (section) => ({ ...section, title: name })))
-                    }
-                    closeMenu()
-                  }}
-                >
-                  重命名
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = addQuestion(draft, menuSection.id)
-                    onChange(next)
-                    const after = next.sections.find((section) => section.id === menuSection.id)
-                    const id = after?.questions.at(-1)?.id
-                    if (id !== undefined) onSelect({ kind: 'question', id })
-                    closeMenu()
-                  }}
-                >
-                  新建题目
-                </button>
-                <button type="button" disabled={menuSectionIndex === 0} onClick={() => { onChange(moveSection(draft, menuSection.id, -1)); closeMenu() }}>
-                  上移
-                </button>
-                <button
-                  type="button"
-                  disabled={menuSectionIndex === draft.sections.length - 1}
-                  onClick={() => { onChange(moveSection(draft, menuSection.id, 1)); closeMenu() }}
-                >
-                  下移
-                </button>
-                {draft.policy.gate && menuSectionIndex > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const adding = menuSection.access !== 'gate'
-                      onChange(updateSection(draft, menuSection.id, (section) => ({
-                        ...section,
-                        access: section.access === 'gate' ? 'open' : 'gate',
-                      })))
-                      onToast(adding ? '已添加阶段门' : '已删除阶段门')
-                      closeMenu()
-                    }}
-                  >
-                    {menuSection.access === 'gate' ? '删除阶段门' : '添加阶段门'}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={draft.sections.length <= 1}
-                  onClick={() => {
-                    if (!window.confirm(`删除阶段「${menuSection.title}」？`)) return
-                    onChange(removeSection(draft, menuSection.id))
-                    if (selection.kind === 'section' && selection.id === menuSection.id) onSelect({ kind: 'settings' })
-                    closeMenu()
-                  }}
-                >
-                  删除阶段
-                </button>
-              </>
-            ) : null}
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          entries={menu.kind === 'section' ? sectionEntries() : questionEntries()}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
 
-            {menu.kind === 'question' && menuQuestion !== undefined ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = window.prompt('题目名', menuQuestion.title ?? '')
-                    if (name !== null) {
-                      onChange(updateQuestion(draft, menuQuestion.id, (question) => ({ ...question, title: name })))
-                    }
-                    closeMenu()
-                  }}
-                >
-                  重命名
-                </button>
-                <button type="button" onClick={() => { onChange(moveQuestion(draft, menuQuestion.id, -1)); closeMenu() }}>
-                  上移
-                </button>
-                <button type="button" onClick={() => { onChange(moveQuestion(draft, menuQuestion.id, 1)); closeMenu() }}>
-                  下移
-                </button>
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={() => {
-                    if (!window.confirm(`删除题目「${menuQuestion.title ?? '未命名'}」？`)) return
-                    onChange(removeQuestion(draft, menuQuestion.id))
-                    if (selection.kind === 'question' && selection.id === menuQuestion.id) onSelect({ kind: 'settings' })
-                    closeMenu()
-                  }}
-                >
-                  删除题目
-                </button>
-              </>
-            ) : null}
-          </div>
-        </>
+      {typeMenu !== null ? (
+        <ContextMenu
+          x={typeMenu.x}
+          y={typeMenu.y}
+          entries={[
+            { label: '选择题', onSelect: () => addQuestion(typeMenu.sectionId, 'choice') },
+            { label: '填空题', onSelect: () => addQuestion(typeMenu.sectionId, 'blank') },
+            { label: '编程题', onSelect: () => addQuestion(typeMenu.sectionId, 'code') },
+          ]}
+          onClose={() => setTypeMenu(null)}
+        />
       ) : null}
     </aside>
   )
 }
 
-function findQuestion(draft: PaperDraft, id: string): { question: DraftQuestion; number: number } | null {
+function findQuestion(draft: PaperDraft, id: string): { question: DraftQuestion } | null {
   for (const section of draft.sections) {
-    const index = section.questions.findIndex((question) => question.id === id)
-    if (index >= 0) {
-      const question = section.questions[index]
-      if (question !== undefined) return { question, number: index + 1 }
-    }
+    const question = section.questions.find((item) => item.id === id)
+    if (question !== undefined) return { question }
   }
   return null
 }

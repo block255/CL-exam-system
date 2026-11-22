@@ -26,6 +26,10 @@ export interface QuestionViewProps {
 }
 
 export function QuestionView({ question, number, answers, readOnly, onChoose, onFill }: QuestionViewProps) {
+  // 抽屉（`submit: false`）是草稿，不是作答项：题面里一个字都不该出现
+  const subs = question.subs.filter((sub) => sub.submit !== false)
+  // 只有一问时不写「(1)」——编号是给多问的题用的
+  const numbered = subs.length > 1
   return (
     <section className={`wb-question${question.editor === 'on' ? ' has-editor' : ''}`}>
       <div className="wb-question-inner">
@@ -41,20 +45,18 @@ export function QuestionView({ question, number, answers, readOnly, onChoose, on
         ))}
 
         <div className="wb-subs">
-          {question.subs
-            // 抽屉（`submit: false`）是草稿，不是作答项：题面里一个字都不该出现
-            .filter((sub) => sub.submit !== false)
-            .map((sub, i) => (
-              <SubView
-                key={sub.id}
-                sub={sub}
-                index={i}
-                answers={answers}
-                readOnly={readOnly}
-                onChoose={onChoose}
-                onFill={onFill}
-              />
-            ))}
+          {subs.map((sub, i) => (
+            <SubView
+              key={sub.id}
+              sub={sub}
+              index={i}
+              numbered={numbered}
+              answers={answers}
+              readOnly={readOnly}
+              onChoose={onChoose}
+              onFill={onFill}
+            />
+          ))}
         </div>
       </div>
     </section>
@@ -64,6 +66,7 @@ export function QuestionView({ question, number, answers, readOnly, onChoose, on
 function SubView({
   sub,
   index,
+  numbered,
   answers,
   readOnly,
   onChoose,
@@ -71,6 +74,7 @@ function SubView({
 }: {
   sub: SubQuestion
   index: number
+  numbered: boolean
   answers?: AnswerView
   readOnly?: boolean
   onChoose?: (subId: string, value: number[]) => void
@@ -78,6 +82,7 @@ function SubView({
 }) {
   const answered = !readOnly && isAnswered(sub, answers)
   const label = sub.prompt ?? ''
+  const tag = numbered ? <span className="wb-sub-label">({index + 1})</span> : null
 
   if (sub.answer.kind === 'choice') {
     const selected = answers?.choices?.[sub.id] ?? []
@@ -85,7 +90,7 @@ function SubView({
     return (
       <div className="wb-sub">
         <div className="wb-sub-head">
-          <span className="wb-sub-label">({index + 1})</span>
+          {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>
@@ -127,7 +132,7 @@ function SubView({
     return (
       <div className="wb-sub">
         <div className="wb-sub-head">
-          <span className="wb-sub-label">({index + 1})</span>
+          {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>

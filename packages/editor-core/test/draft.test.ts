@@ -142,7 +142,7 @@ test('草稿：往返等值（题面块、填空归一化、参考解、时限�
     spec: { kind: 'blank', blanks: 2, maxLength: 16 },
     key: {
       kind: 'blank',
-      blanks: [{ accept: ['x', 'X'] }, { accept: ['1'] }],
+      blanks: [{ answer: 'x', score: 3 }, { answer: '1' }],
       normalize: ['trim', 'fullWidth'],
       scoring: 'partial',
     },
@@ -203,10 +203,18 @@ test('草稿：contract 不是 draft → 拒绝', () => {
 
 test('草稿：版本比当前新 → 拒绝，并提示用新版本编辑器', () => {
   const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
-  file.version = 2
+  file.version = 3
   const issues = parseFail(JSON.stringify(file))
   assert.equal(issues[0]?.path, 'version')
   assert.match(issues[0]?.message ?? '', /更新版本的编辑器/)
+})
+
+test('草稿：v1 已不再支持 → 提示重建（不做迁移）', () => {
+  const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
+  file.version = 1
+  const issues = parseFail(JSON.stringify(file))
+  assert.equal(issues[0]?.path, 'version')
+  assert.match(issues[0]?.message ?? '', /已不再支持/)
 })
 
 test('草稿：不认识的旧版本 → 拒绝', () => {
@@ -226,7 +234,7 @@ test('草稿：带 BOM 也能读（防御手改过的文件）', () => {
 test('草稿：缺 policy / 缺 meta 的可选字段 → 补默认值', () => {
   const draft = parseOk(
     JSON.stringify({
-      version: 1,
+      version: 2,
       contract: 'draft',
       meta: { examId: 'exam-1' },
       sections: [],
@@ -265,7 +273,7 @@ test('草稿：未知字段忽略，再保存时不写回去', () => {
 test('草稿：结构错一次列全，路径指到具体字段', () => {
   const issues = parseFail(
     JSON.stringify({
-      version: 1,
+      version: 2,
       contract: 'draft',
       meta: { examId: 'exam-1' },
       sections: [
@@ -296,7 +304,7 @@ test('草稿：结构错一次列全，路径指到具体字段', () => {
 test('草稿：答案类型与作答定义不一致 → 拒绝', () => {
   const issues = parseFail(
     JSON.stringify({
-      version: 1,
+      version: 2,
       contract: 'draft',
       meta: { examId: 'exam-1' },
       sections: [
@@ -313,7 +321,7 @@ test('草稿：答案类型与作答定义不一致 → 拒绝', () => {
                 {
                   id: 'q1-1',
                   spec: { kind: 'choice', multiple: false, options: ['a', 'b'] },
-                  key: { kind: 'blank', blanks: [{ accept: ['x'] }] },
+                  key: { kind: 'blank', blanks: [{ answer: 'x' }] },
                 },
               ],
             },
@@ -328,7 +336,7 @@ test('草稿：答案类型与作答定义不一致 → 拒绝', () => {
 test('草稿：编程小问带 key → 拒绝（答案在用例里）', () => {
   const issues = parseFail(
     JSON.stringify({
-      version: 1,
+      version: 2,
       contract: 'draft',
       meta: { examId: 'exam-1' },
       sections: [
@@ -358,7 +366,7 @@ test('草稿：编程小问带 key → 拒绝（答案在用例里）', () => {
 })
 
 test('草稿：缺 sections / 缺 examId → 拒绝', () => {
-  const issues = parseFail(JSON.stringify({ version: 1, contract: 'draft', meta: {} }))
+  const issues = parseFail(JSON.stringify({ version: 2, contract: 'draft', meta: {} }))
   const paths = issues.map((issue) => issue.path)
   assert.ok(paths.includes('meta.examId'))
   assert.ok(paths.includes('sections'))

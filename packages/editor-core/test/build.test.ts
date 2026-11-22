@@ -3,10 +3,14 @@ import { test } from 'node:test'
 import type { AnswerKey } from '@hust-exam/shared'
 import {
   BuildError,
+  addQuestionOfType,
   build,
   checkDraft,
   newDraft,
   setPolicyField,
+  setQuestionScore,
+  updateQuestion,
+  updateSub,
 } from '../src/index.ts'
 import { validDraft } from './helpers.ts'
 
@@ -97,4 +101,33 @@ test('build：校验不过时抛 BuildError，带全部问题', async () => {
     () => build(draft, { sha256 }),
     (error: unknown) => error instanceof BuildError && error.issues.length > 0,
   )
+})
+
+test('build：填空导出每空的答案与分，Σ空分 = 小问 max；paper 小问分 = 和', async () => {
+  let draft = addQuestionOfType(validDraft(), 'part-a', 'blank')
+  draft = updateQuestion(draft, 'q3', (question) => ({ ...question, content: [{ kind: 'text', md: '填三个空' }] }))
+  draft = updateSub(draft, 'q3-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks: 3 },
+    key: {
+      kind: 'blank',
+      blanks: [{ answer: '甲' }, { answer: '乙' }, { answer: '丙', score: 4 }],
+      normalize: ['trim', 'ignoreCase'],
+    },
+  }))
+  draft = setQuestionScore(draft, 'q3', 10)
+
+  const built = await build(draft, { sha256, now: NOW })
+  const key = built.answer.subs['q3-1']
+  assert.equal(key?.kind, 'blank')
+  if (key?.kind !== 'blank') return
+  assert.equal(key.max, 10)
+  assert.deepEqual(key.blanks.map((slot) => slot.answer), ['甲', '乙', '丙'])
+  assert.deepEqual(key.blanks.map((slot) => slot.score), [3, 3, 4])
+  assert.equal(key.blanks.reduce((sum, slot) => sum + (slot.score ?? 0), 0), key.max)
+  assert.deepEqual(key.normalize, ['trim', 'ignoreCase'])
+
+  const paperSub = built.paper.sections[0]?.questions[1]?.subs[0]
+  assert.equal(paperSub?.score, 10)
+  assert.equal(paperSub?.answer.kind, 'blank')
 })

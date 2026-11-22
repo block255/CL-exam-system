@@ -4,7 +4,7 @@
  * id 只在生成时定，重排不改——它会进 `submission.answers` 的键、进 `results.json`、
  * 进老师的成绩表；重排一次全变就对不上了。
  */
-import { withPolicyField, type ExamPolicy, type PolicyField } from '@hust-exam/shared'
+import { withPolicyField, type ExamPolicy, type BlankKeySlot, type PolicyField } from '@hust-exam/shared'
 import { defaultEntryFile } from './defaults.ts'
 import type { DraftCase, DraftQuestion, DraftSection, DraftSub, PaperDraft } from './types.ts'
 
@@ -151,9 +151,29 @@ export function addQuestion(draft: PaperDraft, sectionId: string): PaperDraft {
   const sections = draft.sections.map((section) => {
     if (section.id !== sectionId) return section
     added = true
-    return { ...section, questions: [...section.questions, { id, content: [], subs: [] }] }
+    // 题干永远是第一块：新题先给一个空文本框，老师不会遇到"没有题干的题"
+    return {
+      ...section,
+      questions: [...section.questions, { id, content: [{ kind: 'text' as const, md: '' }], subs: [] }],
+    }
   })
   return added ? { ...draft, sections } : draft
+}
+
+/**
+ * 新建一道**有主体类型**的题：直接带该类型的最小内容。
+ *
+ * 类型不存字段，由内容推导，所以"新建时就确定类型"= 立刻生成对应的作答项：
+ *  - `choice`：选择题，2 个空选项；
+ *  - `blank`：填空题，1 个空；
+ *  - `code`：编程题，一个空白 `main.<ext>` + 一条空用例。
+ */
+export function addQuestionOfType(draft: PaperDraft, sectionId: string, kind: SubKind): PaperDraft {
+  const added = addQuestion(draft, sectionId)
+  const section = added.sections.find((item) => item.id === sectionId)
+  const question = section?.questions.at(-1)
+  if (question === undefined) return added
+  return addSub(added, question.id, kind)
 }
 
 export function removeQuestion(draft: PaperDraft, questionId: string): PaperDraft {
@@ -199,7 +219,7 @@ function makeSub(draft: PaperDraft, id: string, kind: SubKind): DraftSub {
     return {
       id,
       spec: { kind: 'blank', blanks: 1 },
-      key: { kind: 'blank', blanks: [{ accept: [] }] },
+      key: { kind: 'blank', blanks: [{ answer: '' }] },
     }
   }
   const language = draft.meta.defaultLanguage
@@ -219,7 +239,14 @@ function makeSub(draft: PaperDraft, id: string, kind: SubKind): DraftSub {
 export function addSub(draft: PaperDraft, questionId: string, kind: SubKind): PaperDraft {
   return updateQuestion(draft, questionId, (question) => {
     const id = `${question.id}-${nextSubNumber(question)}`
-    return { ...question, subs: [...question.subs, makeSub(draft, id, kind)] }
+    const sub = makeSub(draft, id, kind)
+    if (kind === 'code') return { ...question, subs: [...question.subs, sub] }
+    // 前菜永远排在编程小问之前：数组顺序 = 界面顺序，"下移不会越过编程题"由它保证
+    const at = question.subs.findIndex((item) => item.spec.kind === 'code')
+    if (at < 0) return { ...question, subs: [...question.subs, sub] }
+    const subs = [...question.subs]
+    subs.splice(at, 0, sub)
+    return { ...question, subs }
   })
 }
 
@@ -234,6 +261,34 @@ export function removeSub(draft: PaperDraft, subId: string): PaperDraft {
       })),
     })),
   }
+}
+
+/**
+ * 小问上移/下移。**编程小问不参与排序**：它是题的主体，永远排在所有前菜之后，
+ * 所以"下移不能移到编程题下面"这件事在模型里就没有位置。
+ */
+export function moveSub(draft: PaperDraft, subId: string, delta: -1 | 1): PaperDraft {
+  for (const section of draft.sections) {
+    for (const question of section.questions) {
+      if (!question.subs.some((sub) => sub.id === subId)) continue
+      const prompts = question.subs.filter((sub) => sub.spec.kind !== 'code')
+      const code = question.subs.find((sub) => sub.spec.kind === 'code')
+      const at = prompts.findIndex((sub) => sub.id === subId)
+      const target = at + delta
+      if (at < 0 || target < 0 || target >= prompts.length) return draft
+      const next = [...prompts]
+      const current = next[at]
+      const other = next[target]
+      if (current === undefined || other === undefined) return draft
+      next[at] = other
+      next[target] = current
+      return updateQuestion(draft, question.id, (item) => ({
+        ...item,
+        subs: code === undefined ? next : [...next, code],
+      }))
+    }
+  }
+  return draft
 }
 
 // ── 用例 ────────────────────────────────────────────────
@@ -351,6 +406,67 @@ export function setCaseScore(draft: PaperDraft, subId: string, index: number, sc
       return next
     })
     return { ...sub, spec: { ...sub.spec, cases } }
+  })
+}
+
+/** 把填空题的答案槽对齐到题面的空数（多退少补，已有的答案与分不动）。 */
+function blankSlotsOf(sub: DraftSub): BlankKeySlot[] {
+  if (sub.spec.kind !== 'blank') return []
+  const old = sub.key?.kind === 'blank' ? sub.key.blanks : []
+  return Array.from({ length: sub.spec.blanks }, (_, index) => {
+    const slot = old[index]
+    return {
+      answer: slot?.answer ?? '',
+      ...(slot?.score !== undefined ? { score: slot.score } : {}),
+    }
+  })
+}
+
+function withBlankSlots(sub: DraftSub, blanks: BlankKeySlot[]): DraftSub {
+  if (sub.spec.kind !== 'blank') return sub
+  const old = sub.key?.kind === 'blank' ? sub.key : undefined
+  return {
+    ...sub,
+    key: {
+      kind: 'blank',
+      blanks,
+      ...(old?.normalize !== undefined ? { normalize: old.normalize } : {}),
+      ...(old?.scoring !== undefined ? { scoring: old.scoring } : {}),
+    },
+  }
+}
+
+/** 改空数；已有的空（答案与分）按顺序保留。 */
+export function setBlankCount(draft: PaperDraft, subId: string, count: number): PaperDraft {
+  return updateSub(draft, subId, (sub) => {
+    if (sub.spec.kind !== 'blank') return sub
+    const n = Math.max(1, Math.min(20, Math.round(count)))
+    const spec = { ...sub.spec, blanks: n }
+    return withBlankSlots({ ...sub, spec }, blankSlotsOf({ ...sub, spec }))
+  })
+}
+
+/** 改某一空的答案。 */
+export function setBlankAnswer(draft: PaperDraft, subId: string, index: number, answer: string): PaperDraft {
+  return updateSub(draft, subId, (sub) => {
+    if (sub.spec.kind !== 'blank') return sub
+    const blanks = blankSlotsOf(sub)
+    const slot = blanks[index]
+    if (slot === undefined) return sub
+    blanks[index] = { ...slot, answer }
+    return withBlankSlots(sub, blanks)
+  })
+}
+
+/** 改某一空的分；`undefined` = 恢复自动。 */
+export function setBlankScore(draft: PaperDraft, subId: string, index: number, score?: number): PaperDraft {
+  return updateSub(draft, subId, (sub) => {
+    if (sub.spec.kind !== 'blank') return sub
+    const blanks = blankSlotsOf(sub)
+    const slot = blanks[index]
+    if (slot === undefined) return sub
+    blanks[index] = score === undefined ? { answer: slot.answer } : { answer: slot.answer, score }
+    return withBlankSlots(sub, blanks)
   })
 }
 
