@@ -6,6 +6,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -OutDir D:\hust-exam-run\editor-dist
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -SkipBuild   # 复用已有产物
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -SkipTools   # 复用已拷好的工具链（迭代用）
 #
 # 目录形状（客户端的约定：exe 旁边的 resources\app 就是应用根）：
 #   editor-dist\
@@ -33,7 +34,8 @@
 
 param(
   [string]$OutDir = '',
-  [switch]$SkipBuild
+  [switch]$SkipBuild,
+  [switch]$SkipTools
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,8 +93,17 @@ foreach ($need in @(
 # ── 2. 准备输出（保留 data\）─────────────────────────────
 Step "准备输出目录 $OutDir"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Get-ChildItem -LiteralPath $OutDir -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
+Get-ChildItem -LiteralPath $OutDir -Force | Where-Object { $_.Name -notin @('data', 'resources') } | ForEach-Object {
   Remove-Item -LiteralPath $_.FullName -Recurse -Force
+}
+# resources 里只清程序文件；-SkipTools 时把已经拷好的工具链留下（迭代打包不用再拷 460 MB）
+$resourcesDir = Join-Path $OutDir 'resources'
+if (Test-Path -LiteralPath $resourcesDir) {
+  Get-ChildItem -LiteralPath $resourcesDir -Force | Where-Object {
+    -not ($SkipTools -and $_.Name -eq 'tools')
+  } | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Recurse -Force
+  }
 }
 
 # ── 3. Electron 运行体 ─────────────────────────────────
@@ -129,19 +140,23 @@ foreach ($extra in @('languages', 'runtime')) {
 }
 
 # ── 6. 工具链 ──────────────────────────────────────────
-Step '工具链 → resources\tools（真拷贝，不是 junction）'
 $toolsOut = Join-Path $OutDir 'resources\tools'
-New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
-$mingw = Join-Path $repo 'tools\mingw'
-if (-not (Test-Path -LiteralPath (Join-Path $mingw 'bin\gcc.exe'))) {
-  throw "缺少工具链：$mingw`n先跑 scripts\fetch_tools.ps1"
-}
-Copy-Dir $mingw (Join-Path $toolsOut 'mingw')
-$python = Join-Path $repo 'tools\python'
-if (Test-Path -LiteralPath (Join-Path $python 'python.exe')) {
-  Copy-Dir $python (Join-Path $toolsOut 'python')
-} else {
-  Note '没有 tools\python：包里不带 Python（Python 题的参考解会报"找不到 python.exe"）'
+if (-not $SkipTools) {
+  Step '工具链 → resources\tools（真拷贝，不是 junction）'
+  New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
+  $mingw = Join-Path $repo 'tools\mingw'
+  if (-not (Test-Path -LiteralPath (Join-Path $mingw 'bin\gcc.exe'))) {
+    throw "缺少工具链：$mingw`n先跑 scripts\fetch_tools.ps1"
+  }
+  Copy-Dir $mingw (Join-Path $toolsOut 'mingw')
+  $python = Join-Path $repo 'tools\python'
+  if (Test-Path -LiteralPath (Join-Path $python 'python.exe')) {
+    Copy-Dir $python (Join-Path $toolsOut 'python')
+  } else {
+    Note '没有 tools\python：包里不带 Python（Python 题的参考解会报"找不到 python.exe"）'
+  }
+} elseif (-not (Test-Path -LiteralPath (Join-Path $toolsOut 'mingw\bin\gcc.exe'))) {
+  throw "用了 -SkipTools，但 $toolsOut\mingw\bin\gcc.exe 不存在（先去一次掉这个开关）"
 }
 
 # ── 7. 入口 ────────────────────────────────────────────
