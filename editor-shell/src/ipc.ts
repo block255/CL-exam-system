@@ -5,7 +5,9 @@
  * （`desktop/src/preload.ts` 顶部那条注释）——这点重复换来"预加载不依赖主进程代码"，
  * 也让桥的形状一眼看得全。改一边记得改另一边。
  */
+import type { BuildDiagnostic } from '@hust-exam/shared'
 import type { Delivery, Issue, PaperDraft } from '@hust-exam/editor-core'
+import type { CaseResult } from './reference-protocol.ts'
 
 export const CHANNELS = {
   appInfo: 'editor:app-info',
@@ -13,6 +15,9 @@ export const CHANNELS = {
   saveDraft: 'editor:save-draft',
   saveDraftAs: 'editor:save-draft-as',
   exportDraft: 'editor:export',
+  generateReference: 'editor:generate-reference',
+  cancelReference: 'editor:cancel-reference',
+  referenceProgress: 'editor:reference-progress',
   dirty: 'editor:dirty',
   requestSaveAndClose: 'editor:request-save-and-close',
   closeReady: 'editor:close-ready',
@@ -24,6 +29,25 @@ export interface AppInfo {
   /** `<软件目录>\data`（不可写时回落 %LOCALAPPDATA%） */
   dataRoot: string
 }
+
+// ── 参考解生成期望输出（规格见 试卷编辑器/架构.md §6）──
+
+export interface ReferenceRequest {
+  draft: PaperDraft
+  subId: string
+  /** 不传 = 生成全部用例；传了 = 只生成这几条（下标） */
+  indexes?: number[]
+}
+
+export type ReferenceResult =
+  | { status: 'generated'; results: CaseResult[] }
+  | { status: 'canceled' }
+  | { status: 'failed'; message: string; diagnostics: BuildDiagnostic[] }
+
+export type ReferenceProgress =
+  | { phase: 'compiling' }
+  | { phase: 'compiled'; ok: boolean; durationMs: number; diagnostics: BuildDiagnostic[]; reason?: string }
+  | { phase: 'case'; index: number; ok: boolean; done: number; total: number; message?: string }
 
 export type OpenDraftResult =
   | { status: 'canceled' }

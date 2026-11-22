@@ -6,19 +6,30 @@
  * - **不 import 主进程模块**，只 import 通道常量与纯类型；
  * - 页面拿不到 `ipcRenderer`，只能调下面这几个方法。
  */
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   CHANNELS,
   type AppInfo,
   type ExportDraftRequest,
   type ExportResult,
   type OpenDraftResult,
+  type ReferenceProgress,
+  type ReferenceRequest,
+  type ReferenceResult,
   type SaveDraftRequest,
   type SaveDraftResult,
 } from './ipc.ts'
 
 function subscribe(channel: string, listener: () => void): () => void {
   const wrapped = (): void => listener()
+  ipcRenderer.on(channel, wrapped)
+  return () => {
+    ipcRenderer.removeListener(channel, wrapped)
+  }
+}
+
+function subscribePayload<T>(channel: string, listener: (payload: T) => void): () => void {
+  const wrapped = (_event: IpcRendererEvent, payload: T): void => listener(payload)
   ipcRenderer.on(channel, wrapped)
   return () => {
     ipcRenderer.removeListener(channel, wrapped)
@@ -34,6 +45,12 @@ const api = {
     ipcRenderer.invoke(CHANNELS.saveDraftAs, request) as Promise<SaveDraftResult>,
   exportDraft: (request: ExportDraftRequest): Promise<ExportResult> =>
     ipcRenderer.invoke(CHANNELS.exportDraft, request) as Promise<ExportResult>,
+  /** 用参考解生成期望输出；进度走 `onReferenceProgress`，取消用 `cancelReference` */
+  generateReference: (request: ReferenceRequest): Promise<ReferenceResult> =>
+    ipcRenderer.invoke(CHANNELS.generateReference, request) as Promise<ReferenceResult>,
+  cancelReference: (): Promise<void> => ipcRenderer.invoke(CHANNELS.cancelReference) as Promise<void>,
+  onReferenceProgress: (listener: (progress: ReferenceProgress) => void): (() => void) =>
+    subscribePayload(CHANNELS.referenceProgress, listener),
   /** 页面有没有"没存下来"的改动；壳据此决定关窗时要不要拦 */
   setDirty: (dirty: boolean): void => {
     ipcRenderer.send(CHANNELS.dirty, dirty === true)

@@ -53,9 +53,11 @@ import {
   type ExportKind,
   type ExportResult,
   type OpenDraftResult,
+  type ReferenceResult,
   type SaveDraftRequest,
   type SaveDraftResult,
 } from './ipc.ts'
+import { ReferenceManager } from './reference-manager.ts'
 import {
   chromiumProfileDir,
   readSettings,
@@ -75,6 +77,8 @@ let win: BrowserWindow | null = null
 let dataRoot: DataRoot = { dir: '', fallback: false }
 let settings: EditorSettings = {}
 let windowStateFile = ''
+/** 参考解子进程（ADR-052）；窗口没了/进程退出时一起收掉 */
+let reference: ReferenceManager | null = null
 /** 页面上有没有没存下来的改动（页面 `editor:dirty` 上报） */
 let dirty = false
 /** 已经决定要关了：放行 close，不再拦 */
@@ -98,6 +102,17 @@ async function bootstrap(): Promise<void> {
   dataRoot = resolveDataRoot()
   settings = readSettings(dataRoot.dir)
   windowStateFile = join(dataRoot.dir, 'window-state.json')
+
+  reference = new ReferenceManager({
+    dataRoot: dataRoot.dir,
+    resourcesPath: process.resourcesPath,
+    execPath: process.execPath,
+    workerPath: join(__dirname, 'reference-worker.mjs'),
+    emit: (progress) => {
+      if (win !== null && !win.isDestroyed()) win.webContents.send(CHANNELS.referenceProgress, progress)
+    },
+    log: (line) => console.log(`[reference] ${line}`),
+  })
 
   registerIpc()
   createWindow()
@@ -146,6 +161,17 @@ function registerIpc(): void {
   ipcMain.handle(CHANNELS.exportDraft, async (event, request: unknown): Promise<ExportResult> => {
     requireMainWindow(event)
     return exportDraft(request)
+  })
+
+  ipcMain.handle(CHANNELS.generateReference, async (event, request: unknown): Promise<ReferenceResult> => {
+    requireMainWindow(event)
+    if (reference === null) return { status: 'failed', message: '参考解功能没初始化', diagnostics: [] }
+    return reference.run(request)
+  })
+
+  ipcMain.handle(CHANNELS.cancelReference, (event): void => {
+    requireMainWindow(event)
+    reference?.cancel()
   })
 
   ipcMain.on(CHANNELS.dirty, (event, value: unknown) => {
@@ -421,6 +447,7 @@ function createWindow(): void {
 
   win.on('closed', () => {
     win = null
+    reference?.dispose()
   })
 
   const devUrl = process.env.HUST_EXAM_EDITOR_DEV_URL ?? process.env.HUST_EXAM_DEV_URL
@@ -523,4 +550,5 @@ app.on('window-all-closed', () => {
 // 系统退出（注销/关机）不拦：自动保存已经把能留的留下了
 app.on('before-quit', () => {
   forceClose = true
+  reference?.dispose()
 })

@@ -147,6 +147,12 @@ importers:
       '@hust-exam/editor-core':
         specifier: workspace:*
         version: link:../packages/editor-core
+      '@hust-exam/runner-core':
+        specifier: workspace:*
+        version: link:../packages/runner-core
+      '@hust-exam/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.6

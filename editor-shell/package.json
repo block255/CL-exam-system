@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "@hust-exam/desktop-kit": "workspace:*",
-    "@hust-exam/editor-core": "workspace:*"
+    "@hust-exam/editor-core": "workspace:*",
+    "@hust-exam/runner-core": "workspace:*",
+    "@hust-exam/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
