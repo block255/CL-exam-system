@@ -21,6 +21,11 @@ export default defineConfig({
   server: {
     port: 5751,
     strictPort: true,
+    watch: {
+      // 编辑工具会在同目录建 `.xxx.<pid>.<uuid>.tmpdir/`；watch 到这些临时路径
+      // Windows 会报 EBUSY，Vite 的 watcher 直接把 dev server 弄退。忽略掉。
+      ignored: ['**/.*.tmpdir', '**/.*.tmpdir/**', '**/.*.tmp'],
+    },
   },
   build: {
     outDir: 'dist',
