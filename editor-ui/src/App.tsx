@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addQuestion,
   checkDraft,
@@ -8,9 +8,11 @@ import {
   removeSection,
   setDefaultLanguage,
   updateSection,
+  type Issue,
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
+import { bridge, isDesktop, type SaveDraftResult } from './bridge'
 import { SettingsForm } from './SettingsForm'
 import { LeftTree } from './LeftTree'
 import { QuestionEditor } from './QuestionEditor'
@@ -25,6 +27,13 @@ type Selection =
   | { kind: 'question'; id: string }
 
 const LANG_KEY = 'editor.lastLanguage'
+const AUTOSAVE_DELAY_MS = 2000
+
+function formatTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
 
 export default function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('home')
@@ -33,23 +42,136 @@ export default function App(): React.JSX.Element {
   const [toast, setToast] = useState<string | null>(null)
   const [lastLanguage, setLastLanguage] = useState<string>(() => window.localStorage.getItem(LANG_KEY) ?? 'c')
 
+  /** 草稿存到哪个文件；null = 还没存过 */
+  const [path, setPath] = useState<string | null>(null)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+  /** 有没存下来的改动（壳靠它拦关窗） */
+  const [dirty, setDirty] = useState(false)
+  /** 打开失败时列出来的问题 */
+  const [openIssues, setOpenIssues] = useState<{ path: string; issues: Issue[] } | null>(null)
+  /** 保存排队：自动保存与「保存并退出」可能撞在一起，排队而不是丢掉 */
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve())
+  /** 最新草稿的引用：旧保存完成时不能把新改动误标成"已存" */
+  const draftRef = useRef<PaperDraft | null>(null)
+
+  draftRef.current = draft
+
   const scores = useMemo(() => (draft !== null ? computeScores(draft) : null), [draft])
   const issues = useMemo(() => (draft !== null && screen === 'editor' ? checkDraft(draft) : []), [draft, screen])
 
   useEffect(() => {
     if (toast === null) return
-    const timer = window.setTimeout(() => setToast(null), 2600)
+    const timer = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  // 改草稿的唯一入口：顺手置脏
+  const apply = useCallback((next: PaperDraft) => {
+    setDraft(next)
+    setDirty(true)
+  }, [])
+
+  const saveNow = useCallback(
+    async (saveAs = false): Promise<SaveDraftResult | null> => {
+      const api = bridge
+      if (api === undefined || draft === null) return null
+      const snapshot = draft
+      const result = queueRef.current.then(async (): Promise<SaveDraftResult> => {
+        return saveAs ? api.saveDraftAs({ draft: snapshot, path }) : api.saveDraft({ draft: snapshot, path })
+      })
+      queueRef.current = result.then(
+        () => undefined,
+        () => undefined,
+      )
+      const outcome = await result
+      if (outcome.status === 'saved') {
+        setPath(outcome.path)
+        setSavedAt(outcome.savedAt)
+        setDraft((current) => (current === null ? current : { ...current, savedAt: outcome.savedAt }))
+        // 只在"存下去的就是眼下这份内容"时才干净；期间又改过就还得提示
+        if (draftRef.current === snapshot) setDirty(false)
+      } else if (outcome.status === 'failed') {
+        setToast(outcome.message)
+      }
+      return outcome
+    },
+    [draft, path],
+  )
+
+  // 自动保存：停笔 2 秒；只在已经有路径时生效（第一次必须手动选位置）
+  useEffect(() => {
+    if (bridge === undefined || draft === null || path === null || !dirty) return
+    const timer = window.setTimeout(() => {
+      void saveNow()
+    }, AUTOSAVE_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [draft, path, dirty, saveNow])
+
+  // 脏标记告诉壳（关窗时用）
+  useEffect(() => {
+    bridge?.setDirty(dirty)
+  }, [dirty])
+
+  // Ctrl+S：没路径时走另存为；Ctrl+Shift+S 总是另存为
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
+      event.preventDefault()
+      if (bridge === undefined || draft === null) return
+      void saveNow(path === null || event.shiftKey)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [draft, path, saveNow])
+
+  // 关窗时壳选了「保存并退出」
+  useEffect(() => {
+    const api = bridge
+    if (api === undefined) return
+    return api.onSaveAndClose(() => {
+      void (async () => {
+        const result = await saveNow(path === null)
+        if (result === null) {
+          api.closeFailed('没有可保存的内容')
+          return
+        }
+        if (result.status === 'saved') api.closeReady()
+        else if (result.status === 'canceled') api.closeFailed(null)
+        else api.closeFailed(result.message)
+      })()
+    })
+  }, [path, saveNow])
+
+  const openFromDisk = useCallback(async () => {
+    if (bridge === undefined) return
+    if (dirty && !window.confirm('当前草稿有没保存的改动，打开另一份会丢掉。继续？')) return
+    const result = await bridge.openDraft()
+    if (result.status === 'loaded') {
+      setDraft(result.draft)
+      setPath(result.path)
+      setSavedAt(result.draft.savedAt ?? null)
+      setDirty(false)
+      setScreen('editor')
+      setSelection({ kind: 'settings' })
+      setToast('已打开')
+    } else if (result.status === 'invalid') {
+      setOpenIssues({ path: result.path, issues: result.issues })
+    }
+  }, [dirty])
+
   const startNew = (): void => {
-    const fresh = newDraft({ language: lastLanguage })
-    setDraft(fresh)
+    setDraft(newDraft({ language: lastLanguage }))
+    setPath(null)
+    setSavedAt(null)
+    setDirty(false)
     setScreen('init')
   }
 
   const loadDemo = (): void => {
     setDraft(demoDraft())
+    setPath(null)
+    setSavedAt(null)
+    setDirty(false)
     setScreen('editor')
     setSelection({ kind: 'question', id: 'q3' })
   }
@@ -62,14 +184,19 @@ export default function App(): React.JSX.Element {
     }
     setScreen('editor')
     setSelection({ kind: 'settings' })
+    // 新卷还没落过盘：先当脏的，关窗时要问一句
+    setDirty(true)
   }
 
   const backHome = (): void => {
-    if (screen === 'editor' && draft !== null) {
-      const ok = window.confirm('返回首页会丢掉当前草稿（还没接文件保存），继续？')
+    if (screen === 'editor' && dirty) {
+      const ok = window.confirm('返回首页会离开这份草稿（还没保存的改动会丢）。继续？')
       if (!ok) return
     }
     setDraft(null)
+    setPath(null)
+    setSavedAt(null)
+    setDirty(false)
     setScreen('home')
   }
 
@@ -77,7 +204,37 @@ export default function App(): React.JSX.Element {
     setLastLanguage(language)
     window.localStorage.setItem(LANG_KEY, language)
     setDraft((current) => (current === null ? current : setDefaultLanguage(current, language)))
+    if (screen === 'editor') setDirty(true)
   }
+
+  const changeSelection = useCallback(
+    (next: Selection) => {
+      // 切题时顺手存一次（规格里的自动保存时机之一）
+      if (dirty && path !== null) void saveNow()
+      setSelection(next)
+    },
+    [dirty, path, saveNow],
+  )
+
+  const issuesModal =
+    openIssues !== null ? (
+      <div className="modal-backdrop">
+        <div className="modal">
+          <h2>打不开这份草稿</h2>
+          <p className="muted">{openIssues.path}</p>
+          <ul className="issue-list">
+            {openIssues.issues.map((issue, index) => (
+              <li key={`${issue.path}-${index}`}>{issue.path === '' ? '（文件）' : issue.path}：{issue.message}</li>
+            ))}
+          </ul>
+          <div className="pane-actions">
+            <button className="primary" type="button" onClick={() => setOpenIssues(null)}>
+              知道了
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null
 
   if (screen === 'home') {
     return (
@@ -90,15 +247,23 @@ export default function App(): React.JSX.Element {
             <button className="primary" type="button" onClick={startNew}>
               新建试卷
             </button>
-            <button type="button" disabled title="接壳的文件对话框后再开">
+            <button
+              type="button"
+              disabled={!isDesktop}
+              onClick={() => void openFromDisk()}
+              title={isDesktop ? '打开一份 .examdraft.json' : '在桌面程序里才能打开文件'}
+            >
               打开编辑中的试卷
             </button>
             <button type="button" onClick={loadDemo} title="不用新建，直接看三栏与示例内容">
               载入示例
             </button>
           </div>
-          <p className="hint">当前是页面预览版：只在内存里编辑，保存 / 导出等壳接文件后再开。</p>
+          <p className="hint">
+            {isDesktop ? '草稿保存为 .examdraft.json，停笔 2 秒自动存；关掉再打开可以接着编。' : '浏览器预览版：能编辑，但打开 / 保存要在桌面程序里用。'}
+          </p>
         </div>
+        {issuesModal}
       </div>
     )
   }
@@ -117,12 +282,13 @@ export default function App(): React.JSX.Element {
         <SettingsForm
           draft={draft}
           mode="init"
-          onChange={setDraft}
+          onChange={apply}
           onLanguage={changeLanguage}
           onCreate={createPaper}
           onCancel={() => setScreen('home')}
         />
         {toast !== null ? <div className="toast">{toast}</div> : null}
+        {issuesModal}
       </div>
     )
   }
@@ -144,6 +310,17 @@ export default function App(): React.JSX.Element {
     0,
   )
 
+  const saveState =
+    !isDesktop
+      ? '浏览器里不能保存'
+      : path === null
+        ? '还没保存过（Ctrl+S 选位置）'
+        : dirty
+          ? '有改动未保存'
+          : savedAt !== null
+            ? `已保存 ${formatTime(savedAt)}`
+            : '已保存'
+
   return (
     <div className="app">
       <header className="topbar">
@@ -152,16 +329,29 @@ export default function App(): React.JSX.Element {
         </button>
         <div className="top-title">{draft.meta.title.trim() === '' ? '未命名试卷' : draft.meta.title}</div>
         <div className="top-actions">
-          <button type="button" disabled title="接壳后开">
+          <button
+            type="button"
+            disabled={!isDesktop}
+            onClick={() => void saveNow(path === null)}
+            title={isDesktop ? '保存（Ctrl+S）' : '在桌面程序里才能保存'}
+          >
             保存
+          </button>
+          <button
+            type="button"
+            disabled={!isDesktop}
+            onClick={() => void saveNow(true)}
+            title={isDesktop ? '另存为（Ctrl+Shift+S）' : '在桌面程序里才能保存'}
+          >
+            另存为
           </button>
           <span className={`badge ${issues.length === 0 ? 'ok' : 'warn'}`} title={issues.map((issue) => issue.message).join('\n')}>
             {issues.length === 0 ? '可导出' : `还差 ${issues.length} 项`}
           </span>
-          <button type="button" disabled title="接壳后开">
+          <button type="button" disabled title="导出在下一批接">
             导出试卷
           </button>
-          <button type="button" disabled title="接壳后开">
+          <button type="button" disabled title="导出在下一批接">
             导出答案
           </button>
         </div>
@@ -172,19 +362,19 @@ export default function App(): React.JSX.Element {
           draft={draft}
           scores={scores as Scores}
           selection={selection}
-          onSelect={setSelection}
-          onChange={setDraft}
+          onSelect={changeSelection}
+          onChange={apply}
           onToast={setToast}
         />
         <main className="middle">
           {selection.kind === 'settings' ? (
-            <SettingsForm draft={draft} mode="edit" onChange={setDraft} onLanguage={changeLanguage} />
+            <SettingsForm draft={draft} mode="edit" onChange={apply} onLanguage={changeLanguage} />
           ) : selection.kind === 'section' ? (
             <SectionPane
               draft={draft}
               sectionId={selection.id}
               scores={scores as Scores}
-              onChange={setDraft}
+              onChange={apply}
               onToast={setToast}
             />
           ) : (
@@ -192,7 +382,7 @@ export default function App(): React.JSX.Element {
               draft={draft}
               questionId={selection.id}
               scores={scores as Scores}
-              onChange={setDraft}
+              onChange={apply}
               onToast={setToast}
             />
           )}
@@ -204,10 +394,11 @@ export default function App(): React.JSX.Element {
         <span>
           {draft.sections.length} 区段 · {questionCount} 题 · 满分 {scores?.total ?? 0} · 用例 {caseCount} 条
         </span>
-        <span className="muted">草稿只在内存里；保存 / 导出等壳接文件后再开</span>
+        <span className="muted">{saveState}</span>
       </footer>
 
       {toast !== null ? <div className="toast">{toast}</div> : null}
+      {issuesModal}
     </div>
   )
 }
@@ -239,8 +430,7 @@ function SectionPane({
     <div className="pane">
       <div className="pane-head">
         <h2>
-          第 {index + 1} 阶段{" "}
-          <span className="muted">{section.access === 'gate' ? '门控段' : '开放段'}</span>
+          第 {index + 1} 阶段 <span className="muted">{section.access === 'gate' ? '门控段' : '开放段'}</span>
         </h2>
       </div>
 

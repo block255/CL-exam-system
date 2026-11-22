@@ -19,6 +19,8 @@ console-shell/dist/
 admin-shell/dist/
 admin-ui/dist/
 editor-ui/dist/
+editor-shell/dist/
+editor-shell/data/
 packages/*/dist/
 
 # ── 发布产物：目录保留、内容不入库 ──────────────────

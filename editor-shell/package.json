@@ -1,0 +1,24 @@
+{
+  "name": "@hust-exam/editor-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "试卷编辑器的 Electron 壳：窗口、文件对话框、草稿读写",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "pnpm run build && electron .",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/desktop-kit": "workspace:*",
+    "@hust-exam/editor-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "45.2.3",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}
