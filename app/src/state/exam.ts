@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useReducer } from 'react'
 import type { CodeAnswer, Paper, Question, SubQuestion } from '@hust-exam/shared'
-import { isAnswered, isQuestionAnswered as isAnsweredQuestion, type AnswerView } from '@hust-exam/exam-ui'
+import { initialFilePath, isAnswered, isQuestionAnswered as isAnsweredQuestion, type AnswerView } from '@hust-exam/exam-ui'
 
 export interface ExamState {
   paper: Paper
@@ -59,8 +59,9 @@ export function createInitialState(paper: Paper): ExamState {
         const files: Record<string, string> = {}
         for (const f of sub.answer.files) files[f.path] = f.content
         codeFiles[sub.id] = files
-        const first = sub.answer.files[0]
-        if (first) activeFile[sub.id] = first.path
+        // 默认打开**可编辑**的那个：题目可能把只读入口（main.c）排在第一个
+        const first = initialFilePath(sub.answer.files)
+        if (first !== undefined) activeFile[sub.id] = first
       }
     }
   }

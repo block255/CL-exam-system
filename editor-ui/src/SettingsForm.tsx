@@ -10,7 +10,7 @@ const LABELS: Record<PolicyField, string> = {
   hint: '语言智能',
   completion: '代码补全',
   diagnostics: '编译诊断',
-  diff: '对比详细度',
+  diff: '期望与实际对比',
   drawer: '常驻编辑器',
   gate: '阶段门控',
   languages: '语言类型',
@@ -234,7 +234,7 @@ export function SettingsForm({
         </label>
 
         <label className={`field${reason('diff') === null ? '' : ' disabled'}`} title={reason('diff') ?? ''}>
-          <span>对比详细度</span>
+          <span>期望与实际对比</span>
           <select
             value={policy.diff}
             disabled={reason('diff') !== null}
@@ -243,6 +243,7 @@ export function SettingsForm({
             <option value="detail">标出差异位置</option>
             <option value="verdict">只告通过与否</option>
           </select>
+          <small className="hint">用例运行后，期望输出与实际输出的比较详细程度。</small>
           {reason('diff') !== null ? <small className="hint">{reason('diff')}</small> : null}
         </label>
       </section>

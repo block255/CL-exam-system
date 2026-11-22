@@ -249,6 +249,12 @@ test('草稿：缺 policy / 缺 meta 的可选字段 → 补默认值', () => {
   assert.equal(draft.delivery, undefined)
 })
 
+test('草稿：新卷默认政策与契约缺省一致 —— diff 是 detail（色块定位差异）', () => {
+  // 契约/试卷格式.md §5 的缺省是 detail；编辑器新卷曾经默认 verdict，
+  // 于是老师要用例色块时还得自己想起来去设定页打开（2026-11-22 手测踩到）。
+  assert.equal(newDraft().policy.diff, 'detail')
+})
+
 test('草稿：未知字段忽略，再保存时不写回去', () => {
   const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
   file.extra = 1

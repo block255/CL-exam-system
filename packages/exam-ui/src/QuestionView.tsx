@@ -10,6 +10,7 @@
  */
 import type { Question, SubQuestion } from '@hust-exam/shared'
 import { ContentBlockView } from './ContentBlock.tsx'
+import { PresetList } from './PresetList.tsx'
 import { isAnswered, type AnswerView } from './answers.ts'
 import './question.css'
 
@@ -192,6 +193,7 @@ function SubView({
   }
 
   // 代码题：作答在右侧编辑器
+  const presets = sub.answer.presets ?? []
   return (
     <div className="wb-sub">
       <div className="wb-sub-head">
@@ -204,6 +206,7 @@ function SubView({
       <div className="wb-sub-note">
         语言 {sub.answer.language} · 初始文件 {sub.answer.files.length} 个
       </div>
+      {presets.length > 0 ? <PresetList presets={presets} /> : null}
     </div>
   )
 }

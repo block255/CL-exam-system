@@ -1059,65 +1059,6 @@ button.badge.warn:hover:not(:disabled) {
   font-size: 12px;
 }
 
-/* 学生视角底部的展示用例 */
-.preview-presets {
-  border-top: 1px solid var(--border);
-  padding: 12px 14px 18px;
-  background: var(--bg);
-}
-
-.preview-presets-head {
-  font-size: 12px;
-  color: var(--fg-dim);
-  margin-bottom: 8px;
-}
-
-.preview-preset {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  background: var(--panel);
-}
-
-.preview-preset-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.preview-preset-row {
-  display: flex;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.preview-preset-row > span {
-  flex: 0 0 26px;
-}
-
-.preview-preset-row > pre {
-  margin: 0;
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: pre-wrap;
-  word-break: break-all;
-  color: var(--fg);
-  font-family: 'Cascadia Code', Consolas, monospace;
-}
-
-.preview-preset .tag {
-  font-size: 11px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: rgb(215 186 125 / 16%);
-  color: var(--warn);
-}
-
 .case-table {
   border: 1px solid var(--border);
   border-radius: 8px;

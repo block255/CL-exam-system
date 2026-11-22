@@ -24,7 +24,7 @@ export const DEFAULT_CASE_TIME_LIMIT_MS = 10_000
 export const DEFAULT_JUDGE_TIME_LIMIT_MS = 10_000
 export const DEFAULT_MEMORY_LIMIT_MB = 512
 
-/** 新卷的策略：编译/运行/样例/调试开，语言智能与补全关，诊断开、对比关 */
+/** 新卷的策略：编译/运行/样例/调试开，语言智能与补全关，诊断开、对比开（与契约 §5 的缺省一致） */
 export const EDITOR_DEFAULT_POLICY: ExamPolicy = {
   ...DEFAULT_POLICY,
   compile: true,
@@ -36,7 +36,7 @@ export const EDITOR_DEFAULT_POLICY: ExamPolicy = {
   drawer: false,
   gate: true,
   diagnostics: 'all',
-  diff: 'verdict',
+  diff: 'detail',
   languages: ['c'],
 }
 

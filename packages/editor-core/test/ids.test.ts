@@ -40,7 +40,8 @@ test('新建卷：两段 40/60、默认策略、语言 C、examId 自动生成',
   assert.equal(draft.policy.drawer, false)
   assert.equal(draft.policy.gate, true)
   assert.equal(draft.policy.diagnostics, 'all')
-  assert.equal(draft.policy.diff, 'verdict')
+  // 2026-11-22 起与契约 §5 的缺省一致：新卷默认标出差异位置（曾经是 verdict）
+  assert.equal(draft.policy.diff, 'detail')
   assert.deepEqual(draft.policy.languages, ['c'])
 })
 

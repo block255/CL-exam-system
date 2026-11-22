@@ -201,7 +201,7 @@ export default function Workbench({
     // 工具条会指着上一题的文件（main.cpp:8），而界面已经在看另一道题
     void dbg.stop()
     editorApiRef.current?.setMarkers([])
-    setFileMode('workspace')
+    // 标签组不在这里定：由下面「标签组跟着当前文件走」统一同步
     // run.stop / run.reset / dbg.stop 都是稳定引用，这里只跟题号走
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentQuestionId])
@@ -446,6 +446,18 @@ export default function Workbench({
     () => new Set((codeFound?.answer.files ?? []).filter((file) => file.role === 'readonly').map((file) => file.path)),
     [codeFound],
   )
+
+  /**
+   * 标签组跟着当前文件走：只读文件在「源文件」组，可编辑文件在「工作区」组。
+   * 默认文件、删文件、跳转定义都会换当前文件；两处一旦不同步，
+   * 就会出现"标签条写着 util.c、正文是 main.c"（2026-11-22 手测）。
+   * 注意：这个 effect 只跟当前文件变，学生手动点组按钮浏览另一组时不会被拽回来。
+   */
+  useEffect(() => {
+    if (codeFound === null) return
+    const path = state.activeFile[codeFound.sub.id]
+    setFileMode(path !== undefined && readonlyPaths.has(path) ? 'original' : 'workspace')
+  }, [codeFound, readonlyPaths, state.activeFile])
 
   /** 标签条切换：工作区 ↔ 源文件（点一下就换，不用下拉） */
   const toggleFileMode = useCallback(() => {
