@@ -6,7 +6,16 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { build, verifyDelivery, type BuiltFiles, type Issue } from '../src/index.ts'
+import {
+  addQuestionOfType,
+  build,
+  setQuestionScore,
+  updateQuestion,
+  updateSub,
+  verifyDelivery,
+  type BuiltFiles,
+  type Issue,
+} from '../src/index.ts'
 import { validDraft } from './helpers.ts'
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
@@ -82,4 +91,23 @@ test('自检：只读文件原文被改 → 抓住', async () => {
   answer.subs['q2-1']!.readonlyFiles![0]!.content = '不同了'
   const issues = await verifyPair(files.paperText, JSON.stringify(answer))
   assert.ok(paths(issues).includes('answer.subs.q2-1.readonlyFiles'), paths(issues).join(', '))
+})
+
+test('自检：试卷里的每空分与答案不一致 → 抓住（两边该是同一份分数树）', async () => {
+  let draft = addQuestionOfType(validDraft(), 'part-a', 'blank')
+  draft = updateQuestion(draft, 'q3', (question) => ({ ...question, content: [{ kind: 'text', md: '填两个空' }] }))
+  draft = updateSub(draft, 'q3-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks: 2 },
+    key: { kind: 'blank', blanks: [{ answer: '甲' }, { answer: '乙' }] },
+  }))
+  draft = setQuestionScore(draft, 'q3', 6)
+
+  const files = await build(draft, { sha256, now: new Date('2026-05-08T15:20:00+08:00') })
+  const paper = JSON.parse(files.paperText) as {
+    sections: Array<{ questions: Array<{ subs: Array<{ id: string; answer: { blankScores?: number[] } }> }> }>
+  }
+  paper.sections[0]!.questions[1]!.subs[0]!.answer.blankScores = [1, 5]
+  const issues = await verifyPair(JSON.stringify(paper), files.answerText)
+  assert.ok(paths(issues).includes('paper.subs.q3-1.blankScores'), paths(issues).join(', '))
 })

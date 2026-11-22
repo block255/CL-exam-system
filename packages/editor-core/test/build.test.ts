@@ -133,4 +133,12 @@ test('build：填空导出每空的答案与分，Σ空分 = 小问 max；paper 
   const paperSub = built.paper.sections[0]?.questions[1]?.subs[0]
   assert.equal(paperSub?.score, 10)
   assert.equal(paperSub?.answer.kind, 'blank')
+  if (paperSub?.answer.kind === 'blank') {
+    // paper 也带每空分：学生端要显示"每空几分"，判分仍以答案为准
+    assert.deepEqual(paperSub.answer.blankScores, [3, 3, 4])
+    assert.equal(
+      paperSub.answer.blankScores.reduce((sum, score) => sum + score, 0),
+      paperSub.score,
+    )
+  }
 })

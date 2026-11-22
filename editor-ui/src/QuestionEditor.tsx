@@ -4,6 +4,8 @@ import {
   addSub,
   allLeavesManual,
   moveSub,
+  pickChoice,
+  reconcileChoice,
   removeBlank,
   removeSub,
   rescaleChildren,
@@ -282,6 +284,7 @@ function StemEditor({ question, patch }: { question: DraftQuestion; patch: (next
             value={block.source}
             language={block.language}
             minHeight={150}
+            digBlank
             onChange={(source) => setCode(index, { ...block, source })}
           />
         </div>
@@ -310,15 +313,23 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
   const spec = sub.spec
   const key: DraftChoiceKey = sub.key?.kind === 'choice' ? sub.key : { kind: 'choice', correct: [] }
 
-  const setOptions = (options: string[]): void => {
-    const correct = key.correct.filter((index) => index < options.length)
+  const applyOptions = (options: string[], correct: number[]): void => {
     onChange(updateSub(draft, sub.id, (current) => ({ ...current, spec: { ...spec, options }, key: { ...key, correct } })))
   }
 
+  /** 改名 / 追加：下标不动，只挡越界 */
+  const setOptions = (options: string[]): void => {
+    applyOptions(options, reconcileChoice(key.correct, options.length))
+  }
+
+  /** 删除某一项：它后面的正确答案要顺延（否则 "选中 C、删掉 A" 会变成 D） */
+  const removeOption = (index: number): void => {
+    const options = spec.options.filter((_, i) => i !== index)
+    applyOptions(options, reconcileChoice(key.correct, options.length, index))
+  }
+
   const toggleCorrect = (index: number): void => {
-    const next = key.correct.includes(index)
-      ? key.correct.filter((item) => item !== index)
-      : [...key.correct, index].sort((a, b) => a - b)
+    const next = pickChoice(key.correct, index, spec.multiple)
     onChange(updateSub(draft, sub.id, (current) => ({ ...current, key: { ...key, correct: next } })))
   }
 
@@ -356,7 +367,7 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
             }
           >
             <option value="strict">全对才给分</option>
-            <option value="partial">漏选按比例</option>
+            <option value="partial">漏选按比例（错选不得分）</option>
           </select>
         </label>
       </div>
@@ -382,7 +393,7 @@ function ChoiceBody({ draft, sub, onChange }: { draft: PaperDraft; sub: DraftSub
               className="ghost"
               type="button"
               disabled={spec.options.length <= 2}
-              onClick={() => setOptions(spec.options.filter((_, i) => i !== index))}
+              onClick={() => removeOption(index)}
             >
               删
             </button>

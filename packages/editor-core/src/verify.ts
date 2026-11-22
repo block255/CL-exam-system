@@ -4,7 +4,18 @@
  * 检查的是**文本重新解析后**的样子，所以能抓住"序列化不稳定"和"写盘时被改动"
  * 两类问题。`sha256` 由调用方注入（模型不依赖 Node）。
  */
-import type { AnswerFile, AnswerKey, CodeAnswer, CodeKey, Paper, PresetCase, SourceFile, SubQuestion } from '@hust-exam/shared'
+import type {
+  AnswerFile,
+  AnswerKey,
+  BlankAnswer,
+  BlankKey,
+  CodeAnswer,
+  CodeKey,
+  Paper,
+  PresetCase,
+  SourceFile,
+  SubQuestion,
+} from '@hust-exam/shared'
 import type { Issue } from './check.ts'
 
 export interface VerifyInput {
@@ -77,6 +88,19 @@ function verifyCodeSub(id: string, key: CodeKey, paper: CodeAnswer, issues: Issu
   }
 }
 
+/**
+ * 填空：试卷里的每空分（只显示用）必须与答案里的 `blanks[].score` 同值——
+ * 两边应该是同一份分数树写出来的。
+ */
+function verifyBlankSub(id: string, key: BlankKey, paper: BlankAnswer, issues: Issue[]): void {
+  const expected = paper.blankScores
+  if (expected === undefined) return
+  const actual = key.blanks.map((slot) => slot.score ?? 0)
+  if (expected.length !== actual.length || expected.some((score, index) => score !== actual[index])) {
+    issues.push({ path: `paper.subs.${id}.blankScores`, message: '每空分与答案里的 blanks[].score 不一致' })
+  }
+}
+
 function verifySub(id: string, sub: SubQuestion, key: AnswerKey, issues: Issue[]): void {
   if (key.kind !== sub.answer.kind) {
     issues.push({ path: `answer.subs.${id}.kind`, message: `答案类型 ${key.kind} 与试卷 ${sub.answer.kind} 不一致` })
@@ -87,6 +111,7 @@ function verifySub(id: string, sub: SubQuestion, key: AnswerKey, issues: Issue[]
     issues.push({ path: `answer.subs.${id}.max`, message: `满分 ${key.max} 与试卷 ${score} 不一致` })
   }
   if (key.kind === 'code' && sub.answer.kind === 'code') verifyCodeSub(id, key, sub.answer, issues)
+  if (key.kind === 'blank' && sub.answer.kind === 'blank') verifyBlankSub(id, key, sub.answer, issues)
 }
 
 /**

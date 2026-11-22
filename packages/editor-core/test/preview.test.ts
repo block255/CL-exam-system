@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { toQuestion } from '../src/index.ts'
+import {
+  addQuestionOfType,
+  setQuestionScore,
+  toQuestion,
+  updateQuestion,
+  updateSub,
+} from '../src/index.ts'
 import { validDraft } from './helpers.ts'
 
 test('预览：选择题题面与空答案', () => {
@@ -32,4 +38,24 @@ test('预览：编程题带初始文件与「展示用例」，不带不展示�
 
 test('预览：题号不存在返回 null', () => {
   assert.equal(toQuestion(validDraft(), 'q9'), null)
+})
+
+test('预览：填空带每空分（学生视角要显示每空几分）', () => {
+  let draft = addQuestionOfType(validDraft(), 'part-a', 'blank')
+  draft = updateQuestion(draft, 'q3', (question) => ({ ...question, content: [{ kind: 'text', md: '填三个空' }] }))
+  draft = updateSub(draft, 'q3-1', (sub) => ({
+    ...sub,
+    spec: { kind: 'blank', blanks: 3 },
+    key: { kind: 'blank', blanks: [{ answer: '甲' }, { answer: '乙' }, { answer: '丙', score: 4 }] },
+  }))
+  draft = setQuestionScore(draft, 'q3', 10)
+
+  const question = toQuestion(draft, 'q3')
+  assert.equal(question?.score, 10)
+  const sub = question?.subs[0]
+  assert.equal(sub?.score, 10)
+  assert.equal(sub?.answer.kind, 'blank')
+  if (sub?.answer.kind === 'blank') {
+    assert.deepEqual(sub.answer.blankScores, [3, 3, 4])
+  }
 })

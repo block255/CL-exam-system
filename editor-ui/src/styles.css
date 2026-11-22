@@ -401,6 +401,8 @@ h4 {
 }
 
 .top-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 600;
   font-size: 14px;
   white-space: nowrap;
@@ -408,8 +410,34 @@ h4 {
   text-overflow: ellipsis;
 }
 
-.top-actions {
+/* 顶栏中间那块空白：常驻显示"存到哪 / 导到哪"，不用回头翻 toast */
+.top-status {
   margin-left: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: right;
+}
+
+.top-status .status-line {
+  max-width: min(60vw, 780px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-status .status-line.is-warn {
+  color: var(--warn);
+}
+
+.top-actions {
+  margin-left: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;

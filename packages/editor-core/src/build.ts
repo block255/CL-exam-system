@@ -81,11 +81,19 @@ function unionLanguages(draft: PaperDraft): string[] {
   return [...languages]
 }
 
+/** 填空每空分（与答案同一份算出来的值；只给 paper 的显示用，判分仍在答案里）。 */
+function blankScoresOf(sub: DraftSub, scores: Scores): number[] {
+  const count = sub.spec.kind === 'blank' ? sub.spec.blanks : 0
+  return Array.from({ length: count }, (_, index) => scores.blanks[`${sub.id}#b${index}`] ?? 0)
+}
+
 function toPaperSub(sub: DraftSub, scores: Scores): SubQuestion {
   const score = scores.subs[sub.id] ?? 0
   const base = { id: sub.id, score, ...(sub.prompt !== undefined ? { prompt: sub.prompt } : {}) }
   if (sub.spec.kind === 'choice') return { ...base, answer: sub.spec }
-  if (sub.spec.kind === 'blank') return { ...base, answer: sub.spec }
+  if (sub.spec.kind === 'blank') {
+    return { ...base, answer: { ...sub.spec, blankScores: blankScoresOf(sub, scores) } }
+  }
   const presets = visiblePresets(sub.spec.cases)
   const answer: CodeAnswer = {
     kind: 'code',

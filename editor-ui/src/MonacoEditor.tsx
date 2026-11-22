@@ -10,6 +10,7 @@
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
+import { DIG_PLACEHOLDER } from './text-menu'
 
 type MonacoEnvironmentShape = { getWorker(workerId: string, label: string): Worker }
 
@@ -60,6 +61,12 @@ export interface MonacoEditorProps {
   readOnly?: boolean
   /** 编辑区高度（px） */
   minHeight?: number
+  /**
+   * 右键菜单里多一项「挖空」（把选区替换成 `____`）。
+   * 只给**题干里的展示代码块**：它只展示、不运行，挖空是纯排版；
+   * 学生源码区 / 参考解不给——那些要真编译。
+   */
+  digBlank?: boolean
   onChange?: (value: string) => void
 }
 
@@ -68,6 +75,7 @@ export function MonacoEditor({
   language,
   readOnly = false,
   minHeight = 150,
+  digBlank = false,
   onChange,
 }: MonacoEditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -127,6 +135,30 @@ export function MonacoEditor({
   useEffect(() => {
     editorRef.current?.updateOptions({ readOnly })
   }, [readOnly])
+
+  // 「挖空」：Monaco 自己的右键菜单里加一项（走 executeEdits，所以 Ctrl+Z 能撤回）
+  useEffect(() => {
+    const editor = editorRef.current
+    if (editor === null || !digBlank) return
+    const action = editor.addAction({
+      id: 'hust.digBlank',
+      label: '挖空（替换成 ____）',
+      contextMenuGroupId: '1_modification',
+      contextMenuOrder: 1.5,
+      precondition: 'editorHasSelection',
+      run: (instance) => {
+        const selection = instance.getSelection()
+        if (selection === null || selection.isEmpty()) return
+        instance.pushUndoStop()
+        instance.executeEdits('dig-blank', [
+          { range: selection, text: DIG_PLACEHOLDER, forceMoveMarkers: true },
+        ])
+        instance.pushUndoStop()
+        instance.focus()
+      },
+    })
+    return () => action.dispose()
+  }, [digBlank])
 
   return <div className="monaco-host" ref={hostRef} style={{ height: minHeight }} />
 }

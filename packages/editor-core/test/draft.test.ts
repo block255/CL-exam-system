@@ -268,6 +268,34 @@ test('草稿：未知字段忽略，再保存时不写回去', () => {
   assert.equal('extra' in (againSections[0] ?? {}), false)
 })
 
+// ── 旧数据归一 ──────────────────────────────────────────
+
+test('草稿：单选却存了多个正确答案 → 打开时只留第一个', () => {
+  const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
+  const sections = file.sections as Array<Record<string, unknown>>
+  const questions = sections[0]!.questions as Array<Record<string, unknown>>
+  const subs = questions[0]!.subs as Array<Record<string, unknown>>
+  const key = subs[0]!.key as Record<string, unknown>
+  key.correct = [0, 1, 2]
+
+  const draft = parseOk(JSON.stringify(file))
+  const sub = draft.sections[0]?.questions[0]?.subs[0]
+  assert.deepEqual(sub?.key, { kind: 'choice', correct: [0] })
+})
+
+test('草稿：多选保留全部正确答案（归一只针对单选）', () => {
+  const file = fileOf(serializeDraft(validDraft(), { now: NOW }))
+  const sections = file.sections as Array<Record<string, unknown>>
+  const questions = sections[0]!.questions as Array<Record<string, unknown>>
+  const subs = questions[0]!.subs as Array<Record<string, unknown>>
+  ;(subs[0]!.spec as Record<string, unknown>).multiple = true
+  ;(subs[0]!.key as Record<string, unknown>).correct = [0, 1]
+
+  const draft = parseOk(JSON.stringify(file))
+  const sub = draft.sections[0]?.questions[0]?.subs[0]
+  assert.deepEqual(sub?.key, { kind: 'choice', correct: [0, 1] })
+})
+
 // ── 结构错误：一次列全、指到具体位置 ─────────────────────
 
 test('草稿：结构错一次列全，路径指到具体字段', () => {

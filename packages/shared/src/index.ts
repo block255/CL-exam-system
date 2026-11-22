@@ -598,6 +598,12 @@ export interface BlankAnswer {
   kind: 'blank'
   blanks: number
   maxLength?: number
+  /**
+   * **每空分值（只给界面显示）**：长度 = `blanks`，Σ = 小问分。
+   * 判分仍以 `answer.json` 的 `blanks[].score` 为准；旧卷没有这个字段时，
+   * 界面只在题头显示小问总分，不猜每空分。
+   */
+  blankScores?: number[]
 }
 
 /** 编程题里的一个文件。 */
@@ -713,7 +719,7 @@ export interface Paper {
 
 /**
  * 评分规则：全对才给分 / 按比例给分。
- *  - 选择题：`partial` = 按选中的正确项比例；
+ *  - 选择题：`partial` = 漏选按比例、**错选一律 0**；
  *  - 填空题：`partial` = 各空得分累加（每空自己的分）；
  *  - 编程题：`partial` = 按通过的用例分累加。
  */

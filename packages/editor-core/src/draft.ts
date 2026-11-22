@@ -719,18 +719,31 @@ function toKey(value: unknown): DraftKey | undefined {
   return undefined
 }
 
+/**
+ * 单选却存了多个正确答案 → 只留第一个。
+ *
+ * 2026-11-22 的单选点选 bug 会把 radio 的多次点选累积进 `correct`（界面上只显示最后一个），
+ * 直到导出校验才暴露。旧草稿里已经有这种数据，打开时顺手归一——否则界面上看不出问题。
+ */
+function normalizeChoiceKey(spec: DraftSpec, key: DraftKey | undefined): DraftKey | undefined {
+  if (key?.kind !== 'choice' || spec.kind !== 'choice' || spec.multiple) return key
+  if (key.correct.length <= 1) return key
+  return { ...key, correct: key.correct.slice(0, 1) }
+}
+
 function toSubs(value: unknown, defaultLanguage: string): DraftSub[] {
   if (!Array.isArray(value)) return []
   return value.map((item) => {
     const raw = asObject(item)
-    const key = toKey(raw.key)
+    const spec = toSpec(raw.spec, defaultLanguage)
+    const key = normalizeChoiceKey(spec, toKey(raw.key))
     const prompt = optionalString(raw.prompt)
     const manualScore = optionalNumber(raw.manualScore)
     return {
       id: asString(raw.id),
       ...(prompt !== undefined ? { prompt } : {}),
       ...(manualScore !== undefined ? { manualScore } : {}),
-      spec: toSpec(raw.spec, defaultLanguage),
+      spec,
       ...(key !== undefined ? { key } : {}),
     }
   })

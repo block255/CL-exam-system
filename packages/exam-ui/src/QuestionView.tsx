@@ -92,6 +92,7 @@ function SubView({
         <div className="wb-sub-head">
           {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
+          {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>
         <div className="wb-options">
@@ -134,20 +135,26 @@ function SubView({
         <div className="wb-sub-head">
           {tag}
           {label && <span className="wb-sub-prompt">{label}</span>}
+          {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
           <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
         </div>
         <div className="wb-blanks">
-          {Array.from({ length: blank.blanks }, (_, bi) => (
-            <input
-              key={bi}
-              className="wb-blank"
-              value={values[bi] ?? ''}
-              maxLength={blank.maxLength}
-              disabled={readOnly}
-              onChange={(e) => onFill?.(sub.id, bi, e.target.value)}
-              placeholder={blank.blanks > 1 ? `第 ${bi + 1} 空` : '在此填写'}
-            />
-          ))}
+          {Array.from({ length: blank.blanks }, (_, bi) => {
+            const score = blank.blankScores?.[bi]
+            return (
+              <span className="wb-blank-item" key={bi}>
+                <input
+                  className="wb-blank"
+                  value={values[bi] ?? ''}
+                  maxLength={blank.maxLength}
+                  disabled={readOnly}
+                  onChange={(e) => onFill?.(sub.id, bi, e.target.value)}
+                  placeholder={blank.blanks > 1 ? `第 ${bi + 1} 空` : '在此填写'}
+                />
+                {typeof score === 'number' ? <span className="wb-blank-score">{score} 分</span> : null}
+              </span>
+            )
+          })}
         </div>
       </div>
     )
@@ -159,6 +166,7 @@ function SubView({
       <div className="wb-sub-head">
         <span className="wb-sub-label">({index + 1})</span>
         <span className="wb-sub-prompt">编程题：请在右侧编辑器中作答</span>
+        {numbered ? <span className="wb-sub-score">{sub.score} 分</span> : null}
         <span className={`wb-sub-state${answered ? ' is-on' : ''}`}>已答</span>
       </div>
       <div className="wb-sub-note">

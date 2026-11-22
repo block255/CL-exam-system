@@ -126,6 +126,14 @@
   transition: opacity 0.2s;
 }
 
+/* 小问分：只在多小问时出现（单小问时题头已经有总分） */
+.wb-sub-score {
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .wb-sub-state.is-on {
   opacity: 1;
   color: #6a9955;
@@ -204,6 +212,20 @@
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+/* 一个空 = 输入框 + 它自己的分（每空分来自 paper 的 blankScores，旧卷没有就不显示） */
+.wb-blank-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-blank-score {
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .wb-blank {

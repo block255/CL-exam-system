@@ -50,6 +50,13 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+/** 顶栏状态条用：精确到秒（同一个文件一分钟内可能存好几次） */
+function formatClock(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 /** 编译诊断 → 问题弹窗里的行（与导出校验共用同一个弹窗） */
 function diagnosticsAsIssues(diagnostics: BuildDiagnostic[]): Issue[] {
   if (diagnostics.length === 0) return [{ path: '', message: '没有更细的诊断信息' }]
@@ -91,6 +98,12 @@ function AppInner(): React.JSX.Element {
     summary: ExportSummary
   } | null>(null)
   const [exporting, setExporting] = useState(false)
+  /** 最近一次导出到哪：顶栏常驻显示（换卷 / 新建时清空） */
+  const [exported, setExported] = useState<{
+    dir: string
+    files: { paper?: string; answer?: string }
+    at: string
+  } | null>(null)
   /** 正在跑参考解的编程小问与进度；null = 没在跑 */
   const [generating, setGenerating] = useState<{ subId: string; total: number; done: number } | null>(null)
   /** 上一次生成里失败的用例（下标 → 原因） */
@@ -223,6 +236,7 @@ function AppInner(): React.JSX.Element {
       setPath(result.path)
       setSavedAt(result.draft.savedAt ?? null)
       setDirty(false)
+      setExported(null)
       setScreen('editor')
       setSelection({ kind: 'settings' })
       setToast('已打开')
@@ -235,6 +249,7 @@ function AppInner(): React.JSX.Element {
     setDraft(newDraft({ language: lastLanguage }))
     setPath(null)
     setSavedAt(null)
+    setExported(null)
     setDirty(false)
     setScreen('init')
   }
@@ -243,6 +258,7 @@ function AppInner(): React.JSX.Element {
     setDraft(demoDraft())
     setPath(null)
     setSavedAt(null)
+    setExported(null)
     setDirty(false)
     setScreen('editor')
     setSelection({ kind: 'question', id: 'q3' })
@@ -273,6 +289,7 @@ function AppInner(): React.JSX.Element {
       setDraft(null)
       setPath(null)
       setSavedAt(null)
+      setExported(null)
       setDirty(false)
       setScreen('home')
     })()
@@ -323,6 +340,7 @@ function AppInner(): React.JSX.Element {
           setDraft(next)
           await saveWith(next, false, target)
           setExportDone({ dir: result.dir, files: result.files, summary: result.summary })
+          setExported({ dir: result.dir, files: result.files, at: new Date().toISOString() })
         } else if (result.status === 'blocked') {
           setBlocked(result.message)
         } else if (result.status === 'failed') {
@@ -572,6 +590,24 @@ function AppInner(): React.JSX.Element {
             ? `已保存 ${formatTime(savedAt)}`
             : '已保存'
 
+  // 顶栏常驻状态：保存到哪个文件、导出到哪个目录（比 toast 停得住，事后也能看一眼）
+  const saveLine =
+    !isDesktop
+      ? '浏览器里不能保存'
+      : path === null
+        ? '还没保存过（Ctrl+S 选位置）'
+        : `${dirty ? '有改动未保存' : '已保存'} · ${path}${savedAt !== null ? ` · ${formatClock(savedAt)}` : ''}`
+  const exportFiles =
+    exported === null
+      ? ''
+      : [exported.files.paper, exported.files.answer]
+          .filter((name): name is string => name !== undefined)
+          .join(' + ')
+  const exportLine =
+    exported === null
+      ? '还没导出过（导出后这里显示目录）'
+      : `已导出 · ${exported.dir}${exportFiles !== '' ? ` · ${exportFiles}` : ''} · ${formatClock(exported.at)}`
+
   return (
     <div className="app">
       <header className="topbar">
@@ -579,6 +615,14 @@ function AppInner(): React.JSX.Element {
           ← 首页
         </button>
         <div className="top-title">{draft.meta.title.trim() === '' ? '未命名试卷' : draft.meta.title}</div>
+        <div className="top-status" aria-live="polite">
+          <span className={`status-line${dirty ? ' is-warn' : ''}`} title={saveLine}>
+            {saveLine}
+          </span>
+          <span className="status-line" title={exportLine}>
+            {exportLine}
+          </span>
+        </div>
         <div className="top-actions">
           <button
             type="button"

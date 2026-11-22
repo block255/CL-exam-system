@@ -35,7 +35,14 @@ export function toQuestion(draft: PaperDraft, questionId: string): Question | nu
           ...(sub.prompt !== undefined ? { prompt: sub.prompt } : {}),
         }
         if (sub.spec.kind === 'choice') return { ...base, answer: sub.spec }
-        if (sub.spec.kind === 'blank') return { ...base, answer: sub.spec }
+        if (sub.spec.kind === 'blank') {
+          // 每空分跟着预览走：学生视角要能看到"每空几分"（只显示，判分在答案里）
+          const blankScores = Array.from(
+            { length: sub.spec.blanks },
+            (_, index) => scores.blanks[`${sub.id}#b${index}`] ?? 0,
+          )
+          return { ...base, answer: { ...sub.spec, blankScores } }
+        }
         const presets = presetsOf(sub.spec.cases)
         const answer: CodeAnswer = {
           kind: 'code',
