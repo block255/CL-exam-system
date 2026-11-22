@@ -82,7 +82,8 @@ git config core.hooksPath .githooks
 - 每份文档顶部写清状态（现行规格 / 现行参考 / 历史 / 草稿）与最后核对日期
 - 权威顺序：**代码 + 测试 > design 现行规格 > 开发日志 > 交接快照 > 草稿**
 - 同一事实只在一处维护：架构 → `notes/design/`；过程 → `notes/dev_log/`；交接 → `notes/handover/`
-- 过期文档加横幅，**不删除**
+- 过期内容**直接删干净**：不留「已修订」「旧方案如下」之类横幅，也不留旧符号稿
+  （与 [`notes/README.md`](notes/README.md) 规则 3、全局《文档守则》§二 一致）
 
 ## 7. 安全与隐私
 

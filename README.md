@@ -13,7 +13,7 @@
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
 >
-> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261119.md)。
+> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261120.md)。
 
 Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引擎。
 
