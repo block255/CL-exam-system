@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import {
   compareStdout,
   type AnswerValue,
@@ -16,6 +16,8 @@ import {
 } from '@hust-exam/shared'
 import { blankMark, choiceMark, choiceTone, diagnosticRow, exportBlockers } from '@hust-exam/grader-core'
 import { FitBlock } from './FitBlock'
+import { MonacoView } from './MonacoView'
+import { resolveShortcut } from './keys'
 import {
   graderApi,
   type AppInfo,
@@ -237,6 +239,7 @@ export default function App(): JSX.Element {
   const [records, setRecords] = useState<RecordEntry[]>([])
   const [recordsError, setRecordsError] = useState<string | null>(null)
   const [rerun, setRerun] = useState<RerunState | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
 
   const summary: PairSummary | null = pair?.ok === true ? pair.summary : null
   const paper = summary?.paper
@@ -267,6 +270,18 @@ export default function App(): JSX.Element {
       return matchesFilter && matchesSearch
     })
   }, [studentRows, filter, search])
+
+  /** ↑/↓：在当前筛选 + 搜索的结果里换学生（规格 §5.1）。 */
+  const moveStudent = useCallback(
+    (delta: number): void => {
+      if (visibleStudents.length === 0) return
+      const index = visibleStudents.findIndex((item) => item.studentId === selectedStudent)
+      const next = index < 0 ? 0 : Math.min(visibleStudents.length - 1, Math.max(0, index + delta))
+      const target = visibleStudents[next]
+      if (target !== undefined && target.studentId !== selectedStudent) setSelectedStudent(target.studentId)
+    },
+    [visibleStudents, selectedStudent],
+  )
 
   const blockers = useMemo(
     () =>
@@ -500,7 +515,7 @@ export default function App(): JSX.Element {
     void doLeave()
   }
 
-  async function saveNow(): Promise<void> {
+  const saveNow = useCallback(async (): Promise<void> => {
     if (api === null) return
     const saved = await api.save()
     if (saved.status === 'failed') {
@@ -509,7 +524,52 @@ export default function App(): JSX.Element {
     }
     setSaveState({ path: saved.path, savedAt: saved.savedAt, dirty: false })
     setToast('已保存')
-  }
+  }, [api])
+
+  // 键盘快捷键（规格 §5.1）：只接管这五个键，其余一律放行。
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      const target = event.target instanceof HTMLElement ? event.target : null
+      const action = resolveShortcut({
+        screen,
+        dialogOpen: dialog !== null,
+        rerunOpen: rerun !== null,
+        inMonaco: target !== null && target.closest('.monaco-editor') !== null,
+        ctrlKey: event.ctrlKey || event.metaKey,
+        key: event.key,
+      })
+      if (action === 'save') {
+        event.preventDefault()
+        if (results !== null) void saveNow()
+        return
+      }
+      if (action === 'search') {
+        event.preventDefault()
+        searchRef.current?.focus()
+        searchRef.current?.select()
+        return
+      }
+      if (action === 'close-dialog') {
+        event.preventDefault()
+        if (rerun !== null) setRerun(null)
+        else setDialog(null)
+        return
+      }
+      if (action === 'confirm-dialog') {
+        // 永远是「我们点主按钮」这一条路：先 preventDefault，避免焦点在背景按钮上时原生激活再点一次
+        event.preventDefault()
+        const primary = document.querySelector<HTMLButtonElement>('.dialog .dialog-actions button.primary')
+        if (primary !== null && !primary.disabled) primary.click()
+        return
+      }
+      if (action === 'prev-student' || action === 'next-student') {
+        event.preventDefault()
+        moveStudent(action === 'prev-student' ? -1 : 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [screen, dialog, rerun, results, saveNow, moveStudent])
 
   async function start(request: { studentIds?: string[] } = {}): Promise<void> {
     if (api === null) return
@@ -812,6 +872,7 @@ export default function App(): JSX.Element {
       <div className="workspace">
         <aside className="students">
           <input
+            ref={searchRef}
             className="search"
             value={search}
             placeholder="🔍 学号 / 姓名"
@@ -1193,7 +1254,13 @@ function SubAnswer(props: {
         </div>
       ) : null}
       {sub.answer.kind === 'code' ? (
-        <CodeAnswer sub={sub} detail={detail} active={props.codeTab} onTab={props.onCodeTab} />
+        <CodeAnswer
+          sub={sub}
+          detail={detail}
+          result={result}
+          active={props.codeTab}
+          onTab={props.onCodeTab}
+        />
       ) : null}
     </section>
   )
@@ -1202,6 +1269,7 @@ function SubAnswer(props: {
 function CodeAnswer(props: {
   sub: SubQuestion
   detail: StudentDetail | null
+  result: SubResult | undefined
   active: string | undefined
   onTab: (path: string) => void
 }): JSX.Element {
@@ -1209,6 +1277,14 @@ function CodeAnswer(props: {
   const paths = Object.keys(files)
   const active = props.active !== undefined && props.active in files ? props.active : paths[0]
   const content = active !== undefined ? files[active] ?? '' : ''
+  const language = props.sub.answer.kind === 'code' ? props.sub.answer.language : 'c'
+  // 诊断只画当前文件、且要有行号；没有行号的（链接器报错那种）只在右栏列表里出现
+  const diagnostics =
+    props.result?.kind === 'code' && props.result.detail !== undefined && 'compile' in props.result.detail
+      ? props.result.detail.compile.diagnostics ?? []
+      : []
+  const markers = diagnostics.filter((item) => item.file === active && item.line > 0)
+  const height = Math.min(560, Math.max(200, content.split(/\r?\n/).length * 19 + 18))
   return (
     <div className="code-answer">
       <div className="tabs">
@@ -1220,14 +1296,7 @@ function CodeAnswer(props: {
         {paths.length === 0 ? <span className="muted">（没有交代码文件）</span> : null}
       </div>
       {active !== undefined ? (
-        <pre className="code">
-          {content.split(/\r?\n/).map((line, index) => (
-            <div key={index}>
-              <span className="lineno">{index + 1}</span>
-              {line}
-            </div>
-          ))}
-        </pre>
+        <MonacoView value={content} language={language} height={height} markers={markers} />
       ) : null}
     </div>
   )
