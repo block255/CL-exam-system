@@ -23,7 +23,7 @@ import {
   secureWebPreferences,
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
-import { computeTotal, exportBlockers, round2 } from '@hust-exam/grader-core'
+import { computeTotal, countProgressUnits, exportBlockers, round2 } from '@hust-exam/grader-core'
 import { initSandbox, sandboxSpec, sandboxState, type SandboxState } from '@hust-exam/runner-core'
 import type {
   AnswerFile,
@@ -52,6 +52,7 @@ import {
   type RecordListResult,
   type RerunRequest,
   type RerunResponse,
+  type RunSummary,
   type SaveResult,
   type SaveState,
   type ScoreRequest,
@@ -122,6 +123,9 @@ let phase: GradeState['phase'] = 'idle'
 let stateMessage: string | undefined
 let gradedCount = 0
 let totalCount = 0
+/** 本轮进度格数（小问 + 全部判分用例）；没有进行中的一轮时 0/0 */
+let doneUnits = 0
+let totalUnits = 0
 /** 当前进行中的一轮（暂停/异常后重开还在盘上）；null = 没有进行中的一轮 */
 let run: GradeRun | null = null
 let runRemaining = 0
@@ -348,6 +352,8 @@ function registerIpc(): void {
       gradedCount = 0
       totalCount = 0
       runRemaining = 0
+      doneUnits = 0
+      totalUnits = 0
       emitState()
       emitSaveState()
       return { ok: false, errors: loaded.errors, checks: loaded.checks, preflight: null }
@@ -371,7 +377,7 @@ function registerIpc(): void {
     savedAt = await recordSavedAt(batch.meta.batchId, title, batch.meta.examId)
     dirty = false
     saveError = undefined
-    setRunState(run, batch, results)
+    setRunState(run, batch, answer.answer, results)
 
     const preflight = await preflightNow()
     await rememberSource(batch.meta.batchId, title)
@@ -394,9 +400,7 @@ function registerIpc(): void {
         run === null
           ? null
           : {
-              done: run.done.length,
-              total: run.targets.length,
-              pending: run.targets.filter((id) => !run!.done.includes(id)),
+              ...runSummary(run, batch, answer.answer),
             },
     }
   })
@@ -460,7 +464,7 @@ function registerIpc(): void {
     savedAt = await recordSavedAt(batch.meta.batchId, title, batch.meta.examId)
     dirty = false
     saveError = undefined
-    setRunState(run, batch, results)
+    setRunState(run, batch, answer.answer, results)
     const preflight = await preflightNow()
     await rememberSource(batch.meta.batchId, title)
     await cleanupWorkDirs(batch.meta.batchId)
@@ -475,9 +479,7 @@ function registerIpc(): void {
         run === null
           ? null
           : {
-              done: run.done.length,
-              total: run.targets.length,
-              pending: run.targets.filter((id) => !run!.done.includes(id)),
+              ...runSummary(run, batch, answer.answer),
             },
     }
   })
@@ -612,6 +614,7 @@ function registerIpc(): void {
         runRemaining = 0
         gradedCount = results.studentCount
         totalCount = results.studentCount
+        doneUnits = totalUnits
         emitState()
         return { status: 'failed', message: '这一轮已经批改完了' }
       }
@@ -629,6 +632,9 @@ function registerIpc(): void {
 
     // 上一轮中断留下的工作区先清掉；没 worker 在跑，删它是安全的。
     if (run === null) return { status: 'failed', message: '本轮进度不可用' }
+    const units = runUnitTotals(run, batch, answer.answer)
+    doneUnits = units.doneUnits
+    totalUnits = units.totalUnits
     await cleanupWorkDirs(batch.meta.batchId)
     const dataDir = batchDataDir(dataRoot.dir, batch.meta.batchId)
     const workRoot = join(dataDir, 'tmp')
@@ -644,6 +650,8 @@ function registerIpc(): void {
       concurrency,
       studentIds: targets,
       sandbox: sandboxForRun,
+      baselineUnits: doneUnits,
+      totalUnits,
     }
 
     const child = spawn(process.execPath, [join(__dirname, 'grade-worker.mjs')], {
@@ -683,7 +691,15 @@ function registerIpc(): void {
     })
 
     child.send({ type: 'start', job })
-    return { status: 'started', gradedCount, totalCount, runRemaining, runPending: targets }
+    return {
+      status: 'started',
+      gradedCount,
+      totalCount,
+      runRemaining,
+      runPending: targets,
+      doneUnits,
+      totalUnits,
+    }
   })
 
   ipcMain.handle(CHANNELS.stop, (): void => {
@@ -869,6 +885,8 @@ function registerIpc(): void {
     gradedCount = 0
     totalCount = 0
     runRemaining = 0
+    doneUnits = 0
+    totalUnits = 0
     emitState()
     emitSaveState()
   })
@@ -1037,6 +1055,8 @@ function resetLoaded(): void {
   byStudent = new Map()
   run = null
   runRemaining = 0
+  doneUnits = 0
+  totalUnits = 0
   phase = 'idle'
   stateMessage = undefined
 }
@@ -1058,13 +1078,21 @@ function newRun(answerSha256: string, targets: string[]): GradeRun {
   }
 }
 
-function setRunState(next: GradeRun | null, batch: LoadedBatch, existing: ResultsFile | null): void {
+function setRunState(
+  next: GradeRun | null,
+  batch: LoadedBatch,
+  answer: AnswerFile,
+  existing: ResultsFile | null,
+): void {
   run = next
   stateMessage = undefined
   if (run !== null) {
     gradedCount = run.done.length
     totalCount = run.targets.length
     runRemaining = totalCount - gradedCount
+    const units = runUnitTotals(run, batch, answer)
+    doneUnits = units.doneUnits
+    totalUnits = units.totalUnits
     phase = runRemaining > 0 ? 'paused' : 'done'
     return
   }
@@ -1072,6 +1100,31 @@ function setRunState(next: GradeRun | null, batch: LoadedBatch, existing: Result
   gradedCount = existing?.gradedCount ?? 0
   totalCount = batch.students.length
   runRemaining = phase === 'paused' ? (existing?.pendingCount ?? 0) : 0
+  doneUnits = 0
+  totalUnits = 0
+}
+
+/** 本轮格数：只算有提交的学生（缺考 / 校验不过的提交不占格）。 */
+function runUnitTotals(
+  next: GradeRun,
+  batch: LoadedBatch,
+  answer: AnswerFile,
+): { doneUnits: number; totalUnits: number } {
+  const perStudent = countProgressUnits(batch.paper, answer)
+  const submitted = (ids: string[]): number => ids.filter((id) => batch.submissions.has(id)).length
+  return {
+    doneUnits: perStudent.units * submitted(next.done),
+    totalUnits: perStudent.units * submitted(next.targets),
+  }
+}
+
+function runSummary(next: GradeRun, batch: LoadedBatch, answer: AnswerFile): RunSummary {
+  return {
+    done: next.done.length,
+    total: next.targets.length,
+    pending: next.targets.filter((id) => !next.done.includes(id)),
+    ...runUnitTotals(next, batch, answer),
+  }
 }
 
 async function preflightNow(): Promise<PreflightResult> {
@@ -1111,6 +1164,8 @@ function handleWorkerMessage(child: ChildProcess, message: WorkerMessage): void 
     gradedCount = base + message.gradedCount
     totalCount = run?.targets.length ?? message.totalCount
     runRemaining = Math.max(0, totalCount - gradedCount)
+    doneUnits = message.doneUnits
+    totalUnits = message.totalUnits
     emitProgress({ ...message, gradedCount, totalCount })
     emitState()
     return
@@ -1170,6 +1225,7 @@ function handleWorkerMessage(child: ChildProcess, message: WorkerMessage): void 
           gradedCount = results?.studentCount ?? gradedCount
           totalCount = results?.studentCount ?? totalCount
           runRemaining = 0
+          doneUnits = totalUnits
         } else if (run !== null) {
           phase = 'paused'
           stateMessage = `本轮还有 ${run.targets.length - run.done.length} 人没批改完`
@@ -1252,6 +1308,8 @@ function emitState(): void {
     totalCount,
     runRemaining,
     runPending,
+    doneUnits,
+    totalUnits,
     ...(stateMessage !== undefined ? { message: stateMessage } : {}),
   }
   send(CHANNELS.state, state)

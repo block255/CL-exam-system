@@ -83,6 +83,13 @@ export interface GradeOptions {
 export interface GradeHooks {
   /** 开始判某人的某个小问（给进度条用） */
   onSub?(studentId: string, subId: string): void
+  /** 一个小问判完（给"当前学生的小问进度"用） */
+  onSubDone?(): void
+  /**
+   * 完成 N 格（给进度条用）：小问本身 1 格，编程小问的每条用例再 1 格。
+   * 未作答 / 编译失败的编程小问，没跑的用例在判完时一次补齐，保证累计不会停在半路。
+   */
+  onUnit?(units: number): void
   isCancelled?(): boolean
   /** 当前正在跑的子进程；取消时杀它 */
   registerRunner?(runner: Runner | null): void
@@ -170,6 +177,8 @@ export async function gradeStudent(input: {
           const scored = scoreChoice(key, chosen)
           const detail = { chosen, correct: [...key.correct] }
           subs.push(toSubResult(paperSub.id, key, scored.score, scored.verdict, detail))
+          input.hooks?.onUnit?.(1)
+          input.hooks?.onSubDone?.()
           continue
         }
 
@@ -178,6 +187,8 @@ export async function gradeStudent(input: {
           const scored = scoreBlank(key, values)
           const detail = { blanks: scored.slots }
           subs.push(toSubResult(paperSub.id, key, scored.score, scored.verdict, detail))
+          input.hooks?.onUnit?.(1)
+          input.hooks?.onSubDone?.()
           continue
         }
 
@@ -185,6 +196,8 @@ export async function gradeStudent(input: {
         const codeValue = value?.kind === 'code' ? value : undefined
         if (codeValue === undefined) {
           subs.push(toSubResult(paperSub.id, key, 0, 'unanswered'))
+          input.hooks?.onUnit?.(1 + key.cases.length)
+          input.hooks?.onSubDone?.()
           continue
         }
         const outcome = await gradeCodeSub({
@@ -300,6 +313,8 @@ async function gradeCodeSub(input: {
   }
 
   if (materialized.size === 0) {
+    hooks?.onUnit?.(1 + key.cases.length)
+    hooks?.onSubDone?.()
     return { sub: toSubResult(paperSub.id, key, 0, 'unanswered') }
   }
 
@@ -343,9 +358,15 @@ async function gradeCodeSub(input: {
     ...(built.diagnostics.length > 0 ? { diagnostics: built.diagnostics.slice(0, 20) } : {}),
   } satisfies CodeDetail['compile']
 
+  // 小问本身算 1 格（编译 / 铺工作区都含在里面）；用例各算 1 格。
+  hooks?.onUnit?.(1)
+
   if (!built.ok) {
     const result = await scoreCode(key, [], false)
     const detail: CodeDetail = { language: key.language, compile, cases: [] }
+    // 编译没过，用例不会跑：把它们的格一次补齐，进度条不会停在半路。
+    hooks?.onUnit?.(key.cases.length)
+    hooks?.onSubDone?.()
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
     return { sub: toSubResult(paperSub.id, key, result.score, result.verdict, detail) }
   }
@@ -370,6 +391,7 @@ async function gradeCodeSub(input: {
         exitCode: judged.exitCode,
         ...(judged.label !== undefined ? { label: judged.label } : {}),
       })
+      hooks?.onUnit?.(1)
     }
   } catch (error) {
     if (error instanceof GradeCancelled) throw error
@@ -389,6 +411,7 @@ async function gradeCodeSub(input: {
     max: item.max,
   })), true)
   const detail: CodeDetail = { language: key.language, compile, cases }
+  hooks?.onSubDone?.()
   return { sub: toSubResult(paperSub.id, key, scored.score, scored.verdict, detail) }
 }
 

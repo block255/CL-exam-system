@@ -13,6 +13,7 @@ import { loadInputs } from './batch.ts'
 import { GradeCancelled, GradeEnvironmentError, gradeStudent } from './grade.ts'
 import type { ParentCommand, WorkerMessage } from './protocol.ts'
 import { initSandbox, type Runner } from '@hust-exam/runner-core'
+import { countProgressUnits } from '@hust-exam/grader-core'
 
 let cancelled = false
 let started = false
@@ -72,6 +73,12 @@ async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
   let gradedCount = 0
   let next = 0
 
+  /** 每个有提交的学生格数相同（小问 1 格 + 编程小问每条用例 1 格） */
+  const perStudent = countProgressUnits(batch.paper, answer.answer)
+  const baselineUnits = job.baselineUnits
+  const totalUnits = job.totalUnits
+  let doneUnits = 0
+
   const options = {
     toolsRoot: job.toolsRoot,
     languagesDir: job.languagesDir,
@@ -92,6 +99,29 @@ async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
       const submission = batch.submissions.get(student.studentId)
       const submissionError = batch.submissionErrors.get(student.studentId)
 
+      // 缺考 / 交卷校验不过的学生不占格；有提交的按整卷格数算，
+      // 中途提前退出（交卷内容坏了）时在判完那一步一次补齐。
+      const hasSubmission = submission !== undefined
+      const studentTotalUnits = hasSubmission ? perStudent.units : 0
+      const studentTotalSubs = hasSubmission ? perStudent.subs : 0
+      let studentDoneUnits = 0
+      let studentDoneSubs = 0
+      let currentSubId = ''
+
+      const emitProgress = (subId: string): void => {
+        send({
+          type: 'progress',
+          studentId: student.studentId,
+          subId,
+          gradedCount,
+          totalCount,
+          doneUnits: baselineUnits + doneUnits,
+          totalUnits,
+          studentDoneSubs,
+          studentTotalSubs,
+        })
+      }
+
       let result
       try {
         result = await gradeStudent({
@@ -103,8 +133,17 @@ async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
           answer: answer.answer,
           options,
           hooks: {
-            onSub: (studentId, subId) => {
-              send({ type: 'progress', studentId, subId, gradedCount, totalCount })
+            onSub: (_studentId, subId) => {
+              currentSubId = subId
+              emitProgress(subId)
+            },
+            onUnit: (units) => {
+              studentDoneUnits += units
+              doneUnits += units
+              emitProgress(currentSubId)
+            },
+            onSubDone: () => {
+              studentDoneSubs += 1
             },
             isCancelled: () => cancelled,
             registerRunner: (runner) => {
@@ -124,6 +163,7 @@ async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
         return
       }
 
+      if (studentDoneUnits < studentTotalUnits) doneUnits += studentTotalUnits - studentDoneUnits
       if (cancelled) return
       send({ type: 'student', result })
       gradedCount += 1

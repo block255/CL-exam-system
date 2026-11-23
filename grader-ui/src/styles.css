@@ -339,6 +339,28 @@ input:focus, select:focus { border-color: #0e639c; }
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
+  position: relative;
+}
+.bottombar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, .2);
+  transition: width .2s linear;
+  pointer-events: none;
+}
+.bottombar-text {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bottombar-pct {
+  position: relative;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
 }
 .bottombar .muted { color: #d6ebff; }
 
@@ -400,6 +422,13 @@ input:focus, select:focus { border-color: #0e639c; }
   padding-bottom: 6px;
 }
 .section-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.section-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.records-root {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .record-row {
   display: flex;
   justify-content: space-between;
@@ -442,3 +471,37 @@ input:focus, select:focus { border-color: #0e639c; }
   font-family: Consolas, 'Cascadia Mono', monospace;
   font-size: 12px;
 }
+
+/* ── 学生行右键菜单 ─────────────────────── */
+.row-menu {
+  position: fixed;
+  z-index: 16;
+  width: 208px;
+  padding: 4px;
+  background: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+}
+.row-menu-head {
+  padding: 5px 8px 6px;
+  border-bottom: 1px solid #333;
+  color: #9cdcfe;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #ddd;
+  font-size: 12px;
+  text-align: left;
+}
+.row-menu button:hover:not(:disabled) { background: #094771; }
+.row-menu button:disabled { color: #777; }

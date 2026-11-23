@@ -76,6 +76,8 @@ export interface RunSummary {
   done: number
   total: number
   pending: string[]
+  doneUnits: number
+  totalUnits: number
 }
 
 export type PairResult =
@@ -111,6 +113,10 @@ export interface GradeProgress {
   subId: string
   gradedCount: number
   totalCount: number
+  doneUnits: number
+  totalUnits: number
+  studentDoneSubs: number
+  studentTotalSubs: number
 }
 
 export type GradePhase = 'idle' | 'grading' | 'pausing' | 'paused' | 'done' | 'error'
@@ -121,11 +127,21 @@ export interface GradeState {
   totalCount: number
   runRemaining: number
   runPending: string[]
+  doneUnits: number
+  totalUnits: number
   message?: string
 }
 
 export type StartResult =
-  | { status: 'started'; gradedCount: number; totalCount: number; runRemaining: number; runPending: string[] }
+  | {
+      status: 'started'
+      gradedCount: number
+      totalCount: number
+      runRemaining: number
+      runPending: string[]
+      doneUnits: number
+      totalUnits: number
+    }
   | { status: 'failed'; message: string }
 export type ScoreResult = { ok: true; results: ResultsFile } | { ok: false; message: string }
 export type ExportResult =

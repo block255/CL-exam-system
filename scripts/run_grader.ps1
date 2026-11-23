@@ -33,9 +33,9 @@ $workspace = Split-Path (Split-Path $repo -Parent) -Parent
 # 1) 工具链：判题器要 MinGW + Python；必须在工作区外
 if ($ToolsRoot -eq '') {
   $candidates = @(
-    (Join-Path 'D:\hust-exam-run\client\resources\tools'),
-    (Join-Path 'D:\hust-exam-run\editor-dist\resources\tools'),
-    (Join-Path 'D:\hust-exam-run\hust-exam-dev\client\resources\tools')
+    'D:\hust-exam-run\client\resources\tools',
+    'D:\hust-exam-run\editor-dist\resources\tools',
+    'D:\hust-exam-run\hust-exam-dev\client\resources\tools'
   )
   $ToolsRoot = $candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'mingw\bin\gcc.exe') } | Select-Object -First 1
   if ($ToolsRoot -eq $null) {

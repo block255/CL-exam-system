@@ -153,6 +153,33 @@ test('gradeStudent：真编译真跑，输出对上 = 满分', { skip: SKIP }, a
   })
 })
 
+test('gradeStudent：进度钩子按"小问 1 格 + 用例 1 格"计，编译失败/未作答也补齐', { skip: SKIP }, async () => {
+  await withWorkDir(async (dir) => {
+    let units = 0
+    let subs = 0
+    const hooks = {
+      onUnit: (value: number) => {
+        units += value
+      },
+      onSubDone: () => {
+        subs += 1
+      },
+    }
+    const result = await gradeStudent({
+      studentId: 'S1',
+      name: '学生一',
+      submission: submissionZip(),
+      paper,
+      answer,
+      options: options(dir),
+      hooks,
+    })
+    assert.equal(result.status, 'graded')
+    assert.equal(units, 2) // 编程小问 1 格 + 1 条用例 1 格
+    assert.equal(subs, 1)
+  })
+})
+
 test('gradeStudent：没交卷 = missing', async () => {
   await withWorkDir(async (dir) => {
     const result = await gradeStudent({
@@ -254,6 +281,8 @@ test('gradeStudent：学生把工作区删空 = unanswered，不是交卷损坏'
       answers: { 'q1-1': { kind: 'code', language: 'c', entryFile: 'main.c', files: [] } },
     }
     const zip = zipSync({ 'submission.json': text(JSON.stringify(pkg)) }, { level: 0 })
+    let units = 0
+    let subs = 0
     const result = await gradeStudent({
       studentId: 'S1',
       name: '学生一',
@@ -261,10 +290,21 @@ test('gradeStudent：学生把工作区删空 = unanswered，不是交卷损坏'
       paper,
       answer,
       options: options(dir),
+      hooks: {
+        onUnit: (value) => {
+          units += value
+        },
+        onSubDone: () => {
+          subs += 1
+        },
+      },
     })
     assert.equal(result.status, 'graded')
     assert.equal(result.subs[0]?.verdict, 'unanswered')
     assert.equal(result.total, 0)
+    // 没作答 = 编译/用例都不跑，但格数照样补齐（1 格小问 + 1 条用例）
+    assert.equal(units, 2)
+    assert.equal(subs, 1)
   })
 })
 

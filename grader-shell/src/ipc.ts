@@ -91,6 +91,10 @@ export interface RunSummary {
   total: number
   /** 本轮还没重改的学生（暂停时页面上标「待重改」） */
   pending: string[]
+  /** 续批基线：本轮已判完的格数 */
+  doneUnits: number
+  /** 本轮总格数（小问 + 全部判分用例） */
+  totalUnits: number
 }
 
 export type PairResult =
@@ -135,6 +139,12 @@ export interface GradeProgress {
   subId: string
   gradedCount: number
   totalCount: number
+  /** 本轮已完成格数（含续批基线） */
+  doneUnits: number
+  /** 本轮总格数（小问 + 全部判分用例） */
+  totalUnits: number
+  studentDoneSubs: number
+  studentTotalSubs: number
 }
 
 export type GradePhase = 'idle' | 'grading' | 'pausing' | 'paused' | 'done' | 'error'
@@ -149,6 +159,10 @@ export interface GradeState {
   runRemaining: number
   /** 本轮还没重改的学生 id（暂停时页面标「待重改」） */
   runPending: string[]
+  /** 本轮已完成格数（含续批基线） */
+  doneUnits: number
+  /** 本轮总格数（小问 + 全部判分用例） */
+  totalUnits: number
   message?: string
 }
 
@@ -158,7 +172,15 @@ export interface StartRequest {
 }
 
 export type StartResult =
-  | { status: 'started'; gradedCount: number; totalCount: number; runRemaining: number; runPending: string[] }
+  | {
+      status: 'started'
+      gradedCount: number
+      totalCount: number
+      runRemaining: number
+      runPending: string[]
+      doneUnits: number
+      totalUnits: number
+    }
   | { status: 'failed'; message: string }
 
 export interface ScoreRequest {

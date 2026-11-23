@@ -17,6 +17,7 @@ import {
 import { blankMark, choiceMark, choiceTone, diagnosticRow, exportBlockers } from '@hust-exam/grader-core'
 import { FitBlock } from './FitBlock'
 import { MonacoView } from './MonacoView'
+import { StudentMenu } from './StudentMenu'
 import { resolveShortcut } from './keys'
 import {
   graderApi,
@@ -46,6 +47,7 @@ type Dialog =
   | { kind: 'export' }
   | { kind: 'blockers'; issues: string[] }
   | { kind: 'regrade'; count: number }
+  | { kind: 'regrade-one'; student: StudentResult }
   | { kind: 'delete-record'; entry: RecordEntry }
   | { kind: 'leave' }
 
@@ -223,6 +225,8 @@ export default function App(): JSX.Element {
     totalCount: 0,
     runRemaining: 0,
     runPending: [],
+    doneUnits: 0,
+    totalUnits: 0,
   })
   const [progress, setProgress] = useState<GradeProgress | null>(null)
   const [selectedStudent, setSelectedStudent] = useState<string | null>(null)
@@ -239,6 +243,7 @@ export default function App(): JSX.Element {
   const [records, setRecords] = useState<RecordEntry[]>([])
   const [recordsError, setRecordsError] = useState<string | null>(null)
   const [rerun, setRerun] = useState<RerunState | null>(null)
+  const [studentMenu, setStudentMenu] = useState<{ studentId: string; x: number; y: number } | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
 
   const summary: PairSummary | null = pair?.ok === true ? pair.summary : null
@@ -255,6 +260,8 @@ export default function App(): JSX.Element {
     [results, summary],
   )
   const student = studentRows.find((item) => item.studentId === selectedStudent) ?? null
+  const menuStudent =
+    studentMenu === null ? null : (studentRows.find((item) => item.studentId === studentMenu.studentId) ?? null)
   const visibleStudents = useMemo(() => {
     return studentRows.filter((item) => {
       const matchesFilter =
@@ -401,6 +408,8 @@ export default function App(): JSX.Element {
         totalCount: next.run.total,
         runRemaining: next.run.total - next.run.done,
         runPending: next.run.pending,
+        doneUnits: next.run.doneUnits,
+        totalUnits: next.run.totalUnits,
       })
       return
     }
@@ -411,6 +420,8 @@ export default function App(): JSX.Element {
       totalCount: next.summary.studentCount,
       runRemaining: phase === 'paused' ? (next.existing?.pendingCount ?? 0) : 0,
       runPending: [],
+      doneUnits: 0,
+      totalUnits: 0,
     })
   }, [])
 
@@ -497,7 +508,15 @@ export default function App(): JSX.Element {
     setDetail(null)
     setProgress(null)
     setPreflight(null)
-    setGradeState({ phase: 'idle', gradedCount: 0, totalCount: 0, runRemaining: 0, runPending: [] })
+    setGradeState({
+      phase: 'idle',
+      gradedCount: 0,
+      totalCount: 0,
+      runRemaining: 0,
+      runPending: [],
+      doneUnits: 0,
+      totalUnits: 0,
+    })
     setExported(null)
     setToast(null)
     void refreshRecords()
@@ -590,6 +609,8 @@ export default function App(): JSX.Element {
       totalCount: started.totalCount,
       runRemaining: started.runRemaining,
       runPending: started.runPending,
+      doneUnits: started.doneUnits,
+      totalUnits: started.totalUnits,
     })
   }
 
@@ -714,7 +735,6 @@ export default function App(): JSX.Element {
             <h1>HUST 判题器</h1>
             <span className="muted">版本 {appInfo?.version ?? '—'}</span>
           </div>
-          <span className="muted">{appInfo?.dataRoot ?? ''}</span>
         </header>
 
         <div className="open-cards">
@@ -752,7 +772,12 @@ export default function App(): JSX.Element {
 
         <section className="records">
           <div className="section-head">
-            <h2>判题记录</h2>
+            <div className="section-title">
+              <h2>判题记录</h2>
+              <span className="muted records-root" title={appInfo?.dataRoot ?? ''}>
+                {appInfo?.dataRoot ?? ''}
+              </span>
+            </div>
             <button className="ghost" onClick={() => void refreshRecords()}>
               刷新
             </button>
@@ -806,6 +831,10 @@ export default function App(): JSX.Element {
               setDialog(null)
               void start()
             }}
+            onRegradeOne={(student) => {
+              setDialog(null)
+              void start({ studentIds: [student.studentId] })
+            }}
             onDeleteRecord={(entry) => void confirmDeleteRecord(entry)}
             onLeave={() => {
               setDialog(null)
@@ -815,6 +844,42 @@ export default function App(): JSX.Element {
         ) : null}
       </div>
     )
+  }
+
+  const barVisible =
+    gradeState.totalUnits > 0 &&
+    (gradeState.phase === 'grading' ||
+      gradeState.phase === 'pausing' ||
+      gradeState.phase === 'paused' ||
+      gradeState.phase === 'error' ||
+      gradeState.phase === 'done')
+  const barPercent =
+    gradeState.phase === 'done'
+      ? 100
+      : gradeState.totalUnits > 0
+        ? Math.min(100, Math.floor((gradeState.doneUnits / gradeState.totalUnits) * 100))
+        : 0
+  const percentText = barVisible ? `${barPercent}%` : ''
+
+  let footerText: string
+  if (gradeState.phase === 'grading' || gradeState.phase === 'pausing') {
+    const head = gradeState.phase === 'pausing' ? '正在暂停…' : `学生 ${gradeState.gradedCount}/${gradeState.totalCount}`
+    footerText =
+      gradeState.phase === 'grading' && progress !== null && progress.studentTotalSubs > 0
+        ? `${head} · 当前 ${progress.studentId} ${progress.subId} · ${progress.studentDoneSubs}/${progress.studentTotalSubs}`
+        : head
+  } else if (gradeState.phase === 'paused') {
+    footerText = `已暂停 · 学生 ${gradeState.gradedCount}/${gradeState.totalCount}${
+      gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
+    }`
+  } else if (gradeState.phase === 'done') {
+    footerText = `已批完 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0}`
+  } else if (gradeState.phase === 'error') {
+    footerText = `判题环境异常：${gradeState.message ?? ''}${
+      gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
+    }`
+  } else {
+    footerText = `已配对 · ${summary?.studentCount ?? 0} 人 · 满分 ${fmt(summary?.maxTotal ?? 0)}`
   }
 
   return (
@@ -895,6 +960,12 @@ export default function App(): JSX.Element {
                 key={item.studentId}
                 className={item.studentId === selectedStudent ? 'student-row active' : 'student-row'}
                 onClick={() => setSelectedStudent(item.studentId)}
+                onContextMenu={(event) => {
+                  if (results === null) return
+                  event.preventDefault()
+                  setSelectedStudent(item.studentId)
+                  setStudentMenu({ studentId: item.studentId, x: event.clientX, y: event.clientY })
+                }}
               >
                 <span className={`status ${item.status}`}>{statusIcon(item.status)}</span>
                 <span className="sid">{item.studentId}</span>
@@ -1080,25 +1151,34 @@ export default function App(): JSX.Element {
       </div>
 
       <footer className="bottombar">
-        <span>
-          {gradeState.phase === 'grading' || gradeState.phase === 'pausing'
-            ? gradeState.phase === 'pausing'
-              ? '正在暂停…'
-              : `本轮 ${gradeState.gradedCount}/${gradeState.totalCount}${progress !== null ? ` · 正在判：${progress.studentId} ${progress.subId}` : ''}`
-            : gradeState.phase === 'paused'
-              ? `已暂停 · 本轮 ${gradeState.gradedCount}/${gradeState.totalCount}${
-                  gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
-                }`
-              : gradeState.phase === 'done'
-                ? `已批完 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0}`
-                : gradeState.phase === 'error'
-                  ? `判题环境异常：${gradeState.message ?? ''}${
-                      gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
-                    }`
-                  : `已配对 · ${summary?.studentCount ?? 0} 人 · 满分 ${fmt(summary?.maxTotal ?? 0)}`}
-        </span>
-        <span className="muted">v{appInfo?.version ?? '0.1.0'}</span>
+        {barVisible ? <div className="bottombar-fill" style={{ width: `${barPercent}%` }} /> : null}
+        <span className="bottombar-text">{footerText}</span>
+        {percentText === '' ? null : <span className="bottombar-pct">{percentText}</span>}
       </footer>
+
+      {studentMenu !== null && menuStudent !== null ? (
+        <StudentMenu
+          student={menuStudent}
+          phase={gradeState.phase}
+          x={studentMenu.x}
+          y={studentMenu.y}
+          onClose={() => setStudentMenu(null)}
+          onRegrade={() => {
+            setStudentMenu(null)
+            setDialog({ kind: 'regrade-one', student: menuStudent })
+          }}
+          onManualTotal={() => {
+            setStudentMenu(null)
+            setDialog({
+              kind: 'total',
+              student: menuStudent,
+              autoTotal: menuStudent.autoTotal,
+              sum: menuStudent.subs.reduce((total, sub) => total + sub.score, 0),
+              max: results?.maxTotal ?? 0,
+            })
+          }}
+        />
+      ) : null}
 
       {dialog !== null ? (
         <DialogHost
@@ -1109,6 +1189,10 @@ export default function App(): JSX.Element {
           onRegrade={() => {
             setDialog(null)
             void start()
+          }}
+          onRegradeOne={(student) => {
+            setDialog(null)
+            void start({ studentIds: [student.studentId] })
           }}
           onDeleteRecord={(entry) => void confirmDeleteRecord(entry)}
           onLeave={() => {
@@ -1473,6 +1557,7 @@ function DialogHost(props: {
   onScore: (value: number) => void
   onExport: (format: 'xlsx' | 'csv') => void
   onRegrade: () => void
+  onRegradeOne: (student: StudentResult) => void
   onDeleteRecord: (entry: RecordEntry) => void
   onLeave: () => void
 }): JSX.Element {
@@ -1509,9 +1594,9 @@ function DialogHost(props: {
           <h2>导出成绩</h2>
           <div className="dialog-actions">
             <button className="primary" onClick={() => props.onExport('xlsx')}>
-              xlsx（默认）
+              xlsx
             </button>
-            <button onClick={() => props.onExport('csv')}>csv（UTF-8 带 BOM）</button>
+            <button onClick={() => props.onExport('csv')}>csv</button>
             <button onClick={props.onClose}>取消</button>
           </div>
         </div>
@@ -1547,6 +1632,25 @@ function DialogHost(props: {
           <div className="dialog-actions">
             <button onClick={props.onClose}>取消</button>
             <button className="primary" onClick={props.onRegrade}>
+              确认重改
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (dialog.kind === 'regrade-one') {
+    return (
+      <div className="dialog-backdrop" onClick={props.onClose}>
+        <div className="dialog" onClick={(event) => event.stopPropagation()}>
+          <h2>重新批改这个学生</h2>
+          <p>
+            只重跑 {dialog.student.studentId} {dialog.student.name}。
+          </p>
+          <p className="muted">会覆盖他的机器分、手动小问分、手动总分与手动标记；其他人不动。</p>
+          <div className="dialog-actions">
+            <button onClick={props.onClose}>取消</button>
+            <button className="primary" onClick={() => props.onRegradeOne(dialog.student)}>
               确认重改
             </button>
           </div>

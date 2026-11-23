@@ -17,12 +17,30 @@ export interface GradeJob {
   sandbox?: SandboxSpec
   /** 只判这些人（续判 / 指定重判）；不给就整批 */
   studentIds?: string[]
+  /** 本轮开始时已经判完的格数（续批基线；进度条从它接着走） */
+  baselineUnits: number
+  /** 本轮全部目标学生的格数（小问 + 全部判分用例） */
+  totalUnits: number
 }
 
 export type ParentCommand = { type: 'start'; job: GradeJob } | { type: 'cancel' }
 
 export type WorkerMessage =
-  | { type: 'progress'; studentId: string; subId: string; gradedCount: number; totalCount: number }
+  | {
+      type: 'progress'
+      studentId: string
+      subId: string
+      gradedCount: number
+      totalCount: number
+      /** 本轮已完成的格数（含续批基线） */
+      doneUnits: number
+      /** 本轮总格数 */
+      totalUnits: number
+      /** 当前学生已完成的小问数 */
+      studentDoneSubs: number
+      /** 当前学生的小问总数 */
+      studentTotalSubs: number
+    }
   | { type: 'student'; result: StudentResult }
   | { type: 'log'; message: string }
   | { type: 'fatal'; message: string }
