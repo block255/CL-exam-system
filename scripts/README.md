@@ -57,6 +57,6 @@ powershell -ExecutionPolicy Bypass -File scripts\fix_electron.ps1
 | npm 包缓存 | `_cache\npm` | `env.ps1` |
 | 临时目录 | `_cache\tmp` | `env.ps1` |
 | electron 下载缓存 | `_cache\electron` | `env.ps1`（`electron_config_cache`） |
-| pnpm store | `<工作区根>\.pnpm-store` | pnpm 自己决定：项目在 D 盘而 LOCALAPPDATA 在 C 盘，pnpm 只在同盘建 store。`--store-dir` 只对显式调用生效、会造出第二份缓存，**不要用** |
+| pnpm store | `<工作区根>\_cache\pnpm-store` | `pnpm-workspace.yaml` 的 `storeDir` 指到这里（工作区内、可随 `_cache\` 删）|
 
 > 待补：`build_web.ps1` / `build_win.ps1`（打包批次再加，不要提前写空壳）。

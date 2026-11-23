@@ -10,7 +10,7 @@
  * 它不写 `results.json`：落盘是主进程的事，worker 崩了也不弄坏已有结果。
  */
 import { loadInputs } from './batch.ts'
-import { GradeCancelled, gradeStudent } from './grade.ts'
+import { GradeCancelled, GradeEnvironmentError, gradeStudent } from './grade.ts'
 import type { ParentCommand, WorkerMessage } from './protocol.ts'
 import type { Runner } from '@hust-exam/runner-core'
 
@@ -104,15 +104,14 @@ async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
         })
       } catch (error) {
         if (error instanceof GradeCancelled || cancelled) return
-        result = {
-          studentId: student.studentId,
-          name: student.name,
-          status: 'error' as const,
-          autoTotal: 0,
-          total: 0,
-          subs: [],
-          error: `判题器内部错误：${errorText(error)}`,
-        }
+        // 判题环境/判题器自己的问题：整批停，不记到学生头上。
+        cancelled = true
+        for (const runner of runners) void runner.killAndWait(3000).catch(() => undefined)
+        finish({
+          type: 'fatal',
+          message: error instanceof GradeEnvironmentError ? error.message : `判题器内部错误：${errorText(error)}`,
+        })
+        return
       }
 
       if (cancelled) return

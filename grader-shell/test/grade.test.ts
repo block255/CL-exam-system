@@ -13,7 +13,7 @@ import {
   type Paper,
   type SubmissionPackage,
 } from '@hust-exam/shared'
-import { gradeStudent } from '../src/grade.ts'
+import { GradeEnvironmentError, gradeStudent } from '../src/grade.ts'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const GCC = join(REPO, 'tools', 'mingw', 'bin', 'gcc.exe')
@@ -195,5 +195,93 @@ test('gradeStudent：提交里 paperSha256 不对 = error', async () => {
     })
     assert.equal(result.status, 'error')
     assert.match(result.error ?? '', /paperSha256/)
+    assert.match(result.error ?? '', /交卷文件损坏/)
+  })
+})
+
+test('gradeStudent：清单里有文件但包里没有 = 交卷文件损坏（学生级）', async () => {
+  await withWorkDir(async (dir) => {
+    const pkg: SubmissionPackage = {
+      schema: SCHEMA.submission,
+      contract: 'submission',
+      examId: EXAM,
+      paperSha256,
+      studentId: 'S1',
+      name: '学生一',
+      submissionId: randomUUID(),
+      startedAt: '2026-11-23T09:00:00+08:00',
+      submittedAt: '2026-11-23T10:00:00+08:00',
+      reason: 'manual',
+      client: { version: '0.1.0', platform: 'win32', engine: '0.2.0', buildAt: '2026-11-23T00:00:00.000Z' },
+      answers: {
+        'q1-1': {
+          kind: 'code',
+          language: 'c',
+          entryFile: 'main.c',
+          files: [{ path: 'main.c', sha256: sha256(text(PROGRAM)), size: text(PROGRAM).length, role: 'editable' }],
+        },
+      },
+    }
+    const zip = zipSync({ 'submission.json': text(JSON.stringify(pkg)) }, { level: 0 })
+    const result = await gradeStudent({
+      studentId: 'S1',
+      name: '学生一',
+      submission: zip,
+      paper,
+      answer,
+      options: options(dir),
+    })
+    assert.equal(result.status, 'error')
+    assert.match(result.error ?? '', /交卷文件损坏/)
+    assert.match(result.error ?? '', /缺少文件 main\.c/)
+  })
+})
+
+test('gradeStudent：学生把工作区删空 = unanswered，不是交卷损坏', async () => {
+  await withWorkDir(async (dir) => {
+    const pkg: SubmissionPackage = {
+      schema: SCHEMA.submission,
+      contract: 'submission',
+      examId: EXAM,
+      paperSha256,
+      studentId: 'S1',
+      name: '学生一',
+      submissionId: randomUUID(),
+      startedAt: '2026-11-23T09:00:00+08:00',
+      submittedAt: '2026-11-23T10:00:00+08:00',
+      reason: 'manual',
+      client: { version: '0.1.0', platform: 'win32', engine: '0.2.0', buildAt: '2026-11-23T00:00:00.000Z' },
+      answers: { 'q1-1': { kind: 'code', language: 'c', entryFile: 'main.c', files: [] } },
+    }
+    const zip = zipSync({ 'submission.json': text(JSON.stringify(pkg)) }, { level: 0 })
+    const result = await gradeStudent({
+      studentId: 'S1',
+      name: '学生一',
+      submission: zip,
+      paper,
+      answer,
+      options: options(dir),
+    })
+    assert.equal(result.status, 'graded')
+    assert.equal(result.subs[0]?.verdict, 'unanswered')
+    assert.equal(result.total, 0)
+  })
+})
+
+test('gradeStudent：语言包缺失 = 环境异常（抛 GradeEnvironmentError，不记学生 error）', async () => {
+  await withWorkDir(async (dir) => {
+    const badOptions = { ...options(dir), languagesDir: join(dir, 'no-languages') }
+    await assert.rejects(
+      () =>
+        gradeStudent({
+          studentId: 'S1',
+          name: '学生一',
+          submission: submissionZip(),
+          paper,
+          answer,
+          options: badOptions,
+        }),
+      (error: unknown) => error instanceof GradeEnvironmentError && /语言包/.test(error.message),
+    )
   })
 })

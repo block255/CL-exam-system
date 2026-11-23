@@ -18,10 +18,10 @@ const results: ResultsFile = {
   gradedAt: '2026-11-23T12:00:00+08:00',
   graderVersion: '0.1.0',
   maxTotal: 20,
-  studentCount: 3,
+  studentCount: 4,
   gradedCount: 1,
   missingCount: 1,
-  errorCount: 1,
+  errorCount: 2,
   pendingCount: 0,
   students: [
     {
@@ -32,12 +32,30 @@ const results: ResultsFile = {
       total: 12.5,
       subs: [
         { subId: 'q1-1', questionId: 'q1', kind: 'choice', max: 10, autoScore: 10, score: 10, verdict: 'correct' },
-        { subId: 'q2-1', questionId: 'q2', kind: 'code', max: 10, autoScore: 2.5, score: 2.5, verdict: 'partial' },
+        {
+          subId: 'q2-1',
+          questionId: 'q2',
+          kind: 'code',
+          max: 10,
+          autoScore: 2.5,
+          score: 2.5,
+          manual: true,
+          verdict: 'partial',
+        },
       ],
-      edits: [{ target: 'q2-1', from: 0, to: 2.5, at: '2026-11-23T11:00:00+08:00' }],
     },
     { studentId: 'S2', name: '学生二', status: 'missing', autoTotal: 0, total: 0, subs: [] },
     { studentId: 'S3', name: '学生三', status: 'error', autoTotal: 0, total: 0, subs: [], error: '提交包坏了' },
+    {
+      studentId: 'S4',
+      name: '学生四',
+      status: 'error',
+      autoTotal: 0,
+      total: 0,
+      subs: [],
+      error: '提交包坏了',
+      resolved: true,
+    },
   ],
 }
 
@@ -51,8 +69,10 @@ test('导出 csv：带 BOM、列齐、状态不混 0 分', async () => {
     const text = bytes.toString('utf8')
     assert.match(text, /学号,姓名,状态,总分/)
     assert.match(text, /S1,学生一,已判,12\.50/)
+    assert.match(text, /S1,学生一,已判,12\.50,[^,]*,[^,]*,是,/)
     assert.match(text, /S2,学生二,缺考,0\.00/)
-    assert.match(text, /S3,学生三,出错,0\.00/)
+    assert.match(text, /S3,学生三,交卷损坏,0\.00/)
+    assert.match(text, /S4,学生四,交卷损坏（已处理）,0\.00/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

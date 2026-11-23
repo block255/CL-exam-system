@@ -17,7 +17,7 @@ import {
   type Paper,
   type RosterEntry,
 } from '@hust-exam/shared'
-import { checkPairing, validateAnswer } from '@hust-exam/grader-core'
+import { checkPairing, validateAnswer, type PairCheck } from '@hust-exam/grader-core'
 
 export interface LoadedBatch {
   path: string
@@ -58,7 +58,7 @@ function parseJson<T>(bytes: Uint8Array | undefined, what: string): T {
   }
 }
 
-export async function loadBatch(path: string): Promise<LoadedBatch> {
+export async function loadBatch(path: string, opts: { allowPaperHashMismatch?: boolean } = {}): Promise<LoadedBatch> {
   const bytes = new Uint8Array(await readFile(path))
   let entries: Record<string, Uint8Array>
   try {
@@ -78,7 +78,7 @@ export async function loadBatch(path: string): Promise<LoadedBatch> {
   if (paper.schema !== SCHEMA.paper) throw new Error(`不认识的 paper.schema：${String(paper.schema)}`)
 
   const paperSha256 = sha256(paperBytes)
-  if (paperSha256 !== meta.paperSha256) {
+  if (paperSha256 !== meta.paperSha256 && opts.allowPaperHashMismatch !== true) {
     throw new Error(`paper.json 的哈希（${paperSha256.slice(0, 8)}…）与 meta.paperSha256（${meta.paperSha256.slice(0, 8)}…）不一致`)
   }
 
@@ -132,4 +132,30 @@ export async function loadInputs(batchPath: string, answerPath: string): Promise
   })
   if (!pairing.ok) throw new Error(`批次包与答案配不上：\n- ${pairing.errors.join('\n- ')}`)
   return { batch, answer }
+}
+
+export type LoadedInputsChecked =
+  | { ok: true; inputs: LoadedInputs; checks: PairCheck[] }
+  | { ok: false; errors: string[]; checks: PairCheck[] }
+
+/**
+ * 配对页用：配不上也把三项 ✓/✗ 带回来，而不是只丢一句"配不上"。
+ * 批次包/答案本身读不出来时没有可展示的三项，`checks` 为空，错误照旧列。
+ */
+export async function loadInputsChecked(batchPath: string, answerPath: string): Promise<LoadedInputsChecked> {
+  let batch: LoadedBatch
+  let answer: LoadedAnswer
+  try {
+    batch = await loadBatch(batchPath, { allowPaperHashMismatch: true })
+    answer = await loadAnswer(answerPath)
+  } catch (error) {
+    return { ok: false, errors: [error instanceof Error ? error.message : String(error)], checks: [] }
+  }
+  const pairing = checkPairing({
+    meta: batch.meta,
+    answer: answer.answer,
+    paperBytesSha256: batch.paperSha256,
+  })
+  if (!pairing.ok) return { ok: false, errors: pairing.errors, checks: pairing.checks }
+  return { ok: true, inputs: { batch, answer }, checks: pairing.checks }
 }

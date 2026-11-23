@@ -18,8 +18,10 @@ import {
   type FilePick,
   type GradeProgress,
   type GradeState,
+  type PairCheck,
   type PairResult,
   type PairSummary,
+  type PreflightResult,
   type RecordEntry,
   type RerunCase,
   type RerunResult,
@@ -62,7 +64,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'graded', label: '已判' },
   { id: 'pending', label: '未判' },
   { id: 'missing', label: '缺考' },
-  { id: 'error', label: '出错' },
+  { id: 'error', label: '交卷损坏' },
   { id: 'edited', label: '改过' },
 ]
 
@@ -78,7 +80,7 @@ function statusIcon(status: StudentResult['status']): string {
 function statusText(status: StudentResult['status']): string {
   if (status === 'graded') return '已判'
   if (status === 'missing') return '缺考'
-  if (status === 'error') return '出错'
+  if (status === 'error') return '交卷损坏'
   return '待判'
 }
 
@@ -198,8 +200,15 @@ export default function App(): JSX.Element {
   const [batchPick, setBatchPick] = useState<FilePick | null>(null)
   const [answerPick, setAnswerPick] = useState<FilePick | null>(null)
   const [pair, setPair] = useState<PairResult | null>(null)
+  const [preflight, setPreflight] = useState<PreflightResult | null>(null)
   const [results, setResults] = useState<ResultsFile | null>(null)
-  const [gradeState, setGradeState] = useState<GradeState>({ phase: 'idle', gradedCount: 0, totalCount: 0 })
+  const [gradeState, setGradeState] = useState<GradeState>({
+    phase: 'idle',
+    gradedCount: 0,
+    totalCount: 0,
+    runRemaining: 0,
+    runPending: [],
+  })
   const [progress, setProgress] = useState<GradeProgress | null>(null)
   const [selectedStudent, setSelectedStudent] = useState<string | null>(null)
   const [detail, setDetail] = useState<StudentDetail | null>(null)
@@ -238,7 +247,8 @@ export default function App(): JSX.Element {
         (filter === 'pending' && item.status === 'pending') ||
         (filter === 'missing' && item.status === 'missing') ||
         (filter === 'error' && item.status === 'error') ||
-        (filter === 'edited' && (item.edits?.length ?? 0) > 0)
+        (filter === 'edited' &&
+          (item.manualTotal !== undefined || item.subs.some((sub) => sub.manual === true)))
       const keyword = search.trim()
       const matchesSearch = keyword === '' || item.studentId.includes(keyword) || item.name.includes(keyword)
       return matchesFilter && matchesSearch
@@ -251,11 +261,13 @@ export default function App(): JSX.Element {
         paired: summary !== null,
         phase: gradeState.phase,
         studentCount: results?.studentCount ?? summary?.studentCount ?? 0,
-        gradedCount: results?.gradedCount ?? 0,
         pendingCount: results?.pendingCount ?? summary?.studentCount ?? 0,
+        unresolvedErrorCount:
+          results?.students.filter((item) => item.status === 'error' && item.resolved !== true).length ?? 0,
+        runRemaining: gradeState.runRemaining,
         dirty: saveState.dirty,
       }),
-    [summary, gradeState.phase, results, saveState.dirty],
+    [summary, gradeState, results, saveState.dirty],
   )
 
   const saveLine = useMemo(() => {
@@ -291,7 +303,7 @@ export default function App(): JSX.Element {
     })
     const offState = api.onState((next) => {
       setGradeState(next)
-      if (next.phase === 'done' || next.phase === 'cancelled' || next.phase === 'error') setProgress(null)
+      if (next.phase === 'done' || next.phase === 'paused' || next.phase === 'error') setProgress(null)
     })
     const offStudent = api.onStudent(() => {
       void api.loadResults().then((next) => {
@@ -341,9 +353,11 @@ export default function App(): JSX.Element {
     setPair(next)
     if (!next.ok) {
       setResults(null)
+      setPreflight(next.preflight)
       return
     }
     setResults(next.existing)
+    setPreflight(next.preflight)
     const rows = next.existing?.students ?? next.summary.students.map(pendingStudent)
     setSelectedStudent(rows[0]?.studentId ?? null)
     setSelectedQuestion(flattenSections(next.summary.paper)[0]?.question.id ?? null)
@@ -351,15 +365,25 @@ export default function App(): JSX.Element {
     setFilter('all')
     setSearch('')
     setExported(null)
-    setGradeState(
-      next.existing === null
-        ? { phase: 'idle', gradedCount: 0, totalCount: next.summary.studentCount }
-        : {
-            phase: next.existing.pendingCount > 0 ? 'cancelled' : 'done',
-            gradedCount: next.existing.gradedCount,
-            totalCount: next.summary.studentCount,
-          },
-    )
+    setProgress(null)
+    if (next.run !== null) {
+      setGradeState({
+        phase: 'paused',
+        gradedCount: next.run.done,
+        totalCount: next.run.total,
+        runRemaining: next.run.total - next.run.done,
+        runPending: next.run.pending,
+      })
+      return
+    }
+    const phase = next.existing === null ? 'idle' : next.existing.pendingCount > 0 ? 'paused' : 'done'
+    setGradeState({
+      phase,
+      gradedCount: next.existing?.gradedCount ?? 0,
+      totalCount: next.summary.studentCount,
+      runRemaining: phase === 'paused' ? (next.existing?.pendingCount ?? 0) : 0,
+      runPending: [],
+    })
   }, [])
 
   const doPair = useCallback(async (): Promise<void> => {
@@ -444,15 +468,16 @@ export default function App(): JSX.Element {
     setSelectedQuestion(null)
     setDetail(null)
     setProgress(null)
-    setGradeState({ phase: 'idle', gradedCount: 0, totalCount: 0 })
+    setPreflight(null)
+    setGradeState({ phase: 'idle', gradedCount: 0, totalCount: 0, runRemaining: 0, runPending: [] })
     setExported(null)
     setToast(null)
     void refreshRecords()
   }, [api, refreshRecords])
 
   function backHome(): void {
-    if (gradeState.phase === 'grading' || gradeState.phase === 'stopping') {
-      setToast('先停止判题，再回首页')
+    if (gradeState.phase === 'grading' || gradeState.phase === 'pausing') {
+      setToast('先暂停批改，再回首页')
       return
     }
     if (saveState.dirty) {
@@ -475,16 +500,37 @@ export default function App(): JSX.Element {
 
   async function start(request: { studentIds?: string[] } = {}): Promise<void> {
     if (api === null) return
-    const started = await api.start(request)
+    let started: Awaited<ReturnType<typeof api.start>>
+    try {
+      started = await api.start(request)
+    } catch (error) {
+      setToast(`开始批改失败：${error instanceof Error ? error.message : String(error)}`)
+      return
+    }
     if (started.status === 'failed') {
       setToast(started.message)
       return
     }
-    const count = request.studentIds?.length ?? results?.pendingCount ?? summary?.studentCount ?? 0
-    setGradeState({ phase: 'grading', gradedCount: 0, totalCount: count })
+    setGradeState({
+      phase: 'grading',
+      gradedCount: started.gradedCount,
+      totalCount: started.totalCount,
+      runRemaining: started.runRemaining,
+      runPending: started.runPending,
+    })
+  }
+
+  async function checkPreflight(): Promise<void> {
+    if (api === null) return
+    setPreflight(await api.preflight())
   }
 
   function primaryAction(): void {
+    if (gradeState.phase === 'grading') {
+      void stop()
+      return
+    }
+    if (gradeState.phase === 'pausing') return
     if (gradeState.phase === 'done') {
       setDialog({ kind: 'regrade', count: results?.studentCount ?? summary?.studentCount ?? 0 })
       return
@@ -493,9 +539,16 @@ export default function App(): JSX.Element {
   }
 
   function primaryLabel(): string {
-    if (gradeState.phase === 'done') return '全部重判'
-    if (gradeState.phase === 'cancelled') return '继续判题'
-    return '开始判题'
+    if (gradeState.phase === 'grading') return '暂停批改'
+    if (gradeState.phase === 'pausing') return '暂停中…'
+    if (gradeState.phase === 'paused' || gradeState.phase === 'error') return '继续批改'
+    return '全部自动批改'
+  }
+
+  function primaryDisabled(): boolean {
+    if (gradeState.phase === 'pausing') return true
+    if (gradeState.phase === 'grading') return false
+    return preflight !== null && !preflight.ok
   }
 
   async function stop(): Promise<void> {
@@ -598,6 +651,7 @@ export default function App(): JSX.Element {
 
         {pair !== null && !pair.ok ? (
           <div className="pair-errors">
+            {pair.checks.length > 0 ? <PairChecks checks={pair.checks} /> : null}
             {pair.errors.map((error, index) => (
               <div key={index}>✗ {error}</div>
             ))}
@@ -608,6 +662,7 @@ export default function App(): JSX.Element {
           <div className="pair-box">
             <div className="pair-summary">
               <div>✓ 配对通过：{summary.examTitle ?? summary.examId}</div>
+              <PairChecks checks={summary.checks} />
               <div className="muted">
                 {summary.studentCount} 人 · 满分 {fmt(summary.maxTotal)} · 批次 {summary.batchId}
               </div>
@@ -619,6 +674,8 @@ export default function App(): JSX.Element {
         ) : (
           <div className="muted pair-hint">两份都选好后自动校验</div>
         )}
+
+        <PreflightBanner result={preflight} onRetry={() => void checkPreflight()} />
 
         <section className="records">
           <div className="section-head">
@@ -674,7 +731,7 @@ export default function App(): JSX.Element {
             onExport={(format) => void doExport(format)}
             onRegrade={() => {
               setDialog(null)
-              void start({ studentIds: results?.students.map((item) => item.studentId) ?? [] })
+              void start()
             }}
             onDeleteRecord={(entry) => void confirmDeleteRecord(entry)}
             onLeave={() => {
@@ -706,17 +763,21 @@ export default function App(): JSX.Element {
           <span className="status-line" title={exportLine}>
             {exportLine}
           </span>
+          {saveState.sourceError !== undefined ? (
+            <span className="status-line is-warn" title={saveState.sourceError}>
+              来源信息写入失败
+            </span>
+          ) : null}
         </div>
         <div className="top-actions">
-          {gradeState.phase === 'grading' || gradeState.phase === 'stopping' ? (
-            <button className="danger" disabled={gradeState.phase === 'stopping'} onClick={() => void stop()}>
-              停止
-            </button>
-          ) : (
-            <button className="primary" onClick={primaryAction}>
-              {primaryLabel()}
-            </button>
-          )}
+          <button
+            className={gradeState.phase === 'grading' ? 'danger' : 'primary'}
+            disabled={primaryDisabled()}
+            onClick={primaryAction}
+            title={preflight !== null && !preflight.ok ? '判题环境预检未通过' : undefined}
+          >
+            {primaryLabel()}
+          </button>
           <button disabled={results === null} onClick={() => void saveNow()}>
             保存
           </button>
@@ -732,6 +793,8 @@ export default function App(): JSX.Element {
           </button>
         </div>
       </header>
+
+      <PreflightBanner result={preflight} onRetry={() => void checkPreflight()} />
 
       <div className="workspace">
         <aside className="students">
@@ -763,7 +826,16 @@ export default function App(): JSX.Element {
                 <span className="sid">{item.studentId}</span>
                 <span className="sname">{item.name}</span>
                 <span className="stotal">{item.status === 'graded' ? fmt(item.total) : statusText(item.status)}</span>
-                {(item.edits?.length ?? 0) > 0 ? <span className="edited">✎</span> : null}
+                {gradeState.runPending.includes(item.studentId) ? (
+                  <span className="edited" title="这是上一轮的结果，本轮还没重改">
+                    ⟳
+                  </span>
+                ) : null}
+                {item.manualTotal !== undefined || item.subs.some((sub) => sub.manual === true) ? (
+                  <span className="edited" title="有手动分">
+                    ✎
+                  </span>
+                ) : null}
               </button>
             ))}
             {visibleStudents.length === 0 ? <div className="muted pad">没有符合条件的学生</div> : null}
@@ -779,6 +851,14 @@ export default function App(): JSX.Element {
                 <div>
                   <strong>{student.studentId}</strong> {student.name}
                   <span className={`status ${student.status}`}> {statusIcon(student.status)} {statusText(student.status)}</span>
+                  {gradeState.runPending.includes(student.studentId) ? (
+                    <span className="badge warn" title="这是上一轮的结果，本轮还没重改">
+                      待重改
+                    </span>
+                  ) : null}
+                  {student.status === 'error' && student.resolved === true ? (
+                    <span className="badge ok">已处理</span>
+                  ) : null}
                 </div>
                 <div className="head-right">
                   <span className="total">总分 {fmt(student.total)}</span>
@@ -789,7 +869,13 @@ export default function App(): JSX.Element {
                     </span>
                   ) : null}
                   <button
-                    disabled={student.status === 'pending' || results === null || gradeState.phase === 'grading' || gradeState.phase === 'stopping'}
+                    disabled={
+                      student.status === 'pending' ||
+                      results === null ||
+                      gradeState.phase === 'grading' ||
+                      gradeState.phase === 'pausing' ||
+                      gradeState.runRemaining > 0
+                    }
                     onClick={() =>
                       setDialog({
                         kind: 'total',
@@ -810,7 +896,7 @@ export default function App(): JSX.Element {
 
               {student.status === 'graded' ? (
                 <>
-                  <div className="question-strip">
+                  <div className="question-bar">
                     <select
                       className="section-select"
                       value={sectionFilter}
@@ -830,15 +916,18 @@ export default function App(): JSX.Element {
                         </option>
                       ))}
                     </select>
-                    {questionEntries.map((entry) => (
-                      <button
-                        key={entry.question.id}
-                        className={entry.question.id === question?.id ? 'qchip active' : 'qchip'}
-                        onClick={() => setSelectedQuestion(entry.question.id)}
-                      >
-                        {entry.question.id} {fmt(questionScore(student, entry.question))}/{fmt(questionMax(entry.question))}
-                      </button>
-                    ))}
+                    <div className="question-strip">
+                      {questionEntries.map((entry) => (
+                        <button
+                          key={entry.question.id}
+                          className={entry.question.id === question?.id ? 'qchip active' : 'qchip'}
+                          onClick={() => setSelectedQuestion(entry.question.id)}
+                        >
+                          {entry.question.id} {fmt(questionScore(student, entry.question))}/
+                          {fmt(questionMax(entry.question))}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {question === undefined ? (
@@ -896,7 +985,11 @@ export default function App(): JSX.Element {
                   key={sub.id}
                   sub={sub}
                   student={student}
-                  busy={gradeState.phase === 'grading' || gradeState.phase === 'stopping'}
+                  busy={
+                    gradeState.phase === 'grading' ||
+                    gradeState.phase === 'pausing' ||
+                    gradeState.runRemaining > 0
+                  }
                   rerunBusy={rerun?.status === 'loading'}
                   onScore={() => {
                     const result = student.subs.find((item) => item.subId === sub.id)
@@ -913,22 +1006,28 @@ export default function App(): JSX.Element {
 
       <footer className="bottombar">
         <span>
-          {gradeState.phase === 'grading' || gradeState.phase === 'stopping'
-            ? `进度 ${gradeState.gradedCount}/${gradeState.totalCount}${progress !== null ? ` · 正在判：${progress.studentId} ${progress.subId}` : ''}`
-            : gradeState.phase === 'done'
-              ? `已判 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0} · 平均 ${
-                  results !== null && results.gradedCount > 0
-                    ? fmt(
-                        results.students
-                          .filter((item) => item.status === 'graded')
-                          .reduce((sum, item) => sum + item.total, 0) / results.gradedCount,
-                      )
-                    : '—'
+          {gradeState.phase === 'grading' || gradeState.phase === 'pausing'
+            ? gradeState.phase === 'pausing'
+              ? '正在暂停…'
+              : `本轮 ${gradeState.gradedCount}/${gradeState.totalCount}${progress !== null ? ` · 正在判：${progress.studentId} ${progress.subId}` : ''}`
+            : gradeState.phase === 'paused'
+              ? `已暂停 · 本轮 ${gradeState.gradedCount}/${gradeState.totalCount}${
+                  gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
                 }`
-              : gradeState.phase === 'error'
-                ? `出错：${gradeState.message ?? ''}`
-                : gradeState.phase === 'cancelled'
-                  ? `已停止 · 已判 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0}`
+              : gradeState.phase === 'done'
+                ? `已批完 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0} · 平均 ${
+                    results !== null && results.gradedCount > 0
+                      ? fmt(
+                          results.students
+                            .filter((item) => item.status === 'graded')
+                            .reduce((sum, item) => sum + item.total, 0) / results.gradedCount,
+                        )
+                      : '—'
+                  }`
+                : gradeState.phase === 'error'
+                  ? `判题环境异常：${gradeState.message ?? ''}${
+                      gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
+                    }`
                   : `已配对 · ${summary?.studentCount ?? 0} 人 · 满分 ${fmt(summary?.maxTotal ?? 0)}`}
         </span>
         <span className="muted">v{appInfo?.version ?? '0.1.0'}</span>
@@ -942,7 +1041,7 @@ export default function App(): JSX.Element {
           onExport={(format) => void doExport(format)}
           onRegrade={() => {
             setDialog(null)
-            void start({ studentIds: results?.students.map((item) => item.studentId) ?? [] })
+            void start()
           }}
           onDeleteRecord={(entry) => void confirmDeleteRecord(entry)}
           onLeave={() => {
@@ -964,6 +1063,37 @@ export default function App(): JSX.Element {
           {toast}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+function PairChecks(props: { checks: PairCheck[] }): JSX.Element {
+  return (
+    <div className="pair-checks">
+      {props.checks.map((check) => (
+        <div key={check.id} className={check.ok ? 'pair-check ok' : 'pair-check bad'}>
+          <span>{check.ok ? '✓' : '✗'}</span>
+          <span>{check.label}</span>
+          {check.detail !== undefined ? <span className="muted">{check.detail}</span> : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PreflightBanner(props: { result: PreflightResult | null; onRetry: () => void }): JSX.Element | null {
+  if (props.result === null || props.result.ok) return null
+  return (
+    <div className="preflight-banner">
+      <div className="preflight-title">判题环境未就绪，批改按钮已禁用：</div>
+      {props.result.issues.map((issue) => (
+        <div key={issue.code} className="preflight-issue">
+          ✗ {issue.message}
+        </div>
+      ))}
+      <button className="ghost" onClick={props.onRetry}>
+        重新检查
+      </button>
     </div>
   )
 }
@@ -1116,6 +1246,11 @@ function SubResultCard(props: {
         <span className="score">
           {fmt(result.score)} / {fmt(result.max)}
         </span>
+        {result.manual === true ? (
+          <span className="edited" title="手动分">
+            ✎
+          </span>
+        ) : null}
         {code !== null ? (
           <button disabled={props.busy || props.rerunBusy} onClick={() => props.onRerun()} title="重编译这道题，跑全部用例；不写成绩">
             重跑本题
@@ -1262,13 +1397,13 @@ function DialogHost(props: {
     return (
       <div className="dialog-backdrop" onClick={props.onClose}>
         <div className="dialog" onClick={(event) => event.stopPropagation()}>
-          <h2>全部重判</h2>
+          <h2>全部自动批改</h2>
           <p>会重新跑全部 {dialog.count} 人。</p>
-          <p className="muted">小问的手动分保留；学生的手动总分会被清除。</p>
+          <p className="muted">会覆盖这一轮的所有手动分、手动总分与手动标记；每个学生按最新机器结果重算。</p>
           <div className="dialog-actions">
             <button onClick={props.onClose}>取消</button>
             <button className="primary" onClick={props.onRegrade}>
-              确认重判
+              确认重改
             </button>
           </div>
         </div>

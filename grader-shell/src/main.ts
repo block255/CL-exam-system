@@ -6,9 +6,9 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type OpenDialogReturnValue } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync } from 'node:fs'
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import { dirname, join } from 'node:path'
 import { unzipSync } from 'fflate'
@@ -23,7 +23,7 @@ import {
   secureWebPreferences,
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
-import { computeTotal, exportBlockers, mergeRegraded, round2 } from '@hust-exam/grader-core'
+import { computeTotal, exportBlockers, round2 } from '@hust-exam/grader-core'
 import type {
   AnswerFile,
   AnswerValue,
@@ -32,8 +32,9 @@ import type {
   StudentResult,
   SubmissionPackage,
 } from '@hust-exam/shared'
-import { loadInputs, type LoadedBatch, type LoadedInputs } from './batch.ts'
+import { loadInputsChecked, type LoadedBatch, type LoadedInputs } from './batch.ts'
 import { exportResults } from './export.ts'
+import { runPreflight } from './preflight.ts'
 import {
   CHANNELS,
   type AdoptPathsResult,
@@ -45,6 +46,7 @@ import {
   type GradeState,
   type PairResult,
   type PairSummary,
+  type PreflightResult,
   type RecordDeleteResult,
   type RecordListResult,
   type RerunRequest,
@@ -69,19 +71,19 @@ import {
 import {
   assembleResults,
   batchDataDir,
+  clearRun,
   deleteRecordFolder,
   isSafeBatchId,
   listRecords,
   legacyResultsPath,
-  progressPath,
-  readProgress,
   readRecord,
+  readRun,
   readSource,
   recordPath,
-  writeProgress,
   writeResults,
+  writeRun,
   writeSource,
-  type GradeProgress as ProgressMap,
+  type GradeRun,
 } from './store.ts'
 import type { RerunJob, RerunResult } from './rerun-types.ts'
 import type { GradeJob, WorkerMessage } from './protocol.ts'
@@ -117,13 +119,21 @@ let phase: GradeState['phase'] = 'idle'
 let stateMessage: string | undefined
 let gradedCount = 0
 let totalCount = 0
+/** 当前进行中的一轮（暂停/异常后重开还在盘上）；null = 没有进行中的一轮 */
+let run: GradeRun | null = null
+let runRemaining = 0
 
 /** 当前判题记录的落盘状态（顶栏两行状态里显示）。 */
 let savedAt: string | undefined
 let dirty = false
 let saveError: string | undefined
+let sourceError: string | undefined
 /** 落盘串行化：学生结果与手动改分都可能同时触发写，排队而不是互相踩 */
 let writeChain: Promise<void> = Promise.resolve()
+/** source.json 单独排队：它写失败不能拖住判题结果的落盘 */
+let sourceChain: Promise<void> = Promise.resolve()
+/** 学生结果串行处理：先落结果、再记本轮 done，顺序不能反 */
+let resultChain: Promise<void> = Promise.resolve()
 
 /** 同一时间只允许一个重跑；取消靠 kill。 */
 let rerunChild: ChildProcess | null = null
@@ -146,6 +156,10 @@ if (!takeSingleInstance({ onSecond: () => focusWindow(win) })) {
 }
 
 app.on('window-all-closed', () => app.quit())
+app.on('before-quit', () => {
+  stopWorker()
+  killRerun()
+})
 
 async function bootstrap(): Promise<void> {
   removeAppMenu()
@@ -179,7 +193,31 @@ function createWindow(): void {
     applyWindowState(win, state)
     win.show()
   })
-  win.on('close', () => {
+  win.on('close', (event) => {
+    if (phase === 'grading' || phase === 'pausing') {
+      event.preventDefault()
+      if (win === null) return
+      const choice = dialog.showMessageBoxSync(win, {
+        type: 'question',
+        buttons: ['继续批改', '暂停并关闭'],
+        defaultId: 0,
+        cancelId: 0,
+        title: '批改还没结束',
+        message: '关闭窗口会暂停这一轮批改',
+        detail: '已经批改完的学生结果都在盘上；下次打开可以从「继续批改」接着跑。',
+      })
+      if (choice === 1) {
+        if (worker !== null && worker.connected) {
+          try {
+            worker.send({ type: 'cancel' })
+          } catch {
+            /* 已经退出 */
+          }
+        }
+        setTimeout(() => win?.destroy(), 300)
+      }
+      return
+    }
     if (win !== null) saveWindowState(windowStateFile, win)
     stopWorker()
     killRerun()
@@ -260,43 +298,76 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(CHANNELS.pair, async (): Promise<PairResult> => {
-    if (batchPath === null || answerPath === null) {
-      return { ok: false, errors: ['先选批次包和答案'] }
+    if (worker !== null) {
+      return { ok: false, errors: ['批改进行中，先暂停再重新配对'], checks: [], preflight: null }
     }
-    try {
-      inputs = await loadInputs(batchPath, answerPath)
-    } catch (error) {
+    if (batchPath === null || answerPath === null) {
+      return { ok: false, errors: ['先选批次包和答案'], checks: [], preflight: null }
+    }
+    const loaded = await loadInputsChecked(batchPath, answerPath)
+    if (!loaded.ok) {
       inputs = null
       results = null
       byStudent = new Map()
+      run = null
       phase = 'idle'
+      gradedCount = 0
+      totalCount = 0
+      runRemaining = 0
+      emitState()
       emitSaveState()
-      return { ok: false, errors: [errorText(error)] }
+      return { ok: false, errors: loaded.errors, checks: loaded.checks, preflight: null }
     }
 
+    inputs = loaded.inputs
     const { batch, answer } = inputs
     const title = batch.meta.examTitle ?? batch.meta.examId
     results = await readRecord(dataRoot.dir, batch.meta.batchId, title, batch.meta.examId)
     if (results !== null) await ensureRecordFile(results)
     byStudent = new Map(results?.students.map((item) => [item.studentId, item]) ?? [])
-    gradedCount = results?.gradedCount ?? 0
-    totalCount = batch.students.length
-    phase = results === null ? 'idle' : results.pendingCount > 0 ? 'cancelled' : 'done'
+    run = await readRun(dataRoot.dir, batch.meta.batchId)
+    if (run !== null && run.answerSha256 !== answer.sha256) {
+      await clearRun(dataRoot.dir, batch.meta.batchId)
+      run = null
+    }
+    if (run !== null && run.done.length >= run.targets.length) {
+      await clearRun(dataRoot.dir, batch.meta.batchId)
+      run = null
+    }
     savedAt = await recordSavedAt(batch.meta.batchId, title, batch.meta.examId)
     dirty = false
     saveError = undefined
+    setRunState(run, batch, results)
 
+    const preflight = await preflightNow()
     await rememberSource(batch.meta.batchId, title)
     await cleanupStaleTemps(batch.meta.batchId)
+    await cleanupWorkDirs(batch.meta.batchId)
     rememberRecent({
       batchPath,
       answerPath,
       title,
       at: new Date().toISOString(),
     })
+    emitState()
     emitSaveState()
-    return { ok: true, summary: buildSummary(batch, answer.answer, answer.sha256), existing: results }
+    return {
+      ok: true,
+      summary: buildSummary(batch, answer.answer, answer.sha256, loaded.checks),
+      existing: results,
+      preflight,
+      run:
+        run === null
+          ? null
+          : {
+              done: run.done.length,
+              total: run.targets.length,
+              pending: run.targets.filter((id) => !run!.done.includes(id)),
+            },
+    }
   })
+
+  ipcMain.handle(CHANNELS.preflight, async (): Promise<PreflightResult> => preflightNow())
 
   ipcMain.handle(CHANNELS.records, async (): Promise<RecordListResult> => {
     try {
@@ -307,50 +378,74 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(CHANNELS.recordOpen, async (_event, batchIdRaw: unknown): Promise<PairResult> => {
+    if (worker !== null) {
+      return { ok: false, errors: ['批改进行中，先暂停再打开记录'], checks: [], preflight: null }
+    }
     const batchId = typeof batchIdRaw === 'string' ? batchIdRaw : ''
-    if (!isSafeBatchId(batchId)) return { ok: false, errors: ['批次号不合法'] }
+    if (!isSafeBatchId(batchId)) return { ok: false, errors: ['批次号不合法'], checks: [], preflight: null }
 
     const source = await readSource(dataRoot.dir, batchId)
     if (source === null) {
-      return { ok: false, errors: ['这份记录没有来源信息（source.json），找不到批次包与答案'] }
+      return { ok: false, errors: ['这份记录没有来源信息（source.json），找不到批次包与答案'], checks: [], preflight: null }
     }
     if (!existsSync(source.batchPath) || !existsSync(source.answerPath)) {
-      return { ok: false, errors: ['批次包或答案已经不在原来的位置，请重新选择两份文件'] }
+      return { ok: false, errors: ['批次包或答案已经不在原来的位置，请重新选择两份文件'], checks: [], preflight: null }
     }
 
-    let loaded: LoadedInputs
-    try {
-      loaded = await loadInputs(source.batchPath, source.answerPath)
-    } catch (error) {
-      return { ok: false, errors: [errorText(error)] }
+    const loaded = await loadInputsChecked(source.batchPath, source.answerPath)
+    if (!loaded.ok) {
+      return { ok: false, errors: loaded.errors, checks: loaded.checks, preflight: null }
     }
-    if (loaded.batch.meta.batchId !== batchId) {
-      return { ok: false, errors: ['这份记录与批次包对不上（批次号不一致）'] }
+    if (loaded.inputs.batch.meta.batchId !== batchId) {
+      return { ok: false, errors: ['这份记录与批次包对不上（批次号不一致）'], checks: loaded.checks, preflight: null }
     }
 
-    inputs = loaded
+    inputs = loaded.inputs
     batchPath = source.batchPath
     answerPath = source.answerPath
-    const { batch, answer } = loaded
+    const { batch, answer } = inputs
     const title = batch.meta.examTitle ?? batch.meta.examId
     results = await readRecord(dataRoot.dir, batch.meta.batchId, title, batch.meta.examId)
     if (results === null) {
       inputs = null
       batchPath = null
       answerPath = null
-      return { ok: false, errors: ['记录文件读不出来'] }
+      return { ok: false, errors: ['记录文件读不出来'], checks: loaded.checks, preflight: null }
     }
     await ensureRecordFile(results)
     byStudent = new Map(results.students.map((item) => [item.studentId, item]))
-    phase = results.pendingCount > 0 ? 'cancelled' : 'done'
-    gradedCount = results.gradedCount
-    totalCount = batch.students.length
+    run = await readRun(dataRoot.dir, batch.meta.batchId)
+    if (run !== null && run.answerSha256 !== answer.sha256) {
+      await clearRun(dataRoot.dir, batch.meta.batchId)
+      run = null
+    }
+    if (run !== null && run.done.length >= run.targets.length) {
+      await clearRun(dataRoot.dir, batch.meta.batchId)
+      run = null
+    }
     savedAt = await recordSavedAt(batch.meta.batchId, title, batch.meta.examId)
     dirty = false
     saveError = undefined
+    setRunState(run, batch, results)
+    const preflight = await preflightNow()
     await rememberSource(batch.meta.batchId, title)
+    await cleanupWorkDirs(batch.meta.batchId)
+    emitState()
     emitSaveState()
-    return { ok: true, summary: buildSummary(batch, answer.answer, answer.sha256), existing: results }
+    return {
+      ok: true,
+      summary: buildSummary(batch, answer.answer, answer.sha256, loaded.checks),
+      existing: results,
+      preflight,
+      run:
+        run === null
+          ? null
+          : {
+              done: run.done.length,
+              total: run.targets.length,
+              pending: run.targets.filter((id) => !run!.done.includes(id)),
+            },
+    }
   })
 
   ipcMain.handle(CHANNELS.recordDelete, async (_event, batchIdRaw: unknown): Promise<RecordDeleteResult> => {
@@ -423,9 +518,14 @@ function registerIpc(): void {
 
   ipcMain.handle(CHANNELS.start, async (_event, requestRaw: unknown): Promise<StartResult> => {
     if (inputs === null) return { status: 'failed', message: '还没有配对' }
-    if (worker !== null) return { status: 'failed', message: '已经在判了' }
+    if (worker !== null) return { status: 'failed', message: '已经在批改了' }
     const request = (requestRaw ?? {}) as StartRequest
     const { batch, answer } = inputs
+    const preflight = await preflightNow()
+    if (!preflight.ok) {
+      return { status: 'failed', message: preflight.issues.map((item) => item.message).join('；') }
+    }
+
     if (results === null) {
       results = assembleResults({
         batch,
@@ -434,13 +534,63 @@ function registerIpc(): void {
         answerSha256: answer.sha256,
         machine: cpus().length > 0 ? process.env.COMPUTERNAME : undefined,
       })
-      await persist()
+      const saved = await persist()
+      if (saved.status === 'failed') return { status: 'failed', message: saved.message }
     }
-    const studentIds =
-      request.studentIds ??
-      results.students.filter((item) => item.status === 'pending').map((item) => item.studentId)
-    if (studentIds.length === 0) return { status: 'failed', message: '没有要判的学生' }
 
+    // 答案换了，上一轮作废；本轮从头来。
+    if (run !== null && run.answerSha256 !== answer.sha256) {
+      await clearRun(dataRoot.dir, batch.meta.batchId)
+      run = null
+    }
+
+    let targets: string[]
+    if (request.studentIds !== undefined) {
+      const wanted = [...new Set(request.studentIds)]
+      const unknown = wanted.filter((id) => !batch.students.some((item) => item.studentId === id))
+      if (unknown.length > 0) {
+        return { status: 'failed', message: `名单里没有这些学号：${unknown.join('、')}` }
+      }
+      if (run !== null) {
+        await clearRun(dataRoot.dir, batch.meta.batchId)
+        run = null
+      }
+      targets = wanted
+      if (targets.length === 0) return { status: 'failed', message: '没有要批改的学生' }
+      run = newRun(answer.sha256, targets)
+      try {
+        await writeRun(dataRoot.dir, batch.meta.batchId, run)
+      } catch (error) {
+        run = null
+        return { status: 'failed', message: `写本轮进度失败：${errorText(error)}` }
+      }
+    } else if (run !== null) {
+      targets = run.targets.filter((id) => !run!.done.includes(id))
+      if (targets.length === 0) {
+        await clearRun(dataRoot.dir, batch.meta.batchId)
+        run = null
+        phase = 'done'
+        runRemaining = 0
+        gradedCount = results.studentCount
+        totalCount = results.studentCount
+        emitState()
+        return { status: 'failed', message: '这一轮已经批改完了' }
+      }
+    } else {
+      const pending = results.students.filter((item) => item.status === 'pending').map((item) => item.studentId)
+      targets = pending.length > 0 ? pending : batch.students.map((item) => item.studentId)
+      if (targets.length === 0) return { status: 'failed', message: '没有要批改的学生' }
+      run = newRun(answer.sha256, targets)
+      try {
+        await writeRun(dataRoot.dir, batch.meta.batchId, run)
+      } catch (error) {
+        return { status: 'failed', message: `写本轮进度失败：${errorText(error)}` }
+      }
+    }
+
+    // 上一轮中断留下的工作区先清掉；没 worker 在跑，删它是安全的。
+    if (run === null) return { status: 'failed', message: '本轮进度不可用' }
+    await cleanupWorkDirs(batch.meta.batchId)
     const dataDir = batchDataDir(dataRoot.dir, batch.meta.batchId)
     const workRoot = join(dataDir, 'tmp')
     await mkdir(workRoot, { recursive: true })
@@ -453,7 +603,7 @@ function registerIpc(): void {
       workRoot,
       ...paths,
       concurrency,
-      studentIds,
+      studentIds: targets,
       ...(process.env.HUST_EXAM_RUNNER_HOST !== undefined && process.env.HUST_EXAM_RUNNER_HOST !== ''
         ? { sandbox: { host: process.env.HUST_EXAM_RUNNER_HOST, maxProcs: 4 } }
         : {}),
@@ -467,9 +617,9 @@ function registerIpc(): void {
     worker = child
     phase = 'grading'
     stateMessage = undefined
-    // 重判也要从 0 起算：这是"本轮"的进度，不是上一轮留下的数
-    gradedCount = 0
-    totalCount = studentIds.length
+    gradedCount = run.done.length
+    totalCount = run.targets.length
+    runRemaining = totalCount - gradedCount
     emitState()
 
     child.stdout?.setEncoding('utf8')
@@ -477,68 +627,34 @@ function registerIpc(): void {
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => console.error(`[grader-worker] ${chunk.trimEnd()}`))
 
-    child.on('message', (message: WorkerMessage) => {
-      if (message.type === 'progress') {
-        gradedCount = message.gradedCount
-        totalCount = message.totalCount
-        emitProgress(message)
-        return
-      }
-      if (message.type === 'student') {
-        // 重判时人工改过的小问分要保留（手动总分清除）；合并后再落盘
-        const merged = mergeRegraded(byStudent.get(message.result.studentId), message.result)
-        byStudent.set(message.result.studentId, merged)
-        if (inputs !== null) void persistProgress(inputs.batch, merged.studentId)
-        dirty = true
-        void persist().then(() => {
-          emitState()
-          send(CHANNELS.student, merged)
-        })
-        return
-      }
-      if (message.type === 'fatal') {
-        phase = 'error'
-        stateMessage = message.message
-        emitState()
-        stopWorker()
-        return
-      }
-      if (message.type === 'cancelled') {
-        phase = 'cancelled'
-        emitState()
-        stopWorker()
-        return
-      }
-      if (message.type === 'done') {
-        void persist().then(() => {
-          phase = 'done'
-          gradedCount = results?.gradedCount ?? gradedCount
-          emitState()
-          stopWorker()
-        })
-      }
+    child.on('message', (message: WorkerMessage) => handleWorkerMessage(child, message))
+    child.on('error', (error) => {
+      if (worker !== child) return
+      phase = 'error'
+      stateMessage = `判题进程出错：${errorText(error)}`
+      emitState()
     })
 
     child.on('exit', (code) => {
       if (worker !== child) return
       worker = null
-      if (phase === 'grading' || phase === 'stopping') {
-        phase = code === 0 ? 'done' : 'error'
+      if (phase === 'grading' || phase === 'pausing') {
+        phase = code === 0 ? 'paused' : 'error'
         if (phase === 'error') stateMessage = `判题进程退出（${String(code)}）`
         emitState()
       }
     })
 
     child.send({ type: 'start', job })
-    return { status: 'started' }
+    return { status: 'started', gradedCount, totalCount, runRemaining, runPending: targets }
   })
 
   ipcMain.handle(CHANNELS.stop, (): void => {
     if (worker === null) return
-    phase = 'stopping'
+    phase = 'pausing'
     emitState()
     try {
-      worker.send({ type: 'cancel' })
+      if (worker.connected) worker.send({ type: 'cancel' })
     } catch {
       /* 已经退出 */
     }
@@ -546,14 +662,19 @@ function registerIpc(): void {
       if (worker !== null) {
         worker.kill()
         worker = null
-        phase = 'cancelled'
+        phase = 'paused'
+        gradedCount = run?.done.length ?? gradedCount
+        totalCount = run?.targets.length ?? totalCount
+        runRemaining = run === null ? 0 : run.targets.length - run.done.length
         emitState()
       }
     }, 5000).unref()
   })
 
   ipcMain.handle(CHANNELS.score, async (_event, requestRaw: unknown): Promise<ScoreResult> => {
-    if (phase === 'grading' || phase === 'stopping') return { ok: false, message: '判题进行中不能改分' }
+    if (phase === 'grading' || phase === 'pausing' || (run !== null && phase !== 'done')) {
+      return { ok: false, message: '这一轮还没批改完，不能改分' }
+    }
     const request = requestRaw as ScoreRequest
     if (results === null) return { ok: false, message: '还没有判题记录' }
     const student = results.students.find((item) => item.studentId === request.studentId)
@@ -562,23 +683,21 @@ function registerIpc(): void {
     const value = Number(request.value)
     if (!Number.isFinite(value)) return { ok: false, message: '分数不是数字' }
     const rounded = round2(value)
-    const at = new Date().toISOString()
 
     if (request.target === 'total') {
       if (rounded < 0 || rounded > results.maxTotal) return { ok: false, message: `总分需在 0–${results.maxTotal}` }
-      const from = student.total
       student.manualTotal = rounded
       student.total = computeTotal(student.subs, rounded)
-      student.edits = [...(student.edits ?? []), { target: 'total', from, to: rounded, at }]
+      // 交卷损坏的学生：老师手动给分 = 已处理，导出不再拦它。
+      if (student.status === 'error') student.resolved = true
     } else {
       const sub = student.subs.find((item) => item.subId === request.target)
       if (sub === undefined) return { ok: false, message: '找不到这个小问' }
       if (rounded < 0 || rounded > sub.max) return { ok: false, message: `小问分需在 0–${sub.max}` }
-      const from = sub.score
       sub.score = rounded
+      sub.manual = true
       delete student.manualTotal
       student.total = computeTotal(student.subs)
-      student.edits = [...(student.edits ?? []), { target: sub.subId, from, to: rounded, at }]
     }
 
     byStudent.set(student.studentId, student)
@@ -623,7 +742,9 @@ function registerIpc(): void {
 
   ipcMain.handle(CHANNELS.rerun, async (_event, requestRaw: unknown): Promise<RerunResponse> => {
     if (inputs === null) return { status: 'failed', message: '还没有配对' }
-    if (phase === 'grading' || phase === 'stopping') return { status: 'failed', message: '判题进行中不能重跑' }
+    if (phase === 'grading' || phase === 'pausing' || (run !== null && phase !== 'done')) {
+      return { status: 'failed', message: '这一轮还没批改完，不能重跑' }
+    }
     if (rerunChild !== null) return { status: 'failed', message: '已经在重跑了' }
 
     const request = requestRaw as RerunRequest
@@ -707,12 +828,18 @@ function registerIpc(): void {
     phase = 'idle'
     gradedCount = 0
     totalCount = 0
+    runRemaining = 0
     emitState()
     emitSaveState()
   })
 }
 
-function buildSummary(batch: LoadedBatch, answer: AnswerFile, answerSha256: string): PairSummary {
+function buildSummary(
+  batch: LoadedBatch,
+  answer: AnswerFile,
+  answerSha256: string,
+  checks: PairSummary['checks'],
+): PairSummary {
   const maxTotal = round2(Object.values(answer.subs).reduce((sum, key) => sum + key.max, 0))
   const students: RosterEntry[] = batch.students.map((item) => ({ studentId: item.studentId, name: item.name }))
   return {
@@ -725,6 +852,7 @@ function buildSummary(batch: LoadedBatch, answer: AnswerFile, answerSha256: stri
     answerSha256,
     paper: batch.paper,
     students,
+    checks,
   }
 }
 
@@ -749,6 +877,7 @@ function saveState(): SaveState {
     ...(savedAt !== undefined && results !== null ? { savedAt } : {}),
     dirty,
     ...(saveError !== undefined ? { error: saveError } : {}),
+    ...(sourceError !== undefined ? { sourceError } : {}),
   }
 }
 
@@ -812,28 +941,40 @@ async function ensureRecordFile(current: ResultsFile): Promise<void> {
 }
 
 function currentExportBlockers(): string[] {
+  const unresolvedErrorCount =
+    results?.students.filter((item) => item.status === 'error' && item.resolved !== true).length ?? 0
   return exportBlockers({
     paired: inputs !== null,
     phase,
     studentCount: results?.studentCount ?? 0,
-    gradedCount: results?.gradedCount ?? 0,
-    pendingCount: results?.pendingCount ?? (inputs?.batch.students.length ?? 0),
+    pendingCount: results?.pendingCount ?? 0,
+    unresolvedErrorCount,
+    runRemaining,
     dirty,
   })
 }
 
 async function rememberSource(batchId: string, title: string): Promise<void> {
   if (batchPath === null || answerPath === null) return
-  try {
-    await writeSource(dataRoot.dir, batchId, {
-      batchPath,
-      answerPath,
-      title,
-      at: new Date().toISOString(),
-    })
-  } catch (error) {
-    bootLog(`write source failed: ${errorText(error)}`)
-  }
+  const source = { batchPath, answerPath, title, at: new Date().toISOString() }
+  sourceChain = sourceChain.then(async () => {
+    let lastError: unknown
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await writeSource(dataRoot.dir, batchId, source)
+        sourceError = undefined
+        emitSaveState()
+        return
+      } catch (error) {
+        lastError = error
+        await new Promise((resolve) => setTimeout(resolve, 120))
+      }
+    }
+    sourceError = `来源信息写入失败：${errorText(lastError)}`
+    bootLog(`write source failed: ${errorText(lastError)}`)
+    emitSaveState()
+  })
+  await sourceChain
 }
 
 /** 上一次写被打断时可能留下 `.tmp-*`；配对时清一次。 */
@@ -854,6 +995,8 @@ function resetLoaded(): void {
   inputs = null
   results = null
   byStudent = new Map()
+  run = null
+  runRemaining = 0
   phase = 'idle'
   stateMessage = undefined
 }
@@ -862,16 +1005,178 @@ function clearRecordState(): void {
   savedAt = undefined
   dirty = false
   saveError = undefined
+  sourceError = undefined
 }
 
-async function persistProgress(batch: LoadedBatch, studentId: string): Promise<void> {
-  if (inputs === null) return
-  const bytes = batch.submissions.get(studentId)
-  if (bytes === undefined) return
-  const path = progressPath(dataRoot.dir, batch.meta.batchId)
-  const existing = await readProgress(path)
-  const next: ProgressMap = { ...existing, [studentId]: sha256(bytes) }
-  await writeProgress(path, next)
+function newRun(answerSha256: string, targets: string[]): GradeRun {
+  return {
+    id: randomUUID(),
+    answerSha256,
+    startedAt: new Date().toISOString(),
+    targets: [...targets],
+    done: [],
+  }
+}
+
+function setRunState(next: GradeRun | null, batch: LoadedBatch, existing: ResultsFile | null): void {
+  run = next
+  stateMessage = undefined
+  if (run !== null) {
+    gradedCount = run.done.length
+    totalCount = run.targets.length
+    runRemaining = totalCount - gradedCount
+    phase = runRemaining > 0 ? 'paused' : 'done'
+    return
+  }
+  phase = existing === null ? 'idle' : existing.pendingCount > 0 ? 'paused' : 'done'
+  gradedCount = existing?.gradedCount ?? 0
+  totalCount = batch.students.length
+  runRemaining = phase === 'paused' ? (existing?.pendingCount ?? 0) : 0
+}
+
+async function preflightNow(): Promise<PreflightResult> {
+  if (inputs === null) {
+    return { ok: false, issues: [{ code: 'no-input', message: '还没有配对' }], languages: [] }
+  }
+  try {
+    return await runPreflight({
+      answer: inputs.answer.answer,
+      paths: resolveRunnerPaths(),
+      dataRoot: dataRoot.dir,
+      batchId: inputs.batch.meta.batchId,
+    })
+  } catch (error) {
+    return {
+      ok: false,
+      issues: [{ code: 'preflight', message: `环境预检失败：${errorText(error)}` }],
+      languages: [],
+    }
+  }
+}
+
+/** 上一次判题被打断时留下的临时工作区；开始/打开时清掉。 */
+async function cleanupWorkDirs(batchId: string): Promise<void> {
+  const dir = batchDataDir(dataRoot.dir, batchId)
+  for (const name of ['tmp', 'rerun']) {
+    await rm(join(dir, name), { recursive: true, force: true }).catch((error: unknown) => {
+      bootLog(`cleanup ${name} failed: ${errorText(error)}`)
+    })
+  }
+}
+
+function handleWorkerMessage(child: ChildProcess, message: WorkerMessage): void {
+  if (message.type === 'progress') {
+    const base = run?.done.length ?? 0
+    gradedCount = base + message.gradedCount
+    totalCount = run?.targets.length ?? message.totalCount
+    runRemaining = Math.max(0, totalCount - gradedCount)
+    emitProgress({ ...message, gradedCount, totalCount })
+    emitState()
+    return
+  }
+
+  if (message.type === 'student') {
+    resultChain = resultChain
+      .then(() => onStudentResult(child, message.result))
+      .catch((error: unknown) => {
+        bootLog(`handle student failed: ${errorText(error)}`)
+        saveError = errorText(error)
+        emitSaveState()
+      })
+    return
+  }
+
+  if (message.type === 'fatal') {
+    resultChain = resultChain
+      .then(async () => {
+        if (worker !== child) return
+        phase = 'error'
+        stateMessage = message.message
+        gradedCount = run?.done.length ?? gradedCount
+        totalCount = run?.targets.length ?? totalCount
+        runRemaining = run === null ? 0 : run.targets.length - run.done.length
+        emitState()
+        stopWorker()
+      })
+      .catch(() => undefined)
+    return
+  }
+
+  if (message.type === 'cancelled') {
+    resultChain = resultChain
+      .then(async () => {
+        if (worker !== child) return
+        phase = 'paused'
+        gradedCount = run?.done.length ?? gradedCount
+        totalCount = run?.targets.length ?? totalCount
+        runRemaining = run === null ? 0 : run.targets.length - run.done.length
+        emitState()
+        stopWorker()
+      })
+      .catch(() => undefined)
+    return
+  }
+
+  if (message.type === 'done') {
+    resultChain = resultChain
+      .then(async () => {
+        if (worker !== child) return
+        await persist()
+        if (run !== null && run.done.length >= run.targets.length) {
+          await clearRun(dataRoot.dir, inputs!.batch.meta.batchId)
+          run = null
+          phase = 'done'
+          gradedCount = results?.studentCount ?? gradedCount
+          totalCount = results?.studentCount ?? totalCount
+          runRemaining = 0
+        } else if (run !== null) {
+          phase = 'paused'
+          stateMessage = `本轮还有 ${run.targets.length - run.done.length} 人没批改完`
+          runRemaining = run.targets.length - run.done.length
+        } else {
+          phase = 'done'
+          runRemaining = 0
+        }
+        emitState()
+        emitSaveState()
+        stopWorker()
+      })
+      .catch((error: unknown) => {
+        bootLog(`finish run failed: ${errorText(error)}`)
+        phase = 'paused'
+        stateMessage = '本轮结果落盘失败，先保存再继续'
+        emitState()
+        stopWorker()
+      })
+  }
+}
+
+async function onStudentResult(child: ChildProcess, result: StudentResult): Promise<void> {
+  if (worker !== child || inputs === null) return
+  // 重判是整份替换：不再 merge 旧的手动分/留痕。
+  byStudent.set(result.studentId, result)
+  dirty = true
+  const saved = await persist()
+  if (saved.status === 'failed') {
+    emitState()
+    emitSaveState()
+    return
+  }
+  if (run !== null) {
+    if (!run.done.includes(result.studentId)) run.done.push(result.studentId)
+    try {
+      await writeRun(dataRoot.dir, inputs.batch.meta.batchId, run)
+    } catch (error) {
+      // 结果已经落盘；本轮进度没记上，续批时这个学生会重判一次（安全）。
+      bootLog(`write run failed: ${errorText(error)}`)
+    }
+    gradedCount = run.done.length
+    totalCount = run.targets.length
+    runRemaining = Math.max(0, totalCount - gradedCount)
+  }
+  emitState()
+  emitSaveState()
+  send(CHANNELS.student, result)
 }
 
 function stopWorker(): void {
@@ -879,7 +1184,7 @@ function stopWorker(): void {
   const child = worker
   worker = null
   try {
-    child.send({ type: 'cancel' })
+    if (child.connected) child.send({ type: 'cancel' })
   } catch {
     /* 已经退出 */
   }
@@ -899,10 +1204,13 @@ function killRerun(): void {
 }
 
 function emitState(): void {
+  const runPending = run === null ? [] : run.targets.filter((id) => !run!.done.includes(id))
   const state: GradeState = {
     phase,
     gradedCount,
     totalCount,
+    runRemaining,
+    runPending,
     ...(stateMessage !== undefined ? { message: stateMessage } : {}),
   }
   send(CHANNELS.state, state)
@@ -955,10 +1263,6 @@ async function filePickOf(path: string): Promise<FilePick> {
   } catch (error) {
     return { status: 'failed', message: errorText(error) }
   }
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
 }
 
 function errorText(error: unknown): string {

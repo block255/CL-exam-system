@@ -12,9 +12,18 @@ import {
   type BatchMeta,
 } from '@hust-exam/shared'
 
+export interface PairCheck {
+  id: 'format' | 'paper' | 'examId'
+  label: string
+  ok: boolean
+  detail?: string
+}
+
 export interface PairingResult {
   ok: boolean
   errors: string[]
+  /** 配对页的三行 ✓/✗（格式与 schema / 试卷哈希 / examId） */
+  checks: PairCheck[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -157,6 +166,44 @@ export function checkPairing(input: {
     errors.push(`答案的 examId（${answer.examId}）与批次包（${meta.examId}）不一致`)
   }
 
-  errors.push(...validateAnswer(answer))
-  return { ok: errors.length === 0, errors }
+  const answerErrors = validateAnswer(answer)
+  errors.push(...answerErrors)
+  const formatOk =
+    meta.contract === 'batch' &&
+    meta.schema === SCHEMA.batch &&
+    isNonEmptyString(meta.batchId) &&
+    isNonEmptyString(meta.examId) &&
+    isNonEmptyString(meta.paperSha256) &&
+    answer.contract === 'answer' &&
+    answer.schema === SCHEMA.answer &&
+    isNonEmptyString(answer.examId) &&
+    isNonEmptyString(answer.paperSha256) &&
+    isRecord(answer.subs) &&
+    Object.keys(answer.subs).length > 0 &&
+    answerErrors.length === 0
+  const paperOk = meta.paperSha256 === paperBytesSha256 && answer.paperSha256 === meta.paperSha256
+  const examOk = answer.examId === meta.examId
+  const checks: PairCheck[] = [
+    {
+      id: 'format',
+      label: '格式与 schema',
+      ok: formatOk,
+      detail: formatOk ? '批次包、答案、答案小问都合法' : (answerErrors[0] ?? errors[0] ?? '字段不合法'),
+    },
+    {
+      id: 'paper',
+      label: '试卷哈希',
+      ok: paperOk,
+      detail: paperOk
+        ? `批次 ${meta.paperSha256.slice(0, 8)}… · 答案 ${answer.paperSha256.slice(0, 8)}…`
+        : `批次 ${meta.paperSha256.slice(0, 8)}… / 答案 ${answer.paperSha256.slice(0, 8)}… 对不上`,
+    },
+    {
+      id: 'examId',
+      label: 'examId',
+      ok: examOk,
+      detail: examOk ? meta.examId : `批次 ${meta.examId} / 答案 ${answer.examId}`,
+    },
+  ]
+  return { ok: errors.length === 0, errors, checks }
 }

@@ -11,7 +11,17 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** 包根目录（本文件在 src/ 或 dist/ 下，上一级即包根） */
-export const RUNNER_CORE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const RUNNER_CORE_ROOT = resolve(moduleDir(), '..')
+
+/**
+ * `import.meta.url` 在 esbuild 的 CJS 产物里是空的（主进程把 runner-core 打进了
+ * `main.cjs`）。CJS 下有 `__dirname`，用它；ESM（worker / 引擎）下再用 import.meta。
+ * 判题器/编辑器都会显式传 languagesDir / runtimeDir，这里的默认值只兜底。
+ */
+function moduleDir(): string {
+  if (typeof __dirname === 'string' && __dirname !== '') return __dirname
+  return dirname(fileURLToPath(import.meta.url))
+}
 
 export interface RunnerCoreOptions {
   /** 第三方二进制根（mingw / python），语言包里的 `{tools}` 展开成它 */

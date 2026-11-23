@@ -16,6 +16,7 @@ export const CHANNELS = {
   openAnswer: 'grader:open-answer',
   adoptPaths: 'grader:adopt-paths',
   pair: 'grader:pair',
+  preflight: 'grader:preflight',
   start: 'grader:start',
   stop: 'grader:stop',
   progress: 'grader:progress',
@@ -49,6 +50,25 @@ export type FilePick =
   | { status: 'loaded'; path: string; name: string; size: number }
   | { status: 'failed'; message: string }
 
+export interface PairCheck {
+  id: 'format' | 'paper' | 'examId'
+  label: string
+  ok: boolean
+  detail?: string
+}
+
+export interface PreflightIssue {
+  code: string
+  message: string
+}
+
+export interface PreflightResult {
+  ok: boolean
+  issues: PreflightIssue[]
+  /** 这份答案实际用到的语言（预检逐门探测的） */
+  languages: string[]
+}
+
 export interface PairSummary {
   batchId: string
   examId: string
@@ -61,11 +81,27 @@ export interface PairSummary {
   paper: Paper
   /** 名单（含没交卷的）；判题前左栏也要能显示 */
   students: RosterEntry[]
+  /** 配对三项（格式与 schema / 试卷哈希 / examId） */
+  checks: PairCheck[]
+}
+
+/** 当前进行中的一轮批改（用于首页打开记录后接着批）。 */
+export interface RunSummary {
+  done: number
+  total: number
+  /** 本轮还没重改的学生（暂停时页面上标「待重改」） */
+  pending: string[]
 }
 
 export type PairResult =
-  | { ok: true; summary: PairSummary; existing: ResultsFile | null }
-  | { ok: false; errors: string[] }
+  | {
+      ok: true
+      summary: PairSummary
+      existing: ResultsFile | null
+      preflight: PreflightResult
+      run: RunSummary | null
+    }
+  | { ok: false; errors: string[]; checks: PairCheck[]; preflight: PreflightResult | null }
 
 /** 从「最近打开」里取回一对路径（文件可能已经不在了）。 */
 export type AdoptPathsResult =
@@ -101,21 +137,29 @@ export interface GradeProgress {
   totalCount: number
 }
 
-export type GradePhase = 'idle' | 'grading' | 'stopping' | 'done' | 'cancelled' | 'error'
+export type GradePhase = 'idle' | 'grading' | 'pausing' | 'paused' | 'done' | 'error'
 
 export interface GradeState {
   phase: GradePhase
+  /** 本轮已批改人数（没有进行中的一轮时显示记录的已判人数） */
   gradedCount: number
+  /** 本轮目标人数（没有进行中的一轮时显示记录的学生数） */
   totalCount: number
+  /** 本轮还剩多少人没批改；没有进行中的一轮时为 0 */
+  runRemaining: number
+  /** 本轮还没重改的学生 id（暂停时页面标「待重改」） */
+  runPending: string[]
   message?: string
 }
 
 export interface StartRequest {
-  /** 不给 = 只判还没判的（续判）；给了就只判这些人 */
+  /** 不给 = 接着当前这一轮/续判；给了就开一轮只批这些人的新批改 */
   studentIds?: string[]
 }
 
-export type StartResult = { status: 'started' } | { status: 'failed'; message: string }
+export type StartResult =
+  | { status: 'started'; gradedCount: number; totalCount: number; runRemaining: number; runPending: string[] }
+  | { status: 'failed'; message: string }
 
 export interface ScoreRequest {
   studentId: string
@@ -141,6 +185,8 @@ export interface SaveState {
   savedAt?: string
   dirty: boolean
   error?: string
+  /** `source.json` 写失败：记录已保存，但首页「打开」可能需要重新选文件 */
+  sourceError?: string
 }
 
 export type SaveResult =

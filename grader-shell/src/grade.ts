@@ -54,6 +54,18 @@ export class GradeCancelled extends Error {
   }
 }
 
+/**
+ * 判题环境本身出问题（语言包/工具链/工作区/进程起不来）。
+ *
+ * 这类错误**不记到学生头上**：worker 收到后发 `fatal`，整批停；修好环境再继续。
+ */
+export class GradeEnvironmentError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GradeEnvironmentError'
+  }
+}
+
 export interface GradeOptions {
   toolsRoot: string
   languagesDir: string
@@ -94,7 +106,7 @@ export async function gradeStudent(input: {
   const gradedAt = new Date().toISOString()
 
   if (input.submissionError !== undefined) {
-    return errorStudent(studentId, name, `提交包校验失败：${input.submissionError}`)
+    return corruptStudent(studentId, name, `提交包校验失败：${input.submissionError}`)
   }
   if (input.submission === undefined) {
     return { studentId, name, status: 'missing', autoTotal: 0, total: 0, subs: [] }
@@ -104,7 +116,7 @@ export async function gradeStudent(input: {
   try {
     entries = unzipSync(input.submission)
   } catch (error) {
-    return errorStudent(studentId, name, `提交包打不开：${errorText(error)}`)
+    return corruptStudent(studentId, name, `提交包打不开：${errorText(error)}`)
   }
 
   let submission: SubmissionPackage
@@ -113,21 +125,21 @@ export async function gradeStudent(input: {
     if (raw === undefined) throw new Error('包里没有 submission.json')
     submission = JSON.parse(decoder.decode(raw)) as SubmissionPackage
   } catch (error) {
-    return errorStudent(studentId, name, `submission.json 读不出来：${errorText(error)}`)
+    return corruptStudent(studentId, name, `submission.json 读不出来：${errorText(error)}`)
   }
 
   if (submission.contract !== 'submission') {
-    return errorStudent(studentId, name, `submission.contract 应为 submission，实际是 ${String(submission.contract)}`)
+    return corruptStudent(studentId, name, `submission.contract 应为 submission，实际是 ${String(submission.contract)}`)
   }
   if (submission.paperSha256 !== answer.paperSha256) {
-    return errorStudent(studentId, name, '提交里的 paperSha256 与答案不一致')
+    return corruptStudent(studentId, name, '提交里的 paperSha256 与答案不一致')
   }
   if (submission.examId !== answer.examId) {
-    return errorStudent(studentId, name, '提交里的 examId 与答案不一致')
+    return corruptStudent(studentId, name, '提交里的 examId 与答案不一致')
   }
   const extra = Object.keys(submission.answers).filter((subId) => answer.subs[subId] === undefined)
   if (extra.length > 0) {
-    return errorStudent(studentId, name, `提交里有答案里没有的小问：${extra.join('、')}`)
+    return corruptStudent(studentId, name, `提交里有答案里没有的小问：${extra.join('、')}`)
   }
 
   const filesBySub = collectSubmissionFiles(entries)
@@ -141,7 +153,6 @@ export async function gradeStudent(input: {
   loadBuiltinPacks()
 
   const subs: SubResult[] = []
-  let fatal: string | undefined
 
   for (const section of paper.sections) {
     for (const question of section.questions) {
@@ -184,22 +195,9 @@ export async function gradeStudent(input: {
           options,
           hooks: input.hooks,
         })
-        if (outcome.fatal !== undefined) fatal = outcome.fatal
+        if (outcome.corrupt !== undefined) return corruptStudent(studentId, name, outcome.corrupt)
         subs.push(outcome.sub)
       }
-    }
-  }
-
-  if (fatal !== undefined) {
-    return {
-      studentId,
-      name,
-      status: 'error',
-      autoTotal: 0,
-      total: 0,
-      gradedAt,
-      subs,
-      error: fatal,
     }
   }
 
@@ -214,8 +212,16 @@ export async function gradeStudent(input: {
   }
 }
 
-function errorStudent(studentId: string, name: string, error: string): StudentResult {
-  return { studentId, name, status: 'error', autoTotal: 0, total: 0, subs: [], error }
+function corruptStudent(studentId: string, name: string, detail: string): StudentResult {
+  return {
+    studentId,
+    name,
+    status: 'error',
+    autoTotal: 0,
+    total: 0,
+    subs: [],
+    error: `交卷文件损坏：${detail}`,
+  }
 }
 
 function toSubResult(
@@ -263,7 +269,7 @@ async function gradeCodeSub(input: {
   files: Map<string, string>
   options: GradeOptions
   hooks?: GradeHooks
-}): Promise<{ sub: SubResult; fatal?: string }> {
+}): Promise<{ sub: SubResult; corrupt?: string }> {
   const { studentId, paperSub, key, codeValue, files, options, hooks } = input
   const workDir = join(options.workRoot, safeSegment(studentId), safeSegment(paperSub.id))
   const paths: QuestionPaths = {
@@ -278,10 +284,10 @@ async function gradeCodeSub(input: {
   for (const file of codeValue.files) {
     const content = files.get(file.path)
     if (content === undefined) {
-      return { sub: toSubResult(paperSub.id, key, 0, 'error'), fatal: `${paperSub.id} 缺少文件 ${file.path}` }
+      return { sub: toSubResult(paperSub.id, key, 0, 'error'), corrupt: `${paperSub.id} 缺少文件 ${file.path}` }
     }
     if (sha256(new TextEncoder().encode(content)) !== file.sha256) {
-      return { sub: toSubResult(paperSub.id, key, 0, 'error'), fatal: `${paperSub.id} 的文件 ${file.path} 哈希不符` }
+      return { sub: toSubResult(paperSub.id, key, 0, 'error'), corrupt: `${paperSub.id} 的文件 ${file.path} 哈希不符` }
     }
     materialized.set(file.path, { path: file.path, content, role: file.role === 'readonly' ? 'readonly' : 'editable' })
   }
@@ -298,14 +304,11 @@ async function gradeCodeSub(input: {
 
   const pack = getPack(key.language)
   if (pack === undefined) {
-    return { sub: toSubResult(paperSub.id, key, 0, 'error'), fatal: `这台机器上没有 ${key.language} 的语言包` }
+    throw new GradeEnvironmentError(`这台机器上没有 ${key.language} 的语言包`)
   }
   await probePack(pack)
   if (pack.available !== true) {
-    return {
-      sub: toSubResult(paperSub.id, key, 0, 'error'),
-      fatal: pack.unavailableReason ?? `${key.language} 的工具链用不了`,
-    }
+    throw new GradeEnvironmentError(pack.unavailableReason ?? `${key.language} 的工具链用不了`)
   }
 
   try {
@@ -314,7 +317,7 @@ async function gradeCodeSub(input: {
     await materializeWorkspace(paths, [...materialized.values()])
     await cleanBuild(paths)
   } catch (error) {
-    return { sub: toSubResult(paperSub.id, key, 0, 'error'), fatal: `准备 ${paperSub.id} 工作区失败：${errorText(error)}` }
+    throw new GradeEnvironmentError(`准备 ${paperSub.id} 工作区失败：${errorText(error)}`)
   }
 
   let built
@@ -327,7 +330,7 @@ async function gradeCodeSub(input: {
       ...(options.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
     })
   } catch (error) {
-    return { sub: toSubResult(paperSub.id, key, 0, 'error'), fatal: `编译异常：${errorText(error)}` }
+    throw new GradeEnvironmentError(`编译异常：${errorText(error)}`)
   }
 
   const compile = {
@@ -340,6 +343,7 @@ async function gradeCodeSub(input: {
   if (!built.ok) {
     const result = await scoreCode(key, [], false)
     const detail: CodeDetail = { language: key.language, compile, cases: [] }
+    await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
     return { sub: toSubResult(paperSub.id, key, result.score, result.verdict, detail) }
   }
 
@@ -372,8 +376,7 @@ async function gradeCodeSub(input: {
   }
 
   if (caseError !== undefined) {
-    const detail: CodeDetail = { language: key.language, compile, cases }
-    return { sub: toSubResult(paperSub.id, key, 0, 'error', detail), fatal: caseError }
+    throw new GradeEnvironmentError(`判题环境异常：${caseError}`)
   }
 
   const scored = await scoreCode(key, cases.map((item) => ({

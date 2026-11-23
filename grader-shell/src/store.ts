@@ -13,9 +13,16 @@ import { round2 } from '@hust-exam/grader-core'
 import type { LoadedBatch } from './batch.ts'
 import { isRecordFileName, recordFileName } from './file-name.ts'
 
-export interface GradeProgress {
-  /** 学号 → 提交包 sha256（判完且哈希未变就跳过） */
-  [studentId: string]: string
+export interface GradeRun {
+  /** 本轮 id（只用于日志/排查，不展示） */
+  id: string
+  /** 开始这一轮时用的答案哈希；答案换了就作废 */
+  answerSha256: string
+  startedAt: string
+  /** 这一轮要批改的学生 */
+  targets: string[]
+  /** 这一轮已经批改完的学生（先落盘结果，再记这里） */
+  done: string[]
 }
 
 /** 记录旁边的一份来源信息：打开记录要靠它把批次包与答案找回来。 */
@@ -59,7 +66,8 @@ export function legacyResultsPath(dataRoot: string, batchId: string): string {
   return join(batchDataDir(dataRoot, batchId), 'results.json')
 }
 
-export function progressPath(dataRoot: string, batchId: string): string {
+/** 本轮的进度文件（`grading.json`）。旧版是 `{学号: 哈希}`，读时当没有进行中的一轮。 */
+export function runPath(dataRoot: string, batchId: string): string {
   return join(batchDataDir(dataRoot, batchId), 'grading.json')
 }
 
@@ -111,18 +119,49 @@ export async function writeSource(dataRoot: string, batchId: string, source: Rec
   await writeJsonAtomic(sourcePath(dataRoot, batchId), source)
 }
 
-export async function readProgress(path: string): Promise<GradeProgress> {
+function stringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+/**
+ * 读本轮进度。旧版 `{学号: 哈希}` 或坏文件都返回 `null` —— 视为没有进行中的一轮；
+ * 这时按记录的 `pending` 决定是"继续"还是"从头"。
+ */
+export async function readRun(dataRoot: string, batchId: string): Promise<GradeRun | null> {
+  let parsed: unknown
   try {
-    const text = await readFile(path, 'utf8')
-    const parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as unknown
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as GradeProgress) : {}
+    const text = await readFile(runPath(dataRoot, batchId), 'utf8')
+    parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as unknown
   } catch {
-    return {}
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const root = parsed as { schema?: unknown; run?: unknown }
+  if (root.schema !== 1 || typeof root.run !== 'object' || root.run === null) return null
+  const run = root.run as Partial<GradeRun>
+  if (typeof run.id !== 'string' || typeof run.answerSha256 !== 'string' || typeof run.startedAt !== 'string') {
+    return null
+  }
+  if (!stringArray(run.targets) || !stringArray(run.done)) return null
+  return {
+    id: run.id,
+    answerSha256: run.answerSha256,
+    startedAt: run.startedAt,
+    targets: run.targets,
+    done: run.done,
   }
 }
 
-export async function writeProgress(path: string, progress: GradeProgress): Promise<void> {
-  await writeJsonAtomic(path, progress)
+export async function writeRun(dataRoot: string, batchId: string, run: GradeRun): Promise<void> {
+  await writeJsonAtomic(runPath(dataRoot, batchId), { schema: 1, run })
+}
+
+export async function clearRun(dataRoot: string, batchId: string): Promise<void> {
+  try {
+    await unlink(runPath(dataRoot, batchId))
+  } catch {
+    /* 本来就没有 */
+  }
 }
 
 /**

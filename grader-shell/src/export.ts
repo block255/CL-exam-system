@@ -15,7 +15,7 @@ export type ExportFormat = 'xlsx' | 'csv'
 const STATUS_LABEL: Record<StudentStatus, string> = {
   graded: '已判',
   missing: '缺考',
-  error: '出错',
+  error: '交卷损坏',
   pending: '未判',
 }
 
@@ -36,17 +36,24 @@ function buildTable(results: ResultsFile): Table {
     }
   }
 
-  const header = ['学号', '姓名', '状态', '总分', ...subIds, '是否人工调整']
+  const header = ['学号', '姓名', '状态', '总分', ...subIds, '是否人工调整', '备注']
   const scoreColumns = [4, ...subIds.map((_, index) => 5 + index)]
   const rows = results.students.map((student) => {
     const scores = new Map(student.subs.map((sub) => [sub.subId, sub.score]))
+    const status =
+      student.status === 'error' && student.resolved === true
+        ? '交卷损坏（已处理）'
+        : STATUS_LABEL[student.status]
+    const manual =
+      student.manualTotal !== undefined || student.subs.some((sub) => sub.manual === true)
     return [
       student.studentId,
       student.name,
-      STATUS_LABEL[student.status],
+      status,
       student.total,
       ...subIds.map((subId) => scores.get(subId) ?? ''),
-      student.edits !== undefined && student.edits.length > 0 ? '是' : '',
+      manual ? '是' : '',
+      student.error ?? '',
     ]
   })
   return { header, rows, scoreColumns }

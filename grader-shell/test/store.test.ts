@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { SCHEMA, type AnswerFile, type StudentResult } from '@hust-exam/shared'
 import type { LoadedBatch } from '../src/batch.ts'
-import { assembleResults, readProgress, readResults, writeProgress, writeResults } from '../src/store.ts'
+import { assembleResults, clearRun, readResults, readRun, writeResults, writeRun } from '../src/store.ts'
 
 const answer: AnswerFile = {
   schema: SCHEMA.answer,
@@ -71,7 +71,7 @@ test('assembleResults：名单里每个人都在，缺的补 pending，计数对
   assert.equal(results.students[1]?.status, 'pending')
 })
 
-test('store：results / progress 读写往返', async () => {
+test('store：results / run 读写往返', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'grader-store-'))
   try {
     const resultsPath = join(dir, 'results.json')
@@ -86,10 +86,29 @@ test('store：results / progress 读写往返', async () => {
     assert.equal(loaded?.batchId, results.batchId)
     assert.equal(loaded?.students.length, 2)
 
-    const progressPath = join(dir, 'grading.json')
-    await writeProgress(progressPath, { S1: 'c'.repeat(64) })
-    assert.deepEqual(await readProgress(progressPath), { S1: 'c'.repeat(64) })
-    assert.deepEqual(await readProgress(join(dir, 'missing.json')), {})
+    const run = {
+      id: 'run-1',
+      answerSha256: 'b'.repeat(64),
+      startedAt: '2026-11-23T12:00:00+08:00',
+      targets: ['S1', 'S2'],
+      done: ['S1'],
+    }
+    await writeRun(dir, batch.meta.batchId, run)
+    assert.deepEqual(await readRun(dir, batch.meta.batchId), run)
+    await clearRun(dir, batch.meta.batchId)
+    assert.equal(await readRun(dir, batch.meta.batchId), null)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('readRun：旧版 {学号: 哈希} 当作没有进行中的一轮', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grader-store-'))
+  try {
+    const batchDir = join(dir, batch.meta.batchId)
+    await mkdir(batchDir, { recursive: true })
+    await writeFile(join(batchDir, 'grading.json'), JSON.stringify({ S1: 'c'.repeat(64) }), 'utf8')
+    assert.equal(await readRun(dir, batch.meta.batchId), null)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -981,10 +981,10 @@ export interface RosterEntry {
 export type BatchChecksums = Record<string, string>
 
 // ══════════════════════════════════════════════════════════
-// 六、判题记录 results.json —— 判题器的中间数据（不是交付物）
+// 六、判题记录 —— 判题器的中间数据（不是交付物）
 // ══════════════════════════════════════════════════════════
 
-/** 一个学生的判题状态。`pending` = 还没判（判到一半停止 / 刚打开）。 */
+/** 一个学生的判题状态。`pending` = 还没判；`error` = 交卷文件损坏，必须人工处理。 */
 export type StudentStatus = 'graded' | 'missing' | 'error' | 'pending'
 
 /** 一个小问的判定结果。 */
@@ -1050,20 +1050,12 @@ export interface SubResult {
   max: number
   /** 机器算的分，**永不改动** */
   autoScore: number
-  /** 最终分：有改分时取最后一次 override，否则等于 autoScore */
+  /** 最终分：手动改过就是手动分，否则等于 autoScore */
   score: number
+  /** 老师手动改过这个分（即使数值恰好等于 autoScore） */
+  manual?: boolean
   verdict: Verdict
   detail?: SubDetail
-}
-
-/** 手工改分留痕：只记改的是哪里、原分、新分、时刻。没有理由、没有改卷人。 */
-export interface ScoreEdit {
-  /** 小问 id，或 `"total"`（改的是学生总分） */
-  target: string
-  from: number
-  to: number
-  /** ISO 8601 带时区 */
-  at: string
 }
 
 export interface StudentResult {
@@ -1072,15 +1064,16 @@ export interface StudentResult {
   status: StudentStatus
   /** 机器分：Σ subs[].autoScore（两位小数） */
   autoTotal: number
-  /** 老师最后一次手动填的总分；被清掉时字段不存在 */
+  /** 老师手动填的总分；没有这个字段就是按子级求和 */
   manualTotal?: number
   /** 最终分：有 manualTotal 时取 max(manualTotal, Σ subs[].score) */
   total: number
   gradedAt?: string
   subs: SubResult[]
-  edits?: ScoreEdit[]
-  /** status === 'error' 时的原因 */
+  /** status === 'error' 时的原因（交卷文件损坏） */
   error?: string
+  /** 交卷损坏已人工处理（只有 status === 'error' 有意义） */
+  resolved?: boolean
 }
 
 /** 判题结果：一次判题的完整快照。 */

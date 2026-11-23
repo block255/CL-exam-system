@@ -10,6 +10,7 @@ import {
   type GradeProgress,
   type GradeState,
   type PairResult,
+  type PreflightResult,
   type RecordDeleteResult,
   type RecordListResult,
   type RerunRequest,
@@ -39,6 +40,8 @@ const api = {
   adoptPaths: (batchPath: string, answerPath: string): Promise<AdoptPathsResult> =>
     ipcRenderer.invoke(CHANNELS.adoptPaths, batchPath, answerPath) as Promise<AdoptPathsResult>,
   pair: (): Promise<PairResult> => ipcRenderer.invoke(CHANNELS.pair) as Promise<PairResult>,
+  preflight: (): Promise<PreflightResult> =>
+    ipcRenderer.invoke(CHANNELS.preflight) as Promise<PreflightResult>,
   start: (request: StartRequest): Promise<StartResult> =>
     ipcRenderer.invoke(CHANNELS.start, request) as Promise<StartResult>,
   stop: (): Promise<void> => ipcRenderer.invoke(CHANNELS.stop) as Promise<void>,

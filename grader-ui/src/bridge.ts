@@ -20,6 +20,7 @@ export interface SaveState {
   savedAt?: string
   dirty: boolean
   error?: string
+  sourceError?: string
 }
 
 export interface AppInfo {
@@ -40,6 +41,24 @@ export type FilePick =
   | { status: 'loaded'; path: string; name: string; size: number }
   | { status: 'failed'; message: string }
 
+export interface PairCheck {
+  id: 'format' | 'paper' | 'examId'
+  label: string
+  ok: boolean
+  detail?: string
+}
+
+export interface PreflightIssue {
+  code: string
+  message: string
+}
+
+export interface PreflightResult {
+  ok: boolean
+  issues: PreflightIssue[]
+  languages: string[]
+}
+
 export interface PairSummary {
   batchId: string
   examId: string
@@ -50,11 +69,24 @@ export interface PairSummary {
   answerSha256: string
   paper: Paper
   students: RosterEntry[]
+  checks: PairCheck[]
+}
+
+export interface RunSummary {
+  done: number
+  total: number
+  pending: string[]
 }
 
 export type PairResult =
-  | { ok: true; summary: PairSummary; existing: ResultsFile | null }
-  | { ok: false; errors: string[] }
+  | {
+      ok: true
+      summary: PairSummary
+      existing: ResultsFile | null
+      preflight: PreflightResult
+      run: RunSummary | null
+    }
+  | { ok: false; errors: string[]; checks: PairCheck[]; preflight: PreflightResult | null }
 
 export type AdoptPathsResult = { ok: true; batchPath: string; answerPath: string } | { ok: false; message: string }
 
@@ -81,16 +113,20 @@ export interface GradeProgress {
   totalCount: number
 }
 
-export type GradePhase = 'idle' | 'grading' | 'stopping' | 'done' | 'cancelled' | 'error'
+export type GradePhase = 'idle' | 'grading' | 'pausing' | 'paused' | 'done' | 'error'
 
 export interface GradeState {
   phase: GradePhase
   gradedCount: number
   totalCount: number
+  runRemaining: number
+  runPending: string[]
   message?: string
 }
 
-export type StartResult = { status: 'started' } | { status: 'failed'; message: string }
+export type StartResult =
+  | { status: 'started'; gradedCount: number; totalCount: number; runRemaining: number; runPending: string[] }
+  | { status: 'failed'; message: string }
 export type ScoreResult = { ok: true; results: ResultsFile } | { ok: false; message: string }
 export type ExportResult =
   | { status: 'canceled' }
@@ -154,6 +190,7 @@ export interface GraderApi {
   openAnswer(): Promise<FilePick>
   adoptPaths(batchPath: string, answerPath: string): Promise<AdoptPathsResult>
   pair(): Promise<PairResult>
+  preflight(): Promise<PreflightResult>
   start(request: { studentIds?: string[] }): Promise<StartResult>
   stop(): Promise<void>
   loadResults(): Promise<ResultsFile | null>
