@@ -1,0 +1,157 @@
+/**
+ * 判题 worker（子进程入口）。
+ *
+ * 主进程 spawn 它，把批次/答案路径与工具链位置传进来；这里负责：
+ *  - 读两份输入、配对校验；
+ *  - 按名单并发判（默认 4），每个学生串行；每个小问开始前发进度；
+ *  - 判完一个学生就 `process.send` 一条结果，主进程立刻落盘；
+ *  - 收到 cancel 就杀掉正在跑的学生程序，把已判的结果留在主进程。
+ *
+ * 它不写 `results.json`：落盘是主进程的事，worker 崩了也不弄坏已有结果。
+ */
+import { loadInputs } from './batch.ts'
+import { GradeCancelled, gradeStudent } from './grade.ts'
+import type { ParentCommand, WorkerMessage } from './protocol.ts'
+import type { Runner } from '@hust-exam/runner-core'
+
+let cancelled = false
+let started = false
+const runners = new Set<Runner>()
+
+process.on('message', (raw: unknown) => {
+  const command = asCommand(raw)
+  if (command === undefined) return
+  if (command.type === 'cancel') {
+    cancelled = true
+    for (const runner of runners) void runner.killAndWait(3000).catch(() => undefined)
+    return
+  }
+  if (started) return
+  started = true
+  void run(command.job)
+})
+
+process.on('disconnect', () => process.exit(0))
+
+async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
+  let loaded
+  try {
+    loaded = await loadInputs(job.batchPath, job.answerPath)
+  } catch (error) {
+    finish({ type: 'fatal', message: errorText(error) })
+    return
+  }
+
+  const { batch, answer } = loaded
+  const roster = batch.students
+  const wanted = job.studentIds === undefined ? undefined : new Set(job.studentIds)
+  if (wanted !== undefined) {
+    const missing = [...wanted].filter((studentId) => !roster.some((item) => item.studentId === studentId))
+    if (missing.length > 0) {
+      finish({ type: 'fatal', message: `名单里没有这些学号：${missing.join('、')}` })
+      return
+    }
+  }
+  const students = wanted === undefined ? roster : roster.filter((item) => wanted.has(item.studentId))
+  if (students.length === 0) {
+    finish({ type: 'fatal', message: '没有要判的学生' })
+    return
+  }
+
+  const totalCount = students.length
+  let gradedCount = 0
+  let next = 0
+
+  const options = {
+    toolsRoot: job.toolsRoot,
+    languagesDir: job.languagesDir,
+    runtimeDir: job.runtimeDir,
+    installRoot: job.installRoot,
+    workRoot: job.workRoot,
+    ...(job.sandbox !== undefined ? { sandbox: job.sandbox } : {}),
+  }
+
+  const workerLoop = async (): Promise<void> => {
+    while (!cancelled) {
+      const index = next
+      next += 1
+      if (index >= students.length) return
+      const student = students[index]
+      if (student === undefined) return
+
+      const submission = batch.submissions.get(student.studentId)
+      const submissionError = batch.submissionErrors.get(student.studentId)
+
+      let result
+      try {
+        result = await gradeStudent({
+          studentId: student.studentId,
+          name: student.name,
+          ...(submission !== undefined ? { submission } : {}),
+          ...(submissionError !== undefined ? { submissionError } : {}),
+          paper: batch.paper,
+          answer: answer.answer,
+          options,
+          hooks: {
+            onSub: (studentId, subId) => {
+              send({ type: 'progress', studentId, subId, gradedCount, totalCount })
+            },
+            isCancelled: () => cancelled,
+            registerRunner: (runner) => {
+              if (runner !== null) runners.add(runner)
+            },
+          },
+        })
+      } catch (error) {
+        if (error instanceof GradeCancelled || cancelled) return
+        result = {
+          studentId: student.studentId,
+          name: student.name,
+          status: 'error' as const,
+          autoTotal: 0,
+          total: 0,
+          subs: [],
+          error: `判题器内部错误：${errorText(error)}`,
+        }
+      }
+
+      if (cancelled) return
+      send({ type: 'student', result })
+      gradedCount += 1
+    }
+  }
+
+  const concurrency = Math.max(1, Math.min(job.concurrency, 8))
+  await Promise.all(Array.from({ length: concurrency }, () => workerLoop()))
+  finish(cancelled ? { type: 'cancelled' } : { type: 'done' })
+}
+
+function send(message: WorkerMessage): void {
+  process.send?.(message)
+}
+
+function finish(message: WorkerMessage): void {
+  const exit = (): void => process.exit(0)
+  if (process.send === undefined) {
+    exit()
+    return
+  }
+  process.send(message, () => exit())
+  setTimeout(exit, 2000).unref()
+}
+
+function asCommand(raw: unknown): ParentCommand | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const type = (raw as { type?: unknown }).type
+  if (type === 'cancel') return { type: 'cancel' }
+  if (type !== 'start') return undefined
+  const job = (raw as { job?: unknown }).job
+  if (typeof job !== 'object' || job === null) return undefined
+  if (typeof (job as { batchPath?: unknown }).batchPath !== 'string') return undefined
+  if (typeof (job as { answerPath?: unknown }).answerPath !== 'string') return undefined
+  return { type: 'start', job: job as import('./protocol.ts').GradeJob }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

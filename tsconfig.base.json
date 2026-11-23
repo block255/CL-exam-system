@@ -32,6 +32,8 @@
       "@hust-exam/exam-ui": ["packages/exam-ui/src/index.ts"],
       "@hust-exam/editor-core": ["packages/editor-core/src/index.ts"],
       "@hust-exam/editor-core/*": ["packages/editor-core/src/*"],
+      "@hust-exam/grader-core": ["packages/grader-core/src/index.ts"],
+      "@hust-exam/grader-core/*": ["packages/grader-core/src/*"],
       "@hust-exam/roster-import": ["packages/roster-import/src/index.ts"],
       "@hust-exam/runner-core": ["packages/runner-core/src/index.ts"],
       "@hust-exam/runner-core/*": ["packages/runner-core/src/*"]

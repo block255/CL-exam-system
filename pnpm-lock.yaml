@@ -229,6 +229,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  grader-shell:
+    dependencies:
+      '@hust-exam/grader-core':
+        specifier: workspace:*
+        version: link:../packages/grader-core
+      '@hust-exam/runner-core':
+        specifier: workspace:*
+        version: link:../packages/runner-core
+      '@hust-exam/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
+      exceljs:
+        specifier: ^4.4.0
+        version: 4.4.0
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/desktop-kit:
     devDependencies:
       '@types/node':

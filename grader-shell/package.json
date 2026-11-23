@@ -1,0 +1,27 @@
+{
+  "name": "@hust-exam/grader-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "判题器的执行层：读批次、跑学生代码、落盘（Electron 壳与 UI 下一步接）",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hust-exam/grader-core": "workspace:*",
+    "@hust-exam/runner-core": "workspace:*",
+    "@hust-exam/shared": "workspace:*",
+    "exceljs": "^4.4.0",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5.9.3"
+  }
+}

@@ -8,6 +8,7 @@ packages:
   - admin-ui
   - editor-ui
   - editor-shell
+  - grader-shell
   - packages/*
 
 # ── 包仓库位置 ───────────────────────────────────────────────
