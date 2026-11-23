@@ -31,6 +31,8 @@ export interface BatchInput {
   examId: string
   paperTitle: string
   paperSha256: string
+  /** 试卷文件的原样字节：写进包里的 `paper.json`，判题器要它显示题面/选项/原文 */
+  paperBytes: Uint8Array
   /** 名单（含**没交卷**的人，判题器据此标缺考）*/
   roster: ReadonlyMap<string, { studentId: string; name: string }>
 }
@@ -43,6 +45,12 @@ export type BatchOutput = AdminBatchInfo
  * 抽成函数是为了让管理端的按钮和命令行**走同一条路**——两套实现迟早对不上。
  */
 export async function buildBatch(input: BatchInput): Promise<BatchOutput> {
+  // 包里放的是**原样字节**：这里先确认它确实是那一份试卷，别把两份文件拼错
+  const actualSha = createHash('sha256').update(input.paperBytes).digest('hex')
+  if (actualSha !== input.paperSha256) {
+    throw new Error(`试卷字节与 meta.paperSha256 不一致（算出来 ${actualSha.slice(0, 12)}…）`)
+  }
+
   const root = join(input.dataRoot, 'submissions')
   let dirs: string[] = []
   try {
@@ -109,15 +117,17 @@ export async function buildBatch(input: BatchInput): Promise<BatchOutput> {
   const students = [...input.roster.values()].map((entry) => ({ studentId: entry.studentId, name: entry.name }))
 
   const encode = (text: string) => new TextEncoder().encode(text)
+  entries['paper.json'] = new Uint8Array(input.paperBytes)
   entries['meta.json'] = encode(JSON.stringify(meta, null, 2))
   entries['students.json'] = encode(JSON.stringify(students, null, 2))
   entries['checksums.json'] = encode(JSON.stringify(checksums, null, 2))
 
   const zip = zipSync(entries, { level: 0 }) // stored：内部已经是 zip，再压一遍没意义
 
-  // ① 包本身导出到老师选的目录（U 盘 / 桌面 / 共享盘）
+  // ① 包本身导出到老师选的目录（U 盘 / 桌面 / 共享盘）。
+  //    文件名给人看：`<试卷标题>-batch-<时刻>.zip`；`batchId` 仍是身份，不带标题。
+  const out = join(input.outDir, `${safeFileBase(input.paperTitle, input.examId)}-batch-${stamp}.zip`)
   await mkdir(input.outDir, { recursive: true })
-  const out = join(input.outDir, `batch-${batchId}.zip`)
   await writeFile(out, zip)
 
   // ② 数据根只留一条**记录**：事后能对账"这一场打过几次包、包在哪、多大"
@@ -140,6 +150,28 @@ export async function buildBatch(input: BatchInput): Promise<BatchOutput> {
 function formatStamp(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`
+}
+
+/** Windows 保留名：`CON-batch-…` 一样打不开，得绕开 */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+/**
+ * 试卷标题 → 安全的文件名主干。
+ *
+ * **规则与 `editor-shell/src/draft-file.ts` 的 `safeBase` 一致**（那里是编辑器导出的
+ * `<标题>-paper.json` / `<标题>-answer.json`）：非法字符换 `_`、去结尾的点与空格、
+ * 保留名前加 `_`、最多 120 字、空了用 examId 兜底。
+ */
+function safeFileBase(title: string, fallback: string): string {
+  let base = title
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .trim()
+    .replace(/[. ]+$/, '')
+  if (base === '') base = fallback
+  if (RESERVED.test(base)) base = `_${base}`
+  if (base.length > 120) base = base.slice(0, 120).trim() || fallback
+  return base
 }
 
 /**
@@ -200,6 +232,7 @@ async function main(): Promise<void> {
     examId: run.examId,
     paperTitle: paper.paper.title,
     paperSha256: paper.sha256,
+    paperBytes: paper.bytes,
     roster,
   })
 

@@ -14,6 +14,8 @@ export interface LoadedPaper {
   paper: Paper
   /** **文件字节**的 sha256：客户端算不出来，靠元信息下发、交卷时带回 */
   sha256: string
+  /** 原样字节：批次包里的 `paper.json` 用它，别再序列化一遍 */
+  bytes: Uint8Array
   maxTotal: number
   questionCount: number
   sectionCount: number
@@ -84,6 +86,7 @@ export async function loadPaper(config: ServerConfig, examId: string, paperFile:
   return {
     paper,
     sha256,
+    bytes,
     maxTotal,
     questionCount,
     sectionCount: paper.sections.length,

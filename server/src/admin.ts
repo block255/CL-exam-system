@@ -296,6 +296,7 @@ async function batch(ctx: Context, res: ServerResponse): Promise<void> {
       examId: ctx.run.examId,
       paperTitle: ctx.paper.paper.title,
       paperSha256: ctx.paper.sha256,
+      paperBytes: ctx.paper.bytes,
       roster: ctx.roster,
     })
     await appendAudit(ctx.config, '打批次包', `${out.path}（${out.submitted} 份 / ${out.bytes} 字节）`)

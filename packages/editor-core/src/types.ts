@@ -76,7 +76,7 @@ export interface DraftCodeSpec {
   compileArgs?: string[]
   /** 展示用例的运行时限（paper 里的 `timeLimitMs`，不是判题时限） */
   timeLimitMs?: number
-  /** 判题时限（answer 里的 `timeLimitMs`；缺省 1000） */
+  /** 判题时限（answer 里的 `timeLimitMs`；缺省 10000） */
   judgeTimeLimitMs?: number
   memoryLimitMb?: number
   scoring?: ScoringMode

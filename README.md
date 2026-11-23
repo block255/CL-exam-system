@@ -8,7 +8,7 @@
 > 考试服务（五个学生端点 + `/admin/*` 管理接口 + 批次包）、
 > 考试服务管理端（场次 / 监考 / 收卷 + 名单导入）、
 > 开发控制台（进程起停、日志、测试数据）。
-> **判题器还没有代码**（设计与契约 2026-11-23 按讨论重写：批次包带试卷、判题记录落软件目录、手动总分规则、界面符号稿）。
+> **判题器第一批已开工**（2026-11-23：批次包带试卷、`packages/grader-core` 的配对/计分、试用批次包；`grader-shell` / `grader-ui` 还没做）。
 > **客户端与试卷编辑器已于 2026-11-22 手测定版**：六批反馈全部落地；编辑器含纯模型 `editor-core`、
 > 页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存 / 导出 / 参考解生成期望输出），
 > 绿色目录（`scripts\pack_editor.ps1`）已能出，并装进大包的 `editor\`、接上控制台卡片。
@@ -33,6 +33,7 @@ Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引�
 | [`packages/shared/`](packages/shared/) | 四个程序的唯一契约层（协议版本、DTO、方法名） |
 | [`packages/runner-core/`](packages/runner-core/) | 编译 / 运行 / 语言包（引擎、判题器、编辑器共用） |
 | [`packages/editor-core/`](packages/editor-core/) | 试卷编辑器的纯模型：`PaperDraft`、分数树、导出、校验、预览适配（不依赖 Electron/React） |
+| [`packages/grader-core/`](packages/grader-core/) | 判题器的纯模型：配对校验、计分（两位小数）、总分规则、结果结构（不依赖 Electron/React） |
 | [`editor-ui/`](editor-ui/) | 试卷编辑器页面（Vite + React）：首页 / 设定页 / 三栏编辑页 / 学生视角预览 |
 | [`editor-shell/`](editor-shell/) | 试卷编辑器的 Electron 壳：窗口、文件对话框、草稿读写、关窗保护 |
 | [`packages/roster-import/`](packages/roster-import/) | 名单导入（xlsx / csv → 学生列表），管理端用 |

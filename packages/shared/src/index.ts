@@ -678,7 +678,7 @@ export interface CodeAnswer {
   compileArgs?: string[]
   /**
    * **可见样例的运行时限**（毫秒），1–60 秒，缺省 10 秒。
-   * 这是给学生自测的宽限，**不是判题时限**（判题时限在答案文件里，缺省 1 秒）。
+   * 这是给学生自测的宽限，**不是判题时限**（判题时限在答案文件里，缺省 10 秒）。
    */
   timeLimitMs?: number
   /** 题目自带的初始文件集合（改错题就是"带 bug 的 files"） */
@@ -829,7 +829,7 @@ export interface CodeKey extends AnswerKeyBase {
   language: string
   /** **主文件**；判题只认它，不再按扩展名猜 */
   entryFile: string
-  /** **判题时限**（毫秒），1–60000，缺省 1000。与 paper 里的展示用例时限是两回事 */
+  /** **判题时限**（毫秒），1–60000，缺省 10000。与 paper 里的展示用例时限是两回事 */
   timeLimitMs?: number
   memoryLimitMb?: number
   scoring?: ScoringMode
@@ -981,17 +981,17 @@ export interface RosterEntry {
 export type BatchChecksums = Record<string, string>
 
 // ══════════════════════════════════════════════════════════
-// 六、结果 results.json —— 判题产物
+// 六、判题记录 results.json —— 判题器的中间数据（不是交付物）
 // ══════════════════════════════════════════════════════════
 
-/** 一个学生的判题状态。 */
-export type StudentStatus = 'graded' | 'missing' | 'error'
+/** 一个学生的判题状态。`pending` = 还没判（判到一半停止 / 刚打开）。 */
+export type StudentStatus = 'graded' | 'missing' | 'error' | 'pending'
 
 /** 一个小问的判定结果。 */
 export type Verdict = 'correct' | 'partial' | 'wrong' | 'unanswered' | 'compile-error' | 'error'
 
 /** 一条用例的判定结果。 */
-export type CaseVerdict = 'pass' | 'fail' | 'timeout' | 'crash' | 'mem' | 'error'
+export type CaseVerdict = 'pass' | 'fail' | 'timeout' | 'crash' | 'mem' | 'killed' | 'error'
 
 export interface ChoiceDetail {
   chosen: number[]
@@ -1056,25 +1056,29 @@ export interface SubResult {
   detail?: SubDetail
 }
 
-/** 手工改分留痕。`reason` 必填。 */
-export interface ScoreOverride {
-  subId: string
+/** 手工改分留痕：只记改的是哪里、原分、新分、时刻。没有理由、没有改卷人。 */
+export interface ScoreEdit {
+  /** 小问 id，或 `"total"`（改的是学生总分） */
+  target: string
   from: number
   to: number
-  by: string
+  /** ISO 8601 带时区 */
   at: string
-  reason: string
 }
 
 export interface StudentResult {
   studentId: string
   name: string
   status: StudentStatus
-  /** 总分（已含手工改分） */
+  /** 机器分：Σ subs[].autoScore（两位小数） */
+  autoTotal: number
+  /** 老师最后一次手动填的总分；被清掉时字段不存在 */
+  manualTotal?: number
+  /** 最终分：有 manualTotal 时取 max(manualTotal, Σ subs[].score) */
   total: number
   gradedAt?: string
   subs: SubResult[]
-  overrides?: ScoreOverride[]
+  edits?: ScoreEdit[]
   /** status === 'error' 时的原因 */
   error?: string
 }
@@ -1097,6 +1101,8 @@ export interface ResultsFile {
   gradedCount: number
   missingCount: number
   errorCount: number
+  /** 还没判的人数（停止 / 刚打开） */
+  pendingCount: number
   students: StudentResult[]
 }
 
