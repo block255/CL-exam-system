@@ -3,9 +3,11 @@ import type {
   AnswerValue,
   Paper,
   ResultsFile,
+  RosterEntry,
   StudentResult,
   SubmissionPackage,
 } from '@hust-exam/shared'
+import type { RecordEntry } from './store.ts'
 import type { GraderSettings } from './settings.ts'
 
 export const CHANNELS = {
@@ -24,6 +26,13 @@ export const CHANNELS = {
   score: 'grader:score',
   exportResults: 'grader:export',
   reset: 'grader:reset',
+  save: 'grader:save',
+  saveState: 'grader:save-state',
+  records: 'grader:records',
+  recordOpen: 'grader:record-open',
+  recordDelete: 'grader:record-delete',
+  rerun: 'grader:rerun',
+  rerunCancel: 'grader:rerun-cancel',
 } as const
 
 export interface AppInfo {
@@ -32,6 +41,7 @@ export interface AppInfo {
   dataRoot: string
   fallback: boolean
   settings: GraderSettings
+  save: SaveState
 }
 
 export type FilePick =
@@ -49,6 +59,8 @@ export interface PairSummary {
   answerSha256: string
   /** 题面/选项/顺序都在这份里；页面直接拿去渲染 */
   paper: Paper
+  /** 名单（含没交卷的）；判题前左栏也要能显示 */
+  students: RosterEntry[]
 }
 
 export type PairResult =
@@ -120,7 +132,32 @@ export interface ExportRequest {
 
 export type ExportResult =
   | { status: 'canceled' }
-  | { status: 'exported'; path: string }
+  | { status: 'exported'; path: string; at: string }
   | { status: 'failed'; message: string }
 
+/** 当前判题记录的落盘状态（顶栏常驻显示）。 */
+export interface SaveState {
+  path?: string
+  savedAt?: string
+  dirty: boolean
+  error?: string
+}
+
+export type SaveResult =
+  | { status: 'saved'; path: string; savedAt: string }
+  | { status: 'failed'; message: string }
+
+export type RecordListResult = { records: RecordEntry[] } | { ok: false; message: string }
+
+export type RecordDeleteResult = { ok: true } | { ok: false; message: string }
+
+export interface RerunRequest {
+  studentId: string
+  subId: string
+  /** 不给 = 重跑这道题的全部用例；给了 = 只重跑这一条 */
+  caseName?: string
+}
+
+export type { RecordEntry }
+export type { RerunCase, RerunResponse, RerunResult } from './rerun-types.ts'
 export type { StudentResult }

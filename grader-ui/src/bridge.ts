@@ -6,16 +6,27 @@
  */
 import type {
   AnswerValue,
+  CaseVerdict,
   Paper,
   ResultsFile,
+  RosterEntry,
+  StopReason,
   StudentResult,
   SubmissionPackage,
 } from '@hust-exam/shared'
+
+export interface SaveState {
+  path?: string
+  savedAt?: string
+  dirty: boolean
+  error?: string
+}
 
 export interface AppInfo {
   version: string
   dataRoot: string
   fallback: boolean
+  save: SaveState
   settings: {
     lastBatchDir?: string
     lastAnswerDir?: string
@@ -38,6 +49,7 @@ export interface PairSummary {
   paperSha256: string
   answerSha256: string
   paper: Paper
+  students: RosterEntry[]
 }
 
 export type PairResult =
@@ -82,8 +94,59 @@ export type StartResult = { status: 'started' } | { status: 'failed'; message: s
 export type ScoreResult = { ok: true; results: ResultsFile } | { ok: false; message: string }
 export type ExportResult =
   | { status: 'canceled' }
-  | { status: 'exported'; path: string }
+  | { status: 'exported'; path: string; at: string }
   | { status: 'failed'; message: string }
+export type SaveResult =
+  | { status: 'saved'; path: string; savedAt: string }
+  | { status: 'failed'; message: string }
+
+export interface RecordEntry {
+  batchId: string
+  title: string
+  recordName: string
+  recordPath: string
+  savedAt: string
+  bytes: number
+  studentCount: number
+  gradedCount: number
+  missingCount: number
+  errorCount: number
+  pendingCount: number
+  sourceOk: boolean
+  broken: boolean
+}
+
+export type RecordListResult = { records: RecordEntry[] } | { ok: false; message: string }
+export type RecordDeleteResult = { ok: true } | { ok: false; message: string }
+
+export interface RerunRequest {
+  studentId: string
+  subId: string
+  caseName?: string
+}
+
+export interface RerunCase {
+  name: string
+  verdict: CaseVerdict
+  durationMs: number
+  exitCode: number | null
+  stopReason: StopReason
+  label?: string
+  input: string
+  expected: string
+  actual: string
+}
+
+export interface RerunResult {
+  status: 'ok'
+  studentId: string
+  subId: string
+  language: string
+  compile: { ok: boolean; durationMs: number; diagnostics: string[] }
+  cases: RerunCase[]
+}
+
+export type RerunResponse = RerunResult | { status: 'failed'; message: string } | { status: 'cancelled' }
 
 export interface GraderApi {
   appInfo(): Promise<AppInfo>
@@ -98,9 +161,16 @@ export interface GraderApi {
   score(request: { studentId: string; target: string; value: number }): Promise<ScoreResult>
   exportResults(request: { format: 'xlsx' | 'csv' }): Promise<ExportResult>
   reset(): Promise<void>
+  save(): Promise<SaveResult>
+  records(): Promise<RecordListResult>
+  recordOpen(batchId: string): Promise<PairResult>
+  recordDelete(batchId: string): Promise<RecordDeleteResult>
+  rerun(request: RerunRequest): Promise<RerunResponse>
+  rerunCancel(): Promise<void>
   onProgress(listener: (progress: GradeProgress) => void): () => void
   onStudent(listener: (result: StudentResult) => void): () => void
   onState(listener: (state: GradeState) => void): () => void
+  onSaveState(listener: (state: SaveState) => void): () => void
 }
 
 declare global {

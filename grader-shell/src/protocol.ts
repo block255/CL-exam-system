@@ -1,6 +1,7 @@
-/** 主进程 ↔ 判题 worker 的消息形状（ADR-052 的子进程模式）。 */
+/** 主进程 ↔ 判题 / 重跑 worker 的消息形状（ADR-052 的子进程模式）。 */
 import type { StudentResult } from '@hust-exam/shared'
 import type { SandboxSpec } from '@hust-exam/runner-core'
+import type { RerunJob, RerunResult } from './rerun-types.ts'
 
 export interface GradeJob {
   batchPath: string
@@ -27,3 +28,8 @@ export type WorkerMessage =
   | { type: 'fatal'; message: string }
   | { type: 'cancelled' }
   | { type: 'done' }
+
+/** 重跑 worker：一次只干一个活，干完就退出。 */
+export type RerunParentCommand = { type: 'start'; job: RerunJob }
+
+export type RerunWorkerMessage = { type: 'done'; result: RerunResult } | { type: 'fatal'; message: string }

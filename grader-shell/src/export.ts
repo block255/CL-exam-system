@@ -8,6 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import type { ResultsFile, StudentStatus } from '@hust-exam/shared'
+import { safeFileBase, stamp } from './file-name.ts'
 
 export type ExportFormat = 'xlsx' | 'csv'
 
@@ -16,25 +17,6 @@ const STATUS_LABEL: Record<StudentStatus, string> = {
   missing: '缺考',
   error: '出错',
   pending: '未判',
-}
-
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
-
-function safeFileBase(title: string, fallback: string): string {
-  let base = title
-    .trim()
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-    .trim()
-    .replace(/[. ]+$/, '')
-  if (base === '') base = fallback
-  if (RESERVED.test(base)) base = `_${base}`
-  if (base.length > 120) base = base.slice(0, 120).trim() || fallback
-  return base
-}
-
-function stamp(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`
 }
 
 interface Table {

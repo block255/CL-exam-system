@@ -10,6 +10,12 @@ import {
   type GradeProgress,
   type GradeState,
   type PairResult,
+  type RecordDeleteResult,
+  type RecordListResult,
+  type RerunRequest,
+  type RerunResponse,
+  type SaveResult,
+  type SaveState,
   type ScoreRequest,
   type ScoreResult,
   type StartRequest,
@@ -44,12 +50,23 @@ const api = {
   exportResults: (request: ExportRequest): Promise<ExportResult> =>
     ipcRenderer.invoke(CHANNELS.exportResults, request) as Promise<ExportResult>,
   reset: (): Promise<void> => ipcRenderer.invoke(CHANNELS.reset) as Promise<void>,
+  save: (): Promise<SaveResult> => ipcRenderer.invoke(CHANNELS.save) as Promise<SaveResult>,
+  records: (): Promise<RecordListResult> => ipcRenderer.invoke(CHANNELS.records) as Promise<RecordListResult>,
+  recordOpen: (batchId: string): Promise<PairResult> =>
+    ipcRenderer.invoke(CHANNELS.recordOpen, batchId) as Promise<PairResult>,
+  recordDelete: (batchId: string): Promise<RecordDeleteResult> =>
+    ipcRenderer.invoke(CHANNELS.recordDelete, batchId) as Promise<RecordDeleteResult>,
+  rerun: (request: RerunRequest): Promise<RerunResponse> =>
+    ipcRenderer.invoke(CHANNELS.rerun, request) as Promise<RerunResponse>,
+  rerunCancel: (): Promise<void> => ipcRenderer.invoke(CHANNELS.rerunCancel) as Promise<void>,
   onProgress: (listener: (progress: GradeProgress) => void): (() => void) =>
     subscribePayload(CHANNELS.progress, listener),
   onStudent: (listener: (result: StudentResult) => void): (() => void) =>
     subscribePayload(CHANNELS.student, listener),
   onState: (listener: (state: GradeState) => void): (() => void) =>
     subscribePayload(CHANNELS.state, listener),
+  onSaveState: (listener: (state: SaveState) => void): (() => void) =>
+    subscribePayload(CHANNELS.saveState, listener),
 }
 
 contextBridge.exposeInMainWorld('hustGrader', api)

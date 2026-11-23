@@ -29,3 +29,14 @@ await build({
   sourcemap: true,
   logLevel: 'info',
 })
+
+await build({
+  entryPoints: ['src/rerun-worker.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  outfile: 'dist/rerun-worker.mjs',
+  sourcemap: true,
+  logLevel: 'info',
+})

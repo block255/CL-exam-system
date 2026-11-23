@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@hust-exam/shared': fileURLToPath(new URL('../packages/shared/src/index.ts', import.meta.url)),
+      '@hust-exam/grader-core': fileURLToPath(new URL('../packages/grader-core/src/index.ts', import.meta.url)),
     },
   },
   server: { port: 5752, strictPort: true },

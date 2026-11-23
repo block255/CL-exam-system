@@ -265,6 +265,9 @@ importers:
 
   grader-ui:
     dependencies:
+      '@hust-exam/grader-core':
+        specifier: workspace:*
+        version: link:../packages/grader-core
       '@hust-exam/shared':
         specifier: workspace:*
         version: link:../packages/shared
