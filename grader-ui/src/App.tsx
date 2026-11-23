@@ -954,7 +954,7 @@ export default function App(): JSX.Element {
                   {student.status === 'missing'
                     ? '缺考：没有收到提交'
                     : student.status === 'error'
-                      ? student.error ?? '判题出错'
+                      ? student.error ?? '交卷文件损坏'
                       : '还没判'}
                 </div>
               )}
@@ -973,9 +973,9 @@ export default function App(): JSX.Element {
             ) : student.status === 'error' && student.subs.length === 0 ? (
               <div className="result-card">
                 <div className="result-head">
-                  <span className="verdict error">出错</span>
+                  <span className="verdict error">交卷损坏</span>
                 </div>
-                <div className="result-body muted">{student.error ?? '判题出错'}</div>
+                <div className="result-body muted">{student.error ?? '交卷文件损坏'}</div>
               </div>
             ) : question === undefined ? (
               <div className="muted pad">左边选一个学生，再选一道题</div>
