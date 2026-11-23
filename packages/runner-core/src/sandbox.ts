@@ -3,8 +3,10 @@
  *
  * 规格见 `notes/design/共享/沙箱.md`。真正的容器创建在 `runner-host.exe` 里，这里只管三件事：
  *
- *  1. **启动自检**：跑一次 `runner-host --print-sid`；跑不起来就没有沙箱。
- *  2. **给工具链授权**：编译器要读 `tools\mingw` / `tools\python`，那份是固定的，一次就够。
+ *  1. **自检**：跑一次 `runner-host --print-sid`；跑不起来就没有沙箱。**时机由调用方定**
+ *     （判题器在预检里做，不在应用启动里 —— 启动时还不知道要判哪些语言）。
+ *  2. **给工具链授权**：打包时已经授过（`pack_client.ps1` / `pack_grader.ps1`），这里**只校验**；
+ *     缺了才补（先顶层可继承、再 `/T` 兜底），所以正常启动不碰那 7000 多个文件。
  *  3. **进题时给工作目录授权**：每道题/每个学生的临时目录不同，第一次用的时候授。
  *
  * 客户端引擎与判题器共用这一份。**判题器不降级**：不传 `allowUnisolated`，`HUST_EXAM_SANDBOX=0`
@@ -12,6 +14,7 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { SandboxSpec } from './runner.ts'
 
@@ -95,9 +98,9 @@ export async function initSandbox(options: InitSandboxOptions): Promise<SandboxS
 
   state = { host: options.hostPath, sid, reason: `已启用（${sid}）` }
 
-  // 工具链只读：编译器要读自己的头文件与库
+  // 工具链只读：编译器要读自己的头文件与库。打包时已授权，这里通常是"校验通过"就结束。
   try {
-    await grant(options.toolsRoot, sid, false)
+    await ensureToolchainGranted(options.toolsRoot, sid)
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)
     state = { host: null, sid: null, reason: `给工具链授权失败（${detail}）` }
@@ -115,11 +118,52 @@ export async function ensureWorkspaceGranted(dir: string): Promise<void> {
   granted.add(dir)
 }
 
-/** 给目录加一条 ACE。`write=false` 是只读+执行。 */
-async function grant(dir: string, sid: string, write: boolean): Promise<void> {
+/**
+ * 工具链只读授权：**校验优先**。打包脚本已经在包内 `resources\tools` 上授过
+ * （`pack_client.ps1` / `pack_grader.ps1`），所以正常路径是抽样一次就返回；
+ * 只有"包被 zip 解压丢了 ACL"或运行副本没授过时才补。补的时候先只给顶层加可继承的
+ * ACE（7222 个文件的包实测 ~1 s），抽样仍读不到才退回 `/T`（逐个写，十几秒）。
+ */
+async function ensureToolchainGranted(dir: string, sid: string): Promise<void> {
+  if (await toolchainReadable(dir, sid)) return
+  await grant(dir, sid, false, false)
+  if (await toolchainReadable(dir, sid)) return
+  await grant(dir, sid, false, true)
+  if (!(await toolchainReadable(dir, sid))) throw new Error('授权后抽样仍读不到（工具链 ACL 可能被锁死）')
+}
+
+/** 抽样：根目录 + 存在的 gcc / python，都要带这个 SID 的 ACE。 */
+async function toolchainReadable(dir: string, sid: string): Promise<boolean> {
+  const samples = [dir, join(dir, 'mingw', 'bin', 'gcc.exe'), join(dir, 'python', 'python.exe')]
+  for (const path of samples) {
+    if (path !== dir && !existsSync(path)) continue
+    if (!(await aceHas(path, sid))) return false
+  }
+  return true
+}
+
+/** 查一个路径的 ACL 里有没有这个 SID（icacls 对 AppContainer 身份直接打 SID 文本）。 */
+async function aceHas(path: string, sid: string): Promise<boolean> {
+  try {
+    const { stdout } = await run('icacls', [path], {
+      timeout: 20_000,
+      windowsHide: true,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    return stdout.includes(sid)
+  } catch {
+    return false
+  }
+}
+
+/** 给目录加一条 ACE。`write=false` 是只读+执行；`recursive=false` 只写顶层、靠继承。 */
+async function grant(dir: string, sid: string, write: boolean, recursive = true): Promise<void> {
   const rights = write ? 'F' : 'RX'
+  const args = [dir, '/grant', `*${sid}:(OI)(CI)${rights}`]
+  if (recursive) args.push('/T')
+  args.push('/C')
   // icacls 每个文件打一行，工具链几千个文件 —— 默认 1 MB 的 stdout 上限根本不够
-  await run('icacls', [dir, '/grant', `*${sid}:(OI)(CI)${rights}`, '/T', '/C'], {
+  await run('icacls', args, {
     timeout: 120_000,
     windowsHide: true,
     maxBuffer: 64 * 1024 * 1024,

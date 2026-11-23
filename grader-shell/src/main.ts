@@ -36,6 +36,7 @@ import type {
 import { loadInputsChecked, type LoadedBatch, type LoadedInputs } from './batch.ts'
 import { exportResults } from './export.ts'
 import { runPreflight } from './preflight.ts'
+import { gradingCounts } from './counts.ts'
 import {
   CHANNELS,
   type AdoptPathsResult,
@@ -126,6 +127,8 @@ let totalCount = 0
 /** 本轮进度格数（小问 + 全部判分用例）；没有进行中的一轮时 0/0 */
 let doneUnits = 0
 let totalUnits = 0
+/** 本轮正在判的学号（学生行显示 `◐`）；结果落盘时移出，暂停/停止时清空 */
+const inFlight = new Set<string>()
 /** 当前进行中的一轮（暂停/异常后重开还在盘上）；null = 没有进行中的一轮 */
 let run: GradeRun | null = null
 let runRemaining = 0
@@ -168,18 +171,26 @@ app.on('before-quit', () => {
   killRerun()
 })
 
-async function bootstrap(): Promise<void> {
+function bootstrap(): void {
   removeAppMenu()
   dataRoot = resolveDataRoot()
   settings = readSettings(dataRoot.dir)
   windowStateFile = join(dataRoot.dir, 'window-state.json')
 
-  const paths = resolveRunnerPaths()
-  sandbox = await initSandbox({ hostPath: paths.runnerHost, toolsRoot: paths.toolsRoot })
-  console.log(`[grader] 沙箱 ${sandbox.host === null ? `未启用（${sandbox.reason}）` : sandbox.reason}`)
-
   registerIpc()
   createWindow()
+}
+
+/**
+ * 沙箱与工具链的检查放在**预检**里，不在启动里：启动时还没选卷子、不知道要判哪些语言，
+ * 那一刻去动整棵工具链的 ACL 只会把窗口拖住（`共享/沙箱.md` §6：打包时授权、启动时校验；
+ * `判题流程.md` §2.1：配对后按答案用到的语言逐门检查）。预检不过就禁用批改，不降级（ADR-076）。
+ */
+async function ensureSandbox(): Promise<SandboxState> {
+  const paths = resolveRunnerPaths()
+  const next = await initSandbox({ hostPath: paths.runnerHost, toolsRoot: paths.toolsRoot })
+  console.log(`[grader] 沙箱 ${next.host === null ? `未启用（${next.reason}）` : next.reason}`)
+  return next
 }
 
 function createWindow(): void {
@@ -635,6 +646,7 @@ function registerIpc(): void {
     const units = runUnitTotals(run, batch, answer.answer)
     doneUnits = units.doneUnits
     totalUnits = units.totalUnits
+    inFlight.clear()
     await cleanupWorkDirs(batch.meta.batchId)
     const dataDir = batchDataDir(dataRoot.dir, batch.meta.batchId)
     const workRoot = join(dataDir, 'tmp')
@@ -887,6 +899,7 @@ function registerIpc(): void {
     runRemaining = 0
     doneUnits = 0
     totalUnits = 0
+    inFlight.clear()
     emitState()
     emitSaveState()
   })
@@ -1132,6 +1145,8 @@ async function preflightNow(): Promise<PreflightResult> {
     return { ok: false, issues: [{ code: 'no-input', message: '还没有配对' }], languages: [] }
   }
   try {
+    // 沙箱/工具链在这里自检：此时已经知道答案用哪几门语言（判题流程 §2.1）。
+    sandbox = await ensureSandbox()
     return await runPreflight({
       answer: inputs.answer.answer,
       paths: resolveRunnerPaths(),
@@ -1160,12 +1175,19 @@ async function cleanupWorkDirs(batchId: string): Promise<void> {
 
 function handleWorkerMessage(child: ChildProcess, message: WorkerMessage): void {
   if (message.type === 'progress') {
-    const base = run?.done.length ?? 0
-    gradedCount = base + message.gradedCount
-    totalCount = run?.targets.length ?? message.totalCount
-    runRemaining = Math.max(0, totalCount - gradedCount)
+    // `x` 取本轮 `done`（真的是"已落盘"），不要把它和 worker 的本轮增量相加——那会算成 6/4。
+    const counts = gradingCounts({
+      runDone: run === null ? null : run.done.length,
+      runTargets: run === null ? null : run.targets.length,
+      messageGraded: message.gradedCount,
+      messageTotal: message.totalCount,
+    })
+    gradedCount = counts.gradedCount
+    totalCount = counts.totalCount
+    runRemaining = counts.runRemaining
     doneUnits = message.doneUnits
     totalUnits = message.totalUnits
+    inFlight.add(message.studentId)
     emitProgress({ ...message, gradedCount, totalCount })
     emitState()
     return
@@ -1252,6 +1274,7 @@ async function onStudentResult(child: ChildProcess, result: StudentResult): Prom
   if (worker !== child || inputs === null) return
   // 重判是整份替换：不再 merge 旧的手动分/留痕。
   byStudent.set(result.studentId, result)
+  inFlight.delete(result.studentId)
   dirty = true
   const saved = await persist()
   if (saved.status === 'failed') {
@@ -1277,6 +1300,8 @@ async function onStudentResult(child: ChildProcess, result: StudentResult): Prom
 }
 
 function stopWorker(): void {
+  // 停了就没有"正在判"的人；学生行不该留 ◐
+  inFlight.clear()
   if (worker === null) return
   const child = worker
   worker = null
@@ -1308,6 +1333,7 @@ function emitState(): void {
     totalCount,
     runRemaining,
     runPending,
+    inFlight: [...inFlight],
     doneUnits,
     totalUnits,
     ...(stateMessage !== undefined ? { message: stateMessage } : {}),

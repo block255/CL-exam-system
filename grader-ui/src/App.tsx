@@ -18,7 +18,10 @@ import { blankMark, choiceMark, choiceTone, diagnosticRow, exportBlockers } from
 import { FitBlock } from './FitBlock'
 import { MonacoView } from './MonacoView'
 import { StudentMenu } from './StudentMenu'
+import { markersFor } from './diagnostics'
+import { gradingFooterText } from './footer'
 import { resolveShortcut } from './keys'
+import { studentStatusText, studentSymbol } from './students'
 import {
   graderApi,
   type AppInfo,
@@ -78,20 +81,6 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
 ]
 
 const fmt = (value: number): string => value.toFixed(2)
-
-function statusIcon(status: StudentResult['status']): string {
-  if (status === 'graded') return '●'
-  if (status === 'missing') return '○'
-  if (status === 'error') return '!'
-  return '…'
-}
-
-function statusText(status: StudentResult['status']): string {
-  if (status === 'graded') return '已判'
-  if (status === 'missing') return '缺考'
-  if (status === 'error') return '交卷损坏'
-  return '待判'
-}
 
 function kindText(kind: SubQuestion['answer']['kind']): string {
   return kind === 'choice' ? '选择题' : kind === 'blank' ? '填空题' : '编程题'
@@ -225,6 +214,7 @@ export default function App(): JSX.Element {
     totalCount: 0,
     runRemaining: 0,
     runPending: [],
+    inFlight: [],
     doneUnits: 0,
     totalUnits: 0,
   })
@@ -408,6 +398,7 @@ export default function App(): JSX.Element {
         totalCount: next.run.total,
         runRemaining: next.run.total - next.run.done,
         runPending: next.run.pending,
+        inFlight: [],
         doneUnits: next.run.doneUnits,
         totalUnits: next.run.totalUnits,
       })
@@ -420,6 +411,7 @@ export default function App(): JSX.Element {
       totalCount: next.summary.studentCount,
       runRemaining: phase === 'paused' ? (next.existing?.pendingCount ?? 0) : 0,
       runPending: [],
+      inFlight: [],
       doneUnits: 0,
       totalUnits: 0,
     })
@@ -514,6 +506,7 @@ export default function App(): JSX.Element {
       totalCount: 0,
       runRemaining: 0,
       runPending: [],
+      inFlight: [],
       doneUnits: 0,
       totalUnits: 0,
     })
@@ -609,6 +602,7 @@ export default function App(): JSX.Element {
       totalCount: started.totalCount,
       runRemaining: started.runRemaining,
       runPending: started.runPending,
+      inFlight: [],
       doneUnits: started.doneUnits,
       totalUnits: started.totalUnits,
     })
@@ -862,12 +856,14 @@ export default function App(): JSX.Element {
   const percentText = barVisible ? `${barPercent}%` : ''
 
   let footerText: string
-  if (gradeState.phase === 'grading' || gradeState.phase === 'pausing') {
-    const head = gradeState.phase === 'pausing' ? '正在暂停…' : `学生 ${gradeState.gradedCount}/${gradeState.totalCount}`
-    footerText =
-      gradeState.phase === 'grading' && progress !== null && progress.studentTotalSubs > 0
-        ? `${head} · 当前 ${progress.studentId} ${progress.subId} · ${progress.studentDoneSubs}/${progress.studentTotalSubs}`
-        : head
+  if (gradeState.phase === 'grading') {
+    footerText = gradingFooterText({
+      gradedCount: gradeState.gradedCount,
+      totalCount: gradeState.totalCount,
+      progress,
+    })
+  } else if (gradeState.phase === 'pausing') {
+    footerText = '正在暂停…'
   } else if (gradeState.phase === 'paused') {
     footerText = `已暂停 · 学生 ${gradeState.gradedCount}/${gradeState.totalCount}${
       gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
@@ -955,34 +951,43 @@ export default function App(): JSX.Element {
             ))}
           </div>
           <div className="student-list">
-            {visibleStudents.map((item) => (
-              <button
-                key={item.studentId}
-                className={item.studentId === selectedStudent ? 'student-row active' : 'student-row'}
-                onClick={() => setSelectedStudent(item.studentId)}
-                onContextMenu={(event) => {
-                  if (results === null) return
-                  event.preventDefault()
-                  setSelectedStudent(item.studentId)
-                  setStudentMenu({ studentId: item.studentId, x: event.clientX, y: event.clientY })
-                }}
-              >
-                <span className={`status ${item.status}`}>{statusIcon(item.status)}</span>
-                <span className="sid">{item.studentId}</span>
-                <span className="sname">{item.name}</span>
-                <span className="stotal">{item.status === 'graded' ? fmt(item.total) : statusText(item.status)}</span>
-                {gradeState.runPending.includes(item.studentId) ? (
-                  <span className="edited" title="这是上一轮的结果，本轮还没重改">
-                    ⟳
+            {visibleStudents.map((item) => {
+              const inFlight = gradeState.inFlight.includes(item.studentId)
+              // 「待重改」只在**停下的一轮**里成立（界面规格 §4.4）；批改中这些人马上就会重判，不该标
+              const pendingRegrade =
+                (gradeState.phase === 'paused' || gradeState.phase === 'error') &&
+                gradeState.runPending.includes(item.studentId)
+              return (
+                <button
+                  key={item.studentId}
+                  className={item.studentId === selectedStudent ? 'student-row active' : 'student-row'}
+                  onClick={() => setSelectedStudent(item.studentId)}
+                  onContextMenu={(event) => {
+                    if (results === null) return
+                    event.preventDefault()
+                    setSelectedStudent(item.studentId)
+                    setStudentMenu({ studentId: item.studentId, x: event.clientX, y: event.clientY })
+                  }}
+                >
+                  <span className={`status ${item.status}`}>{studentSymbol(item.status, inFlight)}</span>
+                  <span className="sid">{item.studentId}</span>
+                  <span className="sname">{item.name}</span>
+                  <span className="stotal">
+                    {item.status === 'graded' ? fmt(item.total) : studentStatusText(item.status, inFlight)}
                   </span>
-                ) : null}
-                {item.manualTotal !== undefined || item.subs.some((sub) => sub.manual === true) ? (
-                  <span className="edited" title="有手动分">
-                    ✎
-                  </span>
-                ) : null}
-              </button>
-            ))}
+                  {pendingRegrade ? (
+                    <span className="edited" title="这是上一轮的结果，本轮还没重改">
+                      ⟳
+                    </span>
+                  ) : null}
+                  {item.manualTotal !== undefined || item.subs.some((sub) => sub.manual === true) ? (
+                    <span className="edited" title="有手动分">
+                      ✎
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
             {visibleStudents.length === 0 ? <div className="muted pad">没有符合条件的学生</div> : null}
           </div>
         </aside>
@@ -995,8 +1000,13 @@ export default function App(): JSX.Element {
               <div className="student-head">
                 <div>
                   <strong>{student.studentId}</strong> {student.name}
-                  <span className={`status ${student.status}`}> {statusIcon(student.status)} {statusText(student.status)}</span>
-                  {gradeState.runPending.includes(student.studentId) ? (
+                  <span className={`status ${student.status}`}>
+                    {' '}
+                    {studentSymbol(student.status, gradeState.inFlight.includes(student.studentId))}{' '}
+                    {studentStatusText(student.status, gradeState.inFlight.includes(student.studentId))}
+                  </span>
+                  {gradeState.runPending.includes(student.studentId) &&
+                  (gradeState.phase === 'paused' || gradeState.phase === 'error') ? (
                     <span className="badge warn" title="这是上一轮的结果，本轮还没重改">
                       待重改
                     </span>
@@ -1367,7 +1377,7 @@ function CodeAnswer(props: {
     props.result?.kind === 'code' && props.result.detail !== undefined && 'compile' in props.result.detail
       ? props.result.detail.compile.diagnostics ?? []
       : []
-  const markers = diagnostics.filter((item) => item.file === active && item.line > 0)
+  const markers = markersFor(diagnostics, active ?? null)
   const height = Math.min(560, Math.max(200, content.split(/\r?\n/).length * 19 + 18))
   return (
     <div className="code-answer">

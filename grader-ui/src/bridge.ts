@@ -127,6 +127,8 @@ export interface GradeState {
   totalCount: number
   runRemaining: number
   runPending: string[]
+  /** 本轮正在判的学号（学生行显示 `◐`；判完移出） */
+  inFlight: string[]
   doneUnits: number
   totalUnits: number
   message?: string

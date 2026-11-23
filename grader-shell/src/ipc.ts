@@ -159,6 +159,8 @@ export interface GradeState {
   runRemaining: number
   /** 本轮还没重改的学生 id（暂停时页面标「待重改」） */
   runPending: string[]
+  /** 本轮正在判的学号（学生行显示 `◐`；判完移出） */
+  inFlight: string[]
   /** 本轮已完成格数（含续批基线） */
   doneUnits: number
   /** 本轮总格数（小问 + 全部判分用例） */
