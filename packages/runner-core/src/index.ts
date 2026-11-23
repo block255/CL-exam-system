@@ -71,3 +71,12 @@ export {
   type SandboxSpec,
   type StopReason,
 } from './runner.ts'
+
+export {
+  ensureWorkspaceGranted,
+  initSandbox,
+  sandboxSpec,
+  sandboxState,
+  type InitSandboxOptions,
+  type SandboxState,
+} from './sandbox.ts'

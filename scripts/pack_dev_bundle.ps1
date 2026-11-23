@@ -7,7 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipRuntime   # 复用运行时，只换应用
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_dev_bundle.ps1 -SkipBuild     # 复用前端产物
 #
-# 包内形状（现在是这五个目录；grader 实现后再加）：
+# 包内形状（现在是这六个目录）：
 #
 #   hust-exam-dev\
 #   ├─ console\     控制台（壳 + 后端 + 页面）           ← pack_console.ps1
@@ -15,6 +15,7 @@
 #   ├─ client-debug\ 客户端 debug 版（策略面板 + 退出全屏锁定）← pack_client.ps1 -CopyTools -Edition debug
 #   ├─ server\      服务端（管理端壳 + 页面 + 后端）      ← pack_admin.ps1
 #   ├─ editor\      试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）← pack_editor.ps1
+#   ├─ grader\      判题器（壳 + 页面 + worker + MinGW/Python + runner-host）← pack_grader.ps1
 #   ├─ samples\     样卷与名单
 #   ├─ start-console.cmd
 #   └─ README.txt
@@ -58,6 +59,7 @@ $clientDir = Join-Path $OutDir 'client'
 $clientDebugDir = Join-Path $OutDir 'client-debug'
 $serverDir = Join-Path $OutDir 'server'
 $editorDir = Join-Path $OutDir 'editor'
+$graderDir = Join-Path $OutDir 'grader'
 $samplesDir = Join-Path $OutDir 'samples'
 
 $runtimeArg = @{}
@@ -71,29 +73,35 @@ Write-Host "[bundle] 目标 $OutDir"
 # 开关一律用**哈希式** splat：数组式会把 '-CopyTools' 这类字符串当成前一个参数的**值**
 # （2026-11-19 实测：`& x.ps1 @('-OutDir','p','-CopyTools')` 里 $OutDir 变成 '-OutDir'，
 #  产物写进了仓库里一个叫 `-OutDir\` 的目录，413 MB —— 是自检当场抓出来的）。
-Step '1/4 控制台（壳 + 后端 + 页面）'
+Step '1/5 控制台（壳 + 后端 + 页面）'
 & (Join-Path $PSScriptRoot 'pack_console.ps1') -OutDir $consoleDir -NoShortcut @runtimeArg
 
-Step '2/4 客户端（正常版，工具链真拷贝 —— junction 搬走会断链）'
+Step '2/5 客户端（正常版，工具链真拷贝 —— junction 搬走会断链）'
 & (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDir -CopyTools @clientArg
 
 # debug 版**总是重新构建**：前端与壳的产物是按版本编出来的，复用正常版那就是发错包
 # （自检里那条"分发版搜不到面板标记"会当场把它拦下）。代价是工具链要拷第二份（约 400 MB）。
-Step '2b/4 客户端（debug 版：策略面板 + 退出全屏锁定 + 留痕）'
+Step '2b/5 客户端（debug 版：策略面板 + 退出全屏锁定 + 留痕）'
 & (Join-Path $PSScriptRoot 'pack_client.ps1') -OutDir $clientDebugDir -CopyTools -Edition debug
 
-Step '3/4 服务端（管理端壳 + 页面 + 后端单文件）'
+Step '3/5 服务端（管理端壳 + 页面 + 后端单文件）'
 & (Join-Path $PSScriptRoot 'pack_admin.ps1') -OutDir $serverDir -NoShortcut @runtimeArg
 
 # 参考解要编译器；工具链真拷贝（junction 指回开发机，搬走就断链）
-Step '4/4 试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）'
+Step '4/5 试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）'
 $editorArgs = @{}
 if ($SkipBuild) { $editorArgs['SkipBuild'] = $true }
 & (Join-Path $PSScriptRoot 'pack_editor.ps1') -OutDir $editorDir @editorArgs
 
+# 判题器：MinGW + Python + runner-host，全部真拷贝；沙箱在包里才能起来
+Step '5/5 判题器（壳 + 页面 + 两个 worker + MinGW + Python + runner-host）'
+$graderArgs = @{}
+if ($SkipBuild) { $graderArgs['SkipBuild'] = $true }
+& (Join-Path $PSScriptRoot 'pack_grader.ps1') -OutDir $graderDir @graderArgs
+
 # ── 2. 样卷与名单 ──────────────────────────────────────
 if (-not $SkipSamples) {
-  Step '5/5 样卷与名单（让人拿到包就能跑通一场考试）'
+  Step '6/6 样卷与名单（让人拿到包就能跑通一场考试）'
   New-Item -ItemType Directory -Force -Path $samplesDir | Out-Null
   $samples = @(
     'sample-cpp-paper.json',
@@ -159,6 +167,7 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
  控制台    %LOCALAPPDATA%\hust-exam-console\   （日志）
  管理端    server\data\、server\profile\
  编辑器    editor\data\        上次打开/导出目录、窗口位置、参考解临时工作区
+ 判题器    grader\data\        判题记录、来源文件、临时工作区
  **拷走整个文件夹 = 带走数据。**
 
 试卷编辑器
@@ -167,17 +176,22 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
  它只出卷（paper.json + answer.json），不联网；老师的草稿与产物在对话框里自己选目录。
  参考解生成期望输出用的是包里自带的 MinGW（editor\resources\tools），不需要另装编译器。
 
+判题器
+----------------
+ 控制台点「判题器」；或在资源管理器里双击 grader\start-grader.cmd。
+ 打开批次包 + 答案（两份文件），复核改分后导出成绩表；数据在 grader\data\。
+ 它在本机跑学生代码，用包内的 runner-host 做 AppContainer 隔离；沙箱起不来会禁用批改。
+
 两个客户端版本
 ----------------
-  client\        正常版：行为与分发版一致，学生用这个
-  client-debug\  debug 版：从左下角的「调试」面板改策略、退出全屏锁定；
-                 它改过的卷会在交卷包里留痕（debugOverride），别拿它的成绩当真
-  两者都占 5731，**不要同时开**（控制台里那张客户端卡是二选一下拉）
+ client\        正常版：行为与分发版一致，学生用这个
+ client-debug\  debug 版：从左下角的「调试」面板改策略、退出全屏锁定；
+                它改过的卷会在交卷包里留痕（debugOverride），别拿它的成绩当真
+ 两者都占 5731，**不要同时开**（控制台里那张客户端卡是二选一下拉）
 
 这一版没有的东西（别当成坏了）
 ----------------
  · 补全 / 悬停 / 跳转：要 C/C++ 与 Python 的语言服务（clangd / pyright 已在包内），
- · 判题器（代码为零，设计已就绪）
  · 首页的「检查更新」按钮
 
 出问题看哪里
@@ -198,7 +212,8 @@ $exes = @(
   @{ Path = (Join-Path $clientDir 'HUST-Exam-Client.exe'); What = '客户端入口' },
   @{ Path = (Join-Path $clientDebugDir 'HUST-Exam-Client-Debug.exe'); What = '客户端 debug 版入口' },
   @{ Path = (Join-Path $serverDir 'runtime\HUST-Exam-Admin.exe'); What = '服务端（管理端）壳' },
-  @{ Path = (Join-Path $editorDir 'HUST-Exam-Editor.exe'); What = '试卷编辑器入口' }
+  @{ Path = (Join-Path $editorDir 'HUST-Exam-Editor.exe'); What = '试卷编辑器入口' },
+  @{ Path = (Join-Path $graderDir 'HUST-Exam-Grader.exe'); What = '判题器入口' }
 )
 foreach ($item in $exes) {
   if (-not (Test-Path -LiteralPath $item.Path)) { $fail.Add("缺少$($item.What)：$($item.Path)") }
@@ -249,6 +264,31 @@ foreach ($extra in @('resources\app\main.cjs', 'resources\app\reference-worker.m
   if (-not (Test-Path -LiteralPath $path)) { $fail.Add("编辑器包缺文件：$path") }
 }
 
+# 判题器：两个 worker / 页面 / runner-host / MinGW + Python / runner-core，工具链不能是 junction
+$graderGcc = Join-Path $graderDir 'resources\tools\mingw\bin\gcc.exe'
+if (-not (Test-Path -LiteralPath $graderGcc)) {
+  $fail.Add("判题器包里没有编译器：$graderGcc")
+} else {
+  $attrs = (Get-Item -LiteralPath (Join-Path $graderDir 'resources\tools\mingw')).Attributes
+  if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+    $fail.Add('判题器包的 tools\mingw 是目录联接（junction），搬走就断链')
+  }
+}
+foreach ($extra in @(
+    'resources\app\main.cjs',
+    'resources\app\preload.cjs',
+    'resources\app\grade-worker.mjs',
+    'resources\app\rerun-worker.mjs',
+    'resources\app\ui\index.html',
+    'resources\runner-host.exe',
+    'resources\runner-core\languages\python.json',
+    'resources\tools\python\python.exe',
+    'start-grader.cmd'
+  )) {
+  $path = Join-Path $graderDir $extra
+  if (-not (Test-Path -LiteralPath $path)) { $fail.Add("判题器包缺文件：$path") }
+}
+
 # 零本机路径：文本产物里不许出现盘符
 $textArtifacts = @(
   (Join-Path $consoleDir 'app\config.json'),
@@ -258,6 +298,8 @@ $textArtifacts = @(
   (Join-Path $serverDir 'app\server\server.mjs'),
   (Join-Path $editorDir 'start-editor.cmd'),
   (Join-Path $editorDir 'resources\app\package.json'),
+  (Join-Path $graderDir 'start-grader.cmd'),
+  (Join-Path $graderDir 'resources\app\package.json'),
   (Join-Path $OutDir 'start-console.cmd')
 )
 foreach ($file in $textArtifacts) {
@@ -283,7 +325,8 @@ $scanDirs = @(
   (Join-Path $consoleDir 'app'),
   (Join-Path $clientDir 'resources\app'),
   (Join-Path $clientDebugDir 'resources\app'),
-  (Join-Path $serverDir 'app')
+  (Join-Path $serverDir 'app'),
+  (Join-Path $graderDir 'resources\app')
 )
 foreach ($dir in $scanDirs) {
   if (-not (Test-Path -LiteralPath $dir)) { continue }
@@ -307,7 +350,7 @@ if ($fail.Count -gt 0) {
 
 # ── 5. 收尾 ────────────────────────────────────────────
 $total = 0
-foreach ($dir in @('console', 'client', 'client-debug', 'server', 'samples')) {
+foreach ($dir in @('console', 'client', 'client-debug', 'server', 'editor', 'grader', 'samples')) {
   $full = Join-Path $OutDir $dir
   if (-not (Test-Path -LiteralPath $full)) { continue }
   $sum = (Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum

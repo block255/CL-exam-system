@@ -14,13 +14,13 @@ import {
   allPacks,
   availableIds,
   configureRunnerCore,
+  initSandbox,
   loadBuiltinPacks,
   probePack,
 } from '@hust-exam/runner-core'
 import { attachApi } from './api.ts'
 import { killTrackedChildren } from './child-track.ts'
 import { DATA_ROOT, HOST, PORT as port, REPO_ROOT, RUNNER_HOST, RUNNER_HOST_IN_REPO, TOOLS_IN_REPO, TOOLS_ROOT } from './config.ts'
-import { initSandbox } from './sandbox.ts'
 
 /*
  * 退出时把不在容器里的子进程（clangd / debugpy）带走。
@@ -39,7 +39,12 @@ loadBuiltinPacks()
  * （6997 个文件约 4 秒）。宁可启动慢几秒，也不要"第一题跑在沙箱外面"。
  * 开发机上它必然失败（工作区标记，见沙箱规格 §7），那就不隔离，日志里写明。
  */
-const sandbox = await initSandbox(RUNNER_HOST, TOOLS_ROOT, RUNNER_HOST_IN_REPO || TOOLS_IN_REPO)
+const sandbox = await initSandbox({
+  hostPath: RUNNER_HOST,
+  toolsRoot: TOOLS_ROOT,
+  allowUnisolated: true,
+  inRepo: RUNNER_HOST_IN_REPO || TOOLS_IN_REPO,
+})
 
 const info: EngineInfo = {
   name: 'hust-exam-engine',

@@ -24,6 +24,7 @@ import {
   takeSingleInstance,
 } from '@hust-exam/desktop-kit'
 import { computeTotal, exportBlockers, round2 } from '@hust-exam/grader-core'
+import { initSandbox, sandboxSpec, sandboxState, type SandboxState } from '@hust-exam/runner-core'
 import type {
   AnswerFile,
   AnswerValue,
@@ -108,6 +109,8 @@ let win: BrowserWindow | null = null
 let dataRoot: DataRoot = { dir: '', fallback: false }
 let settings: GraderSettings = {}
 let windowStateFile = ''
+/** 判题器沙箱（strict）：启动时自检一次；`host: null` 时预检拦按钮、不判题 */
+let sandbox: SandboxState = { host: null, sid: null, reason: '还没自检' }
 
 let batchPath: string | null = null
 let answerPath: string | null = null
@@ -166,6 +169,10 @@ async function bootstrap(): Promise<void> {
   dataRoot = resolveDataRoot()
   settings = readSettings(dataRoot.dir)
   windowStateFile = join(dataRoot.dir, 'window-state.json')
+
+  const paths = resolveRunnerPaths()
+  sandbox = await initSandbox({ hostPath: paths.runnerHost, toolsRoot: paths.toolsRoot })
+  console.log(`[grader] 沙箱 ${sandbox.host === null ? `未启用（${sandbox.reason}）` : sandbox.reason}`)
 
   registerIpc()
   createWindow()
@@ -553,6 +560,11 @@ function registerIpc(): void {
       return { status: 'failed', message: preflight.issues.map((item) => item.message).join('；') }
     }
 
+    const sandboxForRun = sandboxSpec()
+    if (sandboxForRun === undefined) {
+      return { status: 'failed', message: `判题器沙箱未就绪：${sandboxState().reason}` }
+    }
+
     if (results === null) {
       results = assembleResults({
         batch,
@@ -631,9 +643,7 @@ function registerIpc(): void {
       ...paths,
       concurrency,
       studentIds: targets,
-      ...(process.env.HUST_EXAM_RUNNER_HOST !== undefined && process.env.HUST_EXAM_RUNNER_HOST !== ''
-        ? { sandbox: { host: process.env.HUST_EXAM_RUNNER_HOST, maxProcs: 4 } }
-        : {}),
+      sandbox: sandboxForRun,
     }
 
     const child = spawn(process.execPath, [join(__dirname, 'grade-worker.mjs')], {
@@ -781,6 +791,11 @@ function registerIpc(): void {
     const key = inputs.answer.answer.subs[request.subId]
     if (key === undefined || key.kind !== 'code') return { status: 'failed', message: '这不是一道编程题' }
 
+    const sandboxForRun = sandboxSpec()
+    if (sandboxForRun === undefined) {
+      return { status: 'failed', message: `判题器沙箱未就绪：${sandboxState().reason}` }
+    }
+
     const paths = resolveRunnerPaths()
     const job: RerunJob = {
       batchPath: batchPath ?? '',
@@ -790,9 +805,7 @@ function registerIpc(): void {
       studentId: request.studentId,
       subId: request.subId,
       ...(request.caseName !== undefined ? { caseName: request.caseName } : {}),
-      ...(process.env.HUST_EXAM_RUNNER_HOST !== undefined && process.env.HUST_EXAM_RUNNER_HOST !== ''
-        ? { sandbox: { host: process.env.HUST_EXAM_RUNNER_HOST, maxProcs: 2 } }
-        : {}),
+      sandbox: sandboxForRun,
     }
 
     return new Promise<RerunResponse>((resolvePromise) => {
@@ -1071,6 +1084,7 @@ async function preflightNow(): Promise<PreflightResult> {
       paths: resolveRunnerPaths(),
       dataRoot: dataRoot.dir,
       batchId: inputs.batch.meta.batchId,
+      sandbox,
     })
   } catch (error) {
     return {
@@ -1257,14 +1271,26 @@ function rememberRecent(pair: RecentPair): void {
   writeSettings(dataRoot.dir, settings)
 }
 
-function resolveRunnerPaths(): { toolsRoot: string; languagesDir: string; runtimeDir: string; installRoot: string } {
+function resolveRunnerPaths(): {
+  toolsRoot: string
+  languagesDir: string
+  runtimeDir: string
+  installRoot: string
+  runnerHost: string
+} {
   const toolsRoot = process.env.HUST_EXAM_TOOLS ?? join(process.resourcesPath, 'tools')
   const runnerCore = process.env.HUST_EXAM_GRADER_RUNNER_CORE ?? join(process.resourcesPath, 'runner-core')
+  const runnerHost =
+    process.env.HUST_EXAM_RUNNER_HOST ??
+    (app.isPackaged
+      ? join(process.resourcesPath, 'runner-host.exe')
+      : join(app.getAppPath(), 'resources', 'runner-host.exe'))
   return {
     toolsRoot,
     languagesDir: join(runnerCore, 'languages'),
     runtimeDir: join(runnerCore, 'runtime'),
     installRoot: join(toolsRoot, '..'),
+    runnerHost,
   }
 }
 

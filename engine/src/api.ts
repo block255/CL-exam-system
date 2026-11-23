@@ -37,7 +37,6 @@ import {
 } from '@hust-exam/shared'
 import { startDebug, type DebugSession } from './debug.ts'
 import { LspSlot } from './lsp/index.ts'
-import { ensureWorkspaceGranted, sandboxSpec } from './sandbox.ts'
 import { teardownSession } from './teardown.ts'
 import type { LspSession } from './lsp/server.ts'
 import {
@@ -45,6 +44,7 @@ import {
   compileQuestion,
   DEFAULT_MEMORY_LIMIT_MB,
   DEFAULT_TIMEOUT_MS,
+  ensureWorkspaceGranted,
   envWithToolchain,
   getPack,
   materializeWorkspace,
@@ -53,6 +53,7 @@ import {
   pruneReceipts,
   readProgress,
   readSnapshot,
+  sandboxSpec,
   savePaperCache,
   saveProgress,
   saveReceipt,

@@ -17,6 +17,8 @@
 > 比较器 `compareStdout` 搬进 `packages/shared`（客户端与判题器同一份）。
 > **判题器 B-2 已完成**（2026-11-23）：中栏换 Monaco 只读（高亮、行号、编译诊断波浪线）、
 > 五个快捷键（Ctrl+S / ↑↓ / Ctrl+F / Esc / Enter，其余默认开放）。
+> **判题器 B-3 已完成**（2026-11-23）：独立绿色目录（890.5 MB）+ 进开发测试版大包（4.57 GB）+ 控制台卡片；
+> strict 沙箱（runner-host 起不来就拦批改）、worker 自己初始化沙箱、C 试用批与沙箱探针已验。
 > **客户端与试卷编辑器已于 2026-11-22 手测定版**：六批反馈全部落地；编辑器含纯模型 `editor-core`、
 > 页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存 / 导出 / 参考解生成期望输出），
 > 绿色目录（`scripts\pack_editor.ps1`）已能出，并装进大包的 `editor\`、接上控制台卡片。
@@ -24,7 +26,7 @@
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
 >
-> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261123-Monaco.md)。
+> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261123-B3交付.md)。
 
 Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引擎。
 

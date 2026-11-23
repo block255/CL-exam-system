@@ -9,9 +9,11 @@ import { dirname, join } from 'node:path'
 import {
   cleanBuild,
   compileQuestion,
+  ensureWorkspaceGranted,
   getPack,
   materializeWorkspace,
   pathsOf,
+  sandboxSpec,
   type LanguagePack,
 } from '@hust-exam/runner-core'
 import type {
@@ -24,7 +26,6 @@ import type {
 } from '@hust-exam/shared'
 import { DapClient, type DapEvent } from './dap/client.ts'
 import { startDebugpyAdapter, startGdbAdapter, type AdapterHandle } from './dap/adapters.ts'
-import { ensureWorkspaceGranted, sandboxSpec } from './sandbox.ts'
 
 export interface DebugSession {
   readonly id: string

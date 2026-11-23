@@ -56,3 +56,25 @@ test('runPreflight：语言包目录是空的 → 拦住并说明缺哪门语言
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('runPreflight：沙箱没起来 → 拦住并写明原因（不降级）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grader-preflight-sandbox-'))
+  try {
+    const result = await runPreflight({
+      answer,
+      paths: {
+        toolsRoot: join(dir, 'tools'),
+        languagesDir: join(dir, 'languages'),
+        runtimeDir: join(dir, 'runtime'),
+        installRoot: dir,
+      },
+      dataRoot: dir,
+      batchId: 'exam-1-20261123-1940',
+      sandbox: { host: null, sid: null, reason: '容器宿主起不来（测试）' },
+    })
+    assert.equal(result.ok, false)
+    assert.ok(result.issues.some((item) => item.code === 'sandbox' && /容器宿主起不来/.test(item.message)))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

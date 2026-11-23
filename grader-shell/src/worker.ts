@@ -12,7 +12,7 @@
 import { loadInputs } from './batch.ts'
 import { GradeCancelled, GradeEnvironmentError, gradeStudent } from './grade.ts'
 import type { ParentCommand, WorkerMessage } from './protocol.ts'
-import type { Runner } from '@hust-exam/runner-core'
+import { initSandbox, type Runner } from '@hust-exam/runner-core'
 
 let cancelled = false
 let started = false
@@ -34,6 +34,16 @@ process.on('message', (raw: unknown) => {
 process.on('disconnect', () => process.exit(0))
 
 async function run(job: import('./protocol.ts').GradeJob): Promise<void> {
+  // worker 是独立进程，runner-core 的沙箱状态不会从主进程继承过来；
+  // 不初始化的话 ensureWorkspaceGranted 会静默 no-op，容器读 main.c 会 Permission denied。
+  if (job.sandbox !== undefined) {
+    const state = await initSandbox({ hostPath: job.sandbox.host, toolsRoot: job.toolsRoot })
+    if (state.host === null) {
+      finish({ type: 'fatal', message: `沙箱未就绪：${state.reason}` })
+      return
+    }
+  }
+
   let loaded
   try {
     loaded = await loadInputs(job.batchPath, job.answerPath)

@@ -24,8 +24,10 @@ import {
   cleanBuild,
   compileQuestion,
   configureRunnerCore,
+  ensureWorkspaceGranted,
   envWithToolchain,
   getPack,
+  initSandbox,
   loadBuiltinPacks,
   materializeWorkspace,
   probePack,
@@ -41,6 +43,11 @@ const decoder = new TextDecoder()
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 
 export async function runRerun(job: RerunJob): Promise<RerunResult> {
+  // 重跑 worker 也是独立进程：先把沙箱状态初始化，ensureWorkspaceGranted 才不是空操作。
+  if (job.sandbox !== undefined) {
+    const state = await initSandbox({ hostPath: job.sandbox.host, toolsRoot: job.toolsRoot })
+    if (state.host === null) throw new Error(`沙箱未就绪：${state.reason}`)
+  }
   const { batch, answer } = await loadInputs(job.batchPath, job.answerPath)
   const student = batch.students.find((item) => item.studentId === job.studentId)
   if (student === undefined) throw new Error(`名单里没有学号 ${job.studentId}`)
@@ -108,6 +115,8 @@ export async function runRerun(job: RerunJob): Promise<RerunResult> {
     await rm(workDir, { recursive: true, force: true })
     await mkdir(paths.workspaceDir, { recursive: true })
     await materializeWorkspace(paths, [...materialized.values()])
+    // 与判题同一条路径：容器要读 workDir（workspace 里的 main.c）。
+    await ensureWorkspaceGranted(workDir)
     await cleanBuild(paths)
 
     const built = await compileQuestion({

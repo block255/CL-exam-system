@@ -4,7 +4,8 @@
   "groups": [
     { "id": "server", "title": "服务端", "hint": "服务程序 + 管理端窗口" },
     { "id": "client", "title": "客户端", "hint": "本机答题（桌面）" },
-    { "id": "editor", "title": "试卷编辑器", "hint": "出卷：题面、答案、隐藏用例" }
+    { "id": "editor", "title": "试卷编辑器", "hint": "出卷：题面、答案、隐藏用例" },
+    { "id": "grader", "title": "判题器", "hint": "离线改卷：读批次包 + 答案，导出成绩表" }
   ],
   "processes": [
     {
@@ -38,6 +39,14 @@
       "hint": "开窗口；出卷用。数据在它自己的 editor\\data\\ 下",
       "kind": "exe",
       "entry": "${BUNDLE}/editor/HUST-Exam-Editor.exe"
+    },
+    {
+      "id": "grader",
+      "name": "判题器",
+      "group": "grader",
+      "hint": "离线改卷：打开批次包 + 答案，复核改分后导出成绩表。数据在 grader\\data\\ 下",
+      "kind": "exe",
+      "entry": "${BUNDLE}/grader/HUST-Exam-Grader.exe"
     }
   ],
   "stack": [],

@@ -7,6 +7,7 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AnswerFile, AnswerKey } from '@hust-exam/shared'
+import type { SandboxState } from '@hust-exam/runner-core'
 import { configureRunnerCore, getPack, loadBuiltinPacks, probePack } from '@hust-exam/runner-core'
 import type { PreflightIssue, PreflightResult } from './ipc.ts'
 
@@ -22,6 +23,8 @@ export interface PreflightOptions {
   paths: PreflightPaths
   dataRoot: string
   batchId: string
+  /** strict 沙箱状态；`host: null` 时禁用批改（ADR-076，不降级） */
+  sandbox?: SandboxState
 }
 
 /** 答案里实际要判的编程语言（去重、排序）。 */
@@ -34,9 +37,14 @@ export function requiredLanguages(answer: AnswerFile): string[] {
 }
 
 export async function runPreflight(options: PreflightOptions): Promise<PreflightResult> {
-  const { answer, paths, dataRoot, batchId } = options
+  const { answer, paths, dataRoot, batchId, sandbox } = options
   const issues: PreflightIssue[] = []
   const languages = requiredLanguages(answer)
+
+  // 判题器不降级：沙箱没起来就不许开始批改（ADR-076）。
+  if (sandbox !== undefined && sandbox.host === null) {
+    issues.push({ code: 'sandbox', message: `沙箱未就绪：${sandbox.reason}` })
+  }
 
   configureRunnerCore({
     toolsRoot: paths.toolsRoot,

@@ -34,6 +34,7 @@ import {
   cleanBuild,
   compileQuestion,
   configureRunnerCore,
+  ensureWorkspaceGranted,
   envWithToolchain,
   getPack,
   loadBuiltinPacks,
@@ -315,6 +316,8 @@ async function gradeCodeSub(input: {
     await rm(workDir, { recursive: true, force: true })
     await mkdir(paths.workspaceDir, { recursive: true })
     await materializeWorkspace(paths, [...materialized.values()])
+    // 先落文件、再授 ACL：容器要读 workDir（workspace 里的 main.c）；不授时 cc1 会报 Permission denied。
+    await ensureWorkspaceGranted(workDir)
     await cleanBuild(paths)
   } catch (error) {
     throw new GradeEnvironmentError(`准备 ${paperSub.id} 工作区失败：${errorText(error)}`)
