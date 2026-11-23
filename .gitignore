@@ -21,6 +21,10 @@ admin-ui/dist/
 editor-ui/dist/
 editor-shell/dist/
 editor-shell/data/
+grader-shell/dist/
+grader-shell/data/
+grader-shell/profile/
+grader-ui/dist/
 packages/*/dist/
 
 # ── 发布产物：目录保留、内容不入库 ──────────────────
@@ -38,6 +42,7 @@ references/
 
 # ── 测试数据：样卷入库存；生成的"短时卷"与真实题目不入库 ──
 test_data/real/
+test_data/trial-batch/
 test_data/sample-quick-paper.json
 
 # ── 环境与临时文件 ─────────────────────────────────

@@ -9,6 +9,7 @@ packages:
   - editor-ui
   - editor-shell
   - grader-shell
+  - grader-ui
   - packages/*
 
 # ── 包仓库位置 ───────────────────────────────────────────────

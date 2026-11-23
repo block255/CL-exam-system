@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "判题器的执行层：读批次、跑学生代码、落盘（Electron 壳与 UI 下一步接）",
-  "main": "./src/index.ts",
+  "description": "判题器的 Electron 壳：窗口、文件对话框、起判题 worker、落盘、导出",
+  "main": "dist/main.cjs",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"
@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@hust-exam/desktop-kit": "workspace:*",
     "@hust-exam/grader-core": "workspace:*",
     "@hust-exam/runner-core": "workspace:*",
     "@hust-exam/shared": "workspace:*",
@@ -22,6 +23,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "electron": "45.2.3",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   }
 }
