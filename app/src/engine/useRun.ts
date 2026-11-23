@@ -10,6 +10,7 @@ import {
   describeExit,
   type BuildDiagnostic,
   type CaseExpect,
+  type DiffSegment,
   type ExitInfo,
   type PresetCase,
   type RunEvent,
@@ -18,7 +19,6 @@ import {
 import { engine } from './client'
 import { buildFailLine, type DiagnosticsMode } from './build-line'
 import { judgeCase, type CaseStatus, type Outcome } from './judge'
-import type { DiffSegment } from './compare'
 
 export type { CaseStatus } from './judge'
 

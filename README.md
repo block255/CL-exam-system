@@ -36,7 +36,7 @@ Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引�
 | [`packages/shared/`](packages/shared/) | 四个程序的唯一契约层（协议版本、DTO、方法名） |
 | [`packages/runner-core/`](packages/runner-core/) | 编译 / 运行 / 语言包（引擎、判题器、编辑器共用） |
 | [`packages/editor-core/`](packages/editor-core/) | 试卷编辑器的纯模型：`PaperDraft`、分数树、导出、校验、预览适配（不依赖 Electron/React） |
-| [`packages/grader-core/`](packages/grader-core/) | 判题器的纯模型：配对校验、计分（两位小数）、总分规则、结果结构（不依赖 Electron/React） |
+| [`packages/grader-core/`](packages/grader-core/) | 判题器的纯模型：配对校验、计分（两位小数）、总分规则、结果结构、复核界面的着色语义（不依赖 Electron/React） |
 | [`editor-ui/`](editor-ui/) | 试卷编辑器页面（Vite + React）：首页 / 设定页 / 三栏编辑页 / 学生视角预览 |
 | [`editor-shell/`](editor-shell/) | 试卷编辑器的 Electron 壳：窗口、文件对话框、草稿读写、关窗保护 |
 | [`packages/roster-import/`](packages/roster-import/) | 名单导入（xlsx / csv → 学生列表），管理端用 |

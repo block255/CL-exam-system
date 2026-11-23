@@ -244,9 +244,15 @@ input:focus, select:focus { border-color: #0e639c; }
 .choices { display: flex; flex-direction: column; gap: 4px; }
 .choice { display: flex; gap: 8px; padding: 3px 0; }
 .choice.chosen { color: #dcdcaa; }
+.choice.right { color: #89d185; }
+.choice.wrong { color: #f48771; }
 .mark { width: 14px; }
 .blanks { display: flex; flex-direction: column; gap: 4px; }
 .blank { display: flex; gap: 12px; align-items: center; }
+.blank-value { font-family: 'Cascadia Code', Consolas, monospace; }
+.blank-value.right { color: #89d185; }
+.blank-value.wrong { color: #f48771; }
+.sub-answer h3 .muted { margin-left: 8px; font-size: 11px; font-weight: 400; }
 .tabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
 .tab { padding: 2px 8px; font-size: 12px; border-radius: 4px 4px 0 0; }
 .tab.active { background: #1b1b1b; border-color: #555; }
@@ -270,6 +276,11 @@ input:focus, select:focus { border-color: #0e639c; }
 .verdict.wrong, .verdict.error, .verdict.compile-error { color: #f48771; }
 .verdict.unanswered { color: #8a8a8a; }
 .result-body { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.choice-summary { gap: 2px; }
+.choice-line { font-variant-numeric: tabular-nums; }
+.choice-line.right { color: #89d185; }
+.choice-line.partial { color: #e2c08d; }
+.choice-line.wrong { color: #f48771; }
 .blank-line { display: grid; grid-template-columns: 46px minmax(0, 1fr) minmax(0, 1fr) 90px; gap: 6px; align-items: center; }
 .blank-line.ok span:last-child { color: #89d185; }
 .blank-line.bad span:last-child { color: #f48771; }
@@ -279,7 +290,47 @@ input:focus, select:focus { border-color: #0e639c; }
 .case-verdict { font-size: 11px; }
 .case-verdict.pass { color: #89d185; }
 .case-verdict.fail, .case-verdict.crash, .case-verdict.mem, .case-verdict.killed, .case-verdict.timeout, .case-verdict.error { color: #f48771; }
-.case-preview pre { margin: 3px 0; background: #1b1b1b; padding: 4px 6px; border-radius: 3px; white-space: pre-wrap; }
+
+/* 编译行：可展开诊断（默认收起） */
+.compile { display: flex; flex-direction: column; gap: 4px; }
+.compile-toggle {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #d4d4d4;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.compile-toggle.plain, .compile-toggle:disabled { color: #8a8a8a; cursor: default; }
+.compile-caret { margin-left: 6px; color: #8a8a8a; }
+.compile-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 0 2px 8px; border-left: 2px solid #333; }
+.compile-row { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 2.2fr); gap: 6px; font-size: 11.5px; line-height: 1.45; }
+.compile-where { color: #9cdcfe; font-family: 'Cascadia Code', Consolas, monospace; overflow-wrap: anywhere; }
+.compile-label { font-size: 11px; }
+.compile-row.error .compile-label { color: #f48771; }
+.compile-row.warning .compile-label { color: #e2c08d; }
+.compile-row.note .compile-label { color: #8a8a8a; }
+
+/* 用例明细：标签独占一行，内容可缩字号、超限滚动 */
+.case-detail { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 6px; }
+.case-detail-block { display: flex; flex-direction: column; gap: 3px; }
+.case-detail-label { font-size: 11px; color: #8a8a8a; }
+.case-block {
+  margin: 0;
+  padding: 4px 6px;
+  background: #1b1b1b;
+  border: 1px solid #333;
+  border-radius: 3px;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  line-height: 1.45;
+}
+.diff-miss { background: #1f4d2e; color: #b8e8c4; border-radius: 2px; }
+.diff-extra { background: #5c1f1f; color: #ffc9c9; border-radius: 2px; }
 .right-note { margin-top: 12px; font-size: 11px; line-height: 1.5; }
 
 .bottombar {

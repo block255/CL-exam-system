@@ -1,7 +1,7 @@
 /** 预设用例表：每组一行摘要，展开看输入与**色块标出的差异** */
 import { useState } from 'react'
+import type { DiffSegment } from '@hust-exam/shared'
 import type { CaseResult, CaseStatus } from '../engine/useRun'
-import type { DiffSegment } from '../engine/compare'
 import { usePolicy } from '../policy/policy'
 
 const STATUS_MARK: Record<CaseStatus, string> = {

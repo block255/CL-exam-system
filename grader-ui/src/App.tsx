@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
-import type {
-  AnswerValue,
-  ContentBlock,
-  Paper,
-  Question,
-  ResultsFile,
-  Section,
-  StudentResult,
-  SubQuestion,
-  SubResult,
+import {
+  compareStdout,
+  type AnswerValue,
+  type CaseResult,
+  type CodeDetail,
+  type ContentBlock,
+  type DiffSegment,
+  type Paper,
+  type Question,
+  type ResultsFile,
+  type Section,
+  type StudentResult,
+  type SubQuestion,
+  type SubResult,
 } from '@hust-exam/shared'
-import { exportBlockers } from '@hust-exam/grader-core'
+import { blankMark, choiceMark, choiceTone, diagnosticRow, exportBlockers } from '@hust-exam/grader-core'
+import { FitBlock } from './FitBlock'
 import {
   graderApi,
   type AppInfo,
@@ -122,14 +127,22 @@ function questionMax(question: Question): number {
   return question.subs.reduce((sum, sub) => sum + sub.score, 0)
 }
 
-/** 选择题：把正确下标附上选项原文（右栏"正确 [B] · char"）。 */
-function choiceText(sub: SubQuestion, indices: number[]): string {
-  const options = sub.answer.kind === 'choice' ? sub.answer.options : []
-  const text = indices
-    .map((index) => options[index])
-    .filter((value): value is string => typeof value === 'string' && value !== '')
-    .join(' / ')
-  return text === '' ? '' : ` · ${text}`
+/** 选择题下标 → 选项字母（`[1,3]` → `B, D`；空集合显示 `—`）。 */
+function letters(indices: number[]): string {
+  return indices.map((index) => String.fromCharCode(65 + index)).join(', ') || '—'
+}
+
+/** 差异分段：期望侧缺的标绿、实际侧多的标红；其余原样。 */
+function renderSegments(segments: DiffSegment[]): JSX.Element[] {
+  return segments.map((segment, index) =>
+    segment.kind === 'same' ? (
+      <span key={index}>{segment.text}</span>
+    ) : (
+      <span key={index} className={segment.kind === 'missing' ? 'diff-miss' : 'diff-extra'}>
+        {segment.text}
+      </span>
+    ),
+  )
 }
 
 function contentOf(blocks: ContentBlock[]): JSX.Element {
@@ -942,6 +955,7 @@ export default function App(): JSX.Element {
                           sub={sub}
                           index={index}
                           detail={detail}
+                          result={student.subs.find((item) => item.subId === sub.id)}
                           codeTab={codeTab[sub.id]}
                           onCodeTab={(path) => setCodeTab((prev) => ({ ...prev, [sub.id]: path }))}
                         />
@@ -1015,15 +1029,7 @@ export default function App(): JSX.Element {
                   gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
                 }`
               : gradeState.phase === 'done'
-                ? `已批完 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0} · 平均 ${
-                    results !== null && results.gradedCount > 0
-                      ? fmt(
-                          results.students
-                            .filter((item) => item.status === 'graded')
-                            .reduce((sum, item) => sum + item.total, 0) / results.gradedCount,
-                        )
-                      : '—'
-                  }`
+                ? `已批完 ${results?.gradedCount ?? 0}/${results?.studentCount ?? 0}`
                 : gradeState.phase === 'error'
                   ? `判题环境异常：${gradeState.message ?? ''}${
                       gradeState.runRemaining > 0 ? ` · 还剩 ${gradeState.runRemaining} 人` : ''
@@ -1138,23 +1144,28 @@ function SubAnswer(props: {
   sub: SubQuestion
   index: number
   detail: StudentDetail | null
+  result: SubResult | undefined
   codeTab: string | undefined
   onCodeTab: (path: string) => void
 }): JSX.Element {
-  const { sub, detail } = props
+  const { sub, detail, result } = props
   const value = answerOf(detail, sub.id)
+  const max = result?.max ?? sub.score
   return (
     <section className="sub-answer">
       <h3>
-        ({props.index + 1}) {kindText(sub.answer.kind)} · {sub.score.toFixed(2)} 分
+        ({props.index + 1}) {kindText(sub.answer.kind)} · {result === undefined ? '—' : fmt(result.score)} / {fmt(max)}
+        {result?.verdict === 'unanswered' ? <span className="muted">未作答</span> : null}
       </h3>
       {sub.prompt !== undefined ? <p className="muted">{sub.prompt}</p> : null}
       {sub.answer.kind === 'choice' ? (
         <div className="choices">
           {sub.answer.options.map((option, index) => {
             const chosen = value?.kind === 'choice' && value.value.includes(index)
+            const mark = choiceMark(result, index)
+            const classes = ['choice', chosen ? 'chosen' : '', mark === 'none' ? '' : mark].filter(Boolean).join(' ')
             return (
-              <div key={index} className={chosen ? 'choice chosen' : 'choice'}>
+              <div key={index} className={classes}>
                 <span className="mark">{chosen ? '●' : '○'}</span>
                 <span>
                   {String.fromCharCode(65 + index)}. {option}
@@ -1168,10 +1179,14 @@ function SubAnswer(props: {
         <div className="blanks">
           {Array.from({ length: sub.answer.blanks }, (_, index) => {
             const text = value?.kind === 'blank' ? value.value[index] ?? '' : ''
+            const mark = blankMark(result, index)
+            const classes = ['blank-value', text === '' ? 'muted' : '', mark === 'none' ? '' : mark]
+              .filter(Boolean)
+              .join(' ')
             return (
               <div className="blank" key={index}>
                 <span className="muted">空 {index + 1}</span>
-                <span className={text === '' ? 'muted' : ''}>{text === '' ? '（未填）' : text}</span>
+                <span className={classes}>{text === '' ? '（未填）' : text}</span>
               </div>
             )
           })}
@@ -1214,6 +1229,77 @@ function CodeAnswer(props: {
           ))}
         </pre>
       ) : null}
+    </div>
+  )
+}
+
+/** 编译行：有诊断时可点开，最多列 20 条（记录里就存这么多）。 */
+function CompileLine({ compile }: { compile: CodeDetail['compile'] }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const items = compile.diagnostics ?? []
+  const expandable = compile.diagnosticCount > 0
+  return (
+    <div className="compile">
+      <button
+        type="button"
+        className={expandable ? 'compile-toggle' : 'compile-toggle plain'}
+        disabled={!expandable}
+        onClick={() => setOpen((value) => !value)}
+        title={expandable ? '展开 / 收起编译诊断' : undefined}
+      >
+        编译 {compile.ok ? '✓' : '✗'} {compile.durationMs} ms · {compile.diagnosticCount} 条诊断
+        {expandable ? <span className="compile-caret">{open ? '▾' : '▸'}</span> : null}
+      </button>
+      {open ? (
+        <div className="compile-list">
+          {items.length === 0 ? <div className="muted">这条记录没有诊断明细</div> : null}
+          {items.map((item, index) => {
+            const row = diagnosticRow(item)
+            return (
+              <div className={`compile-row ${row.severity}`} key={index}>
+                <span className="compile-where">{row.where}</span>
+                <span className="compile-label">{row.label}</span>
+                <span>{item.message}</span>
+              </div>
+            )
+          })}
+          {compile.diagnosticCount > items.length && items.length > 0 ? (
+            <div className="muted">
+              共 {compile.diagnosticCount} 条，这里显示 {items.length} 条；要看全部用「重跑本题」
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** 一条不过的用例：期望 / 实际各一块，标签独占一行，长输出缩字号 + 滚动。 */
+function CaseDetail({ item }: { item: CaseResult }): JSX.Element {
+  const expected = item.expectedPreview
+  const actual = item.actualPreview
+  // 超时/崩溃的实际输出是半截的，做差异只会误导；只对 fail 标色块。
+  // `actualPreview` 缺失 = 实际输出是空串（判题器不存空字段），按空的参与差异。
+  const diff =
+    item.verdict === 'fail' && expected !== undefined ? compareStdout(expected, actual ?? '') : null
+  // 空的要写明白，否则空串在块里看起来像"没渲染出来"
+  const expectedText = expected === undefined || expected === '' ? '（空）' : expected
+  const actualText = actual === undefined || actual === '' ? '（无输出）' : actual
+  return (
+    <div className="case-detail">
+      <div className="case-detail-block">
+        <span className="case-detail-label">期望</span>
+        <FitBlock className="case-block" text={expectedText}>
+          {diff !== null && expected !== undefined ? renderSegments(diff.expected) : expectedText}
+        </FitBlock>
+      </div>
+      <div className="case-detail-block">
+        <span className="case-detail-label">实际</span>
+        <FitBlock className="case-block" text={actualText}>
+          {diff !== null && actual !== undefined ? renderSegments(diff.actual) : actualText}
+        </FitBlock>
+      </div>
+      {item.label !== undefined ? <span className="muted">{item.label}</span> : null}
     </div>
   )
 }
@@ -1261,12 +1347,9 @@ function SubResultCard(props: {
         </button>
       </div>
       {result.kind === 'choice' && result.detail !== undefined && 'chosen' in result.detail ? (
-        <div className="result-body">
-          <div>学生选 [{result.detail.chosen.map((index) => String.fromCharCode(65 + index)).join(', ') || '—'}]</div>
-          <div>
-            正确 [{result.detail.correct.map((index) => String.fromCharCode(65 + index)).join(', ')}]
-            {choiceText(props.sub, result.detail.correct)}
-          </div>
+        <div className="result-body choice-summary">
+          <div className={`choice-line ${choiceTone(result)}`}>学生选 [{letters(result.detail.chosen)}]</div>
+          <div className="choice-line right">正确 [{letters(result.detail.correct)}]</div>
         </div>
       ) : null}
       {result.kind === 'blank' && result.detail !== undefined && 'blanks' in result.detail ? (
@@ -1285,9 +1368,7 @@ function SubResultCard(props: {
       ) : null}
       {code !== null ? (
         <div className="result-body">
-          <div className="muted">
-            编译 {code.compile.ok ? '✓' : '✗'} {code.compile.durationMs} ms · {code.compile.diagnosticCount} 条诊断
-          </div>
+          <CompileLine compile={code.compile} />
           <div className="cases">
             {code.cases.map((item) => (
               <div className="case" key={item.name}>
@@ -1307,13 +1388,7 @@ function SubResultCard(props: {
                     重跑
                   </button>
                 </div>
-                {item.verdict !== 'pass' ? (
-                  <div className="case-preview">
-                    <pre>期望：{item.expectedPreview ?? '（空）'}</pre>
-                    <pre>实际：{item.actualPreview ?? '（无输出）'}</pre>
-                    {item.label !== undefined ? <span className="muted">{item.label}</span> : null}
-                  </div>
-                ) : null}
+                {item.verdict !== 'pass' ? <CaseDetail item={item} /> : null}
               </div>
             ))}
           </div>

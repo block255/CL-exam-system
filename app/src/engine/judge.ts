@@ -10,8 +10,7 @@
  * 崩溃码用 `describeExit` 判：`0xC0000000–0xC0000FFF` 与断点、C++ 异常；
  * 普通非零退出码（包括 `abort` 常见的 3）不算崩溃。
  */
-import { describeExit, type CaseExpect, type StopReason } from '@hust-exam/shared'
-import { compareStdout, type DiffSegment } from './compare.ts'
+import { compareStdout, describeExit, type CaseExpect, type DiffSegment, type StopReason } from '@hust-exam/shared'
 
 export type CaseStatus = 'pending' | 'running' | 'pass' | 'diff' | 'timeout' | 'crash' | 'build-failed'
 

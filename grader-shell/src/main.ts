@@ -4,7 +4,7 @@
  * 产品逻辑（怎么判）在 `grade.ts` / `worker.ts` / `grader-core`；这里只做
  * "把两份文件拿进来、把结果送到页面、把页面上的改分写回盘"。
  */
-import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type OpenDialogReturnValue } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type OpenDialogOptions, type OpenDialogReturnValue } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync } from 'node:fs'
@@ -229,6 +229,33 @@ function createWindow(): void {
   // 不在页面上开新窗口、也不让拖放/链接把窗口导航走（拖进来的文件不是入口）
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
+
+  // 右键菜单：Electron 默认不给菜单，自己搭一份。
+  // 判题器**不防复制**（老师要把代码/输出贴进申诉回复），所以只读区也给「复制 / 全选」。
+  win.webContents.on('context-menu', (_event, params) => {
+    const target = win
+    if (target === null || target.isDestroyed()) return
+    if (params.isEditable) {
+      Menu.buildFromTemplate([
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { type: 'separator' },
+        { role: 'selectAll', label: '全选' },
+      ]).popup({ window: target })
+      return
+    }
+    if (params.selectionText.trim() !== '') {
+      Menu.buildFromTemplate([
+        { role: 'copy', label: '复制' },
+        { type: 'separator' },
+        { role: 'selectAll', label: '全选' },
+      ]).popup({ window: target })
+    }
+  })
 
   const devUrl = process.env.HUST_EXAM_GRADER_DEV_URL
   if (devUrl !== undefined && devUrl !== '') {

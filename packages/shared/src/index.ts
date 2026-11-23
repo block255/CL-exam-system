@@ -1407,6 +1407,136 @@ export function stdoutMatches(expected: string, actual: string): boolean {
   return normalizeStdout(expected) === normalizeStdout(actual)
 }
 
+// ── 输出差异分段（客户端与判题器共用）──────────────────────
+
+/**
+ * 用例的差异提示：**不用文字描述**，改成分段的色块——
+ * 期望侧缺的标绿（`missing`）、实际侧多的标红（`extra`）。
+ * 空格看不见，所以渲染时换成不断行空格，靠背景色变成色块。
+ *
+ * 客户端「运行测试」与判题器「复核」用的是这一份；归一化走上面的 `normalizeStdout`，
+ * 三处（判题 / 客户端预览 / 复核）口径永远一致。
+ */
+export type DiffKind = 'same' | 'extra' | 'missing'
+
+export interface DiffSegment {
+  text: string
+  kind: DiffKind
+}
+
+export interface DiffResult {
+  same: boolean
+  /** 期望侧：`missing` 段要标绿（实际输出里没有） */
+  expected: DiffSegment[]
+  /** 实际侧：`extra` 段要标红（期望输出里没有） */
+  actual: DiffSegment[]
+}
+
+/** 单侧最多渲染这么多字符，防止一屏塞进几万个 DOM 节点 */
+const DIFF_MAX_RENDER_CHARS = 4000
+
+function pushDiffSegment(target: DiffSegment[], text: string, kind: DiffKind): void {
+  if (text === '') return
+  const last = target[target.length - 1]
+  if (last !== undefined && last.kind === kind) {
+    last.text += text
+    return
+  }
+  target.push({ text, kind })
+}
+
+function clipDiffSegments(segments: DiffSegment[]): DiffSegment[] {
+  let budget = DIFF_MAX_RENDER_CHARS
+  const out: DiffSegment[] = []
+  for (const seg of segments) {
+    if (budget <= 0) {
+      pushDiffSegment(out, '\n…（输出过长，已截断）', 'same')
+      break
+    }
+    if (seg.text.length <= budget) {
+      pushDiffSegment(out, seg.text, seg.kind)
+      budget -= seg.text.length
+    } else {
+      pushDiffSegment(out, seg.text.slice(0, budget), seg.kind)
+      pushDiffSegment(out, '\n…（输出过长，已截断）', 'same')
+      budget = 0
+    }
+  }
+  return out
+}
+
+/** 逐行做公共前后缀比对；只给复核/预览提示，**不判分**（判分走 `stdoutMatches`）。 */
+export function compareStdout(expectedRaw: string, actualRaw: string): DiffResult {
+  const expected = normalizeStdout(expectedRaw)
+  const actual = normalizeStdout(actualRaw)
+
+  if (expected === actual) {
+    return {
+      same: true,
+      expected: [{ text: expected, kind: 'same' }],
+      actual: [{ text: actual, kind: 'same' }],
+    }
+  }
+
+  const expLines = expected.split('\n')
+  const actLines = actual.split('\n')
+  const lineCount = Math.max(expLines.length, actLines.length)
+
+  const expectedSegs: DiffSegment[] = []
+  const actualSegs: DiffSegment[] = []
+
+  for (let i = 0; i < lineCount; i++) {
+    const e = expLines[i]
+    const a = actLines[i]
+    const eol = i < lineCount - 1 ? '\n' : ''
+
+    if (e === undefined) {
+      pushDiffSegment(actualSegs, `${a ?? ''}${eol}`, 'extra')
+      continue
+    }
+    if (a === undefined) {
+      pushDiffSegment(expectedSegs, `${e}${eol}`, 'missing')
+      continue
+    }
+
+    // 行内：公共前缀 + 公共后缀，中间那段就是差异
+    let prefix = 0
+    while (prefix < e.length && prefix < a.length && e[prefix] === a[prefix]) prefix += 1
+
+    let suffix = 0
+    while (
+      suffix < e.length - prefix &&
+      suffix < a.length - prefix &&
+      e[e.length - 1 - suffix] === a[a.length - 1 - suffix]
+    ) {
+      suffix += 1
+    }
+
+    const eMid = e.slice(prefix, e.length - suffix)
+    const aMid = a.slice(prefix, a.length - suffix)
+
+    pushDiffSegment(expectedSegs, e.slice(0, prefix), 'same')
+    pushDiffSegment(expectedSegs, eMid, 'missing')
+    pushDiffSegment(expectedSegs, e.slice(e.length - suffix) + eol, 'same')
+
+    pushDiffSegment(actualSegs, a.slice(0, prefix), 'same')
+    pushDiffSegment(actualSegs, aMid, 'extra')
+    pushDiffSegment(actualSegs, a.slice(a.length - suffix) + eol, 'same')
+
+    // 两边都空但确实有差异（例如整行只有空白）：用换行把位置标出来
+    if (eMid === '' && aMid === '') {
+      pushDiffSegment(expectedSegs, eol, 'same')
+    }
+  }
+
+  return {
+    same: false,
+    expected: clipDiffSegments(expectedSegs.length > 0 ? expectedSegs : [{ text: '（无输出）', kind: 'same' }]),
+    actual: clipDiffSegments(actualSegs.length > 0 ? actualSegs : [{ text: '（无输出）', kind: 'same' }]),
+  }
+}
+
+
 /** 填空单值归一化。 */
 export function normalizeBlank(value: string, rules: readonly BlankNormalize[] = ['trim']): string {
   let out = value
