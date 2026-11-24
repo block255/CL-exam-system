@@ -103,7 +103,6 @@ export default function App(): React.ReactElement {
           <button type="button" className="ghost" onClick={() => setNetOpen(true)}>
             本机网卡 IP 列表
           </button>
-          <span className="netbar-hint">学生机安装客户端时填 ★ 推荐的那条</span>
         </div>
       )}
 
@@ -158,9 +157,6 @@ export default function App(): React.ReactElement {
               <dt>本场目录</dt>
               <dd className="mono small">{snap?.sourceDir ?? '新场次还没建（按「准备开始考试」时建）'}</dd>
             </dl>
-            <p className="hint muted">
-              没有设置页：端口 / 上传上限 / 错峰这些都不是现场该改的，改了学生机地址要跟着改。
-            </p>
             <div className="modalFoot">
               <button type="button" className="btn" onClick={() => setAbout(false)}>
                 关闭
