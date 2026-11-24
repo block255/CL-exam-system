@@ -203,7 +203,7 @@ Copy-Item -LiteralPath $rhExe -Destination (Join-Path $OutDir 'resources\runner-
 if ($CopyTools) {
   Step '给工具链授权（容器身份只读）'
   try {
-    $sid = (& (Join-Path $OutDir 'resources\runner-host.exe') --print-sid 2>$null) -join ''
+    $sid = (& (Join-Path $OutDir 'resources\runner-host.exe') --print-sid --create 2>$null) -join ''
     $sid = $sid.Trim()
     if ($sid -notmatch '^S-1-15-2-') { throw "算不出容器身份 SID（拿到「$sid」）" }
     & icacls.exe (Join-Path $toolsOut 'mingw') /grant "*${sid}:(OI)(CI)RX" /T /C | Out-Null

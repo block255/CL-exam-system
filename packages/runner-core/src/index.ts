@@ -63,6 +63,7 @@ export {
 
 export {
   compileQuestion,
+  hostFailureFrom,
   parseDiagnostics,
   resolveCompileSet,
   type BuildResult,
@@ -81,6 +82,7 @@ export {
 export {
   ensureWorkspaceGranted,
   initSandbox,
+  probeContainerTemp,
   sandboxSpec,
   sandboxState,
   type InitSandboxOptions,

@@ -35,8 +35,9 @@ configureRunnerCore({ toolsRoot: TOOLS_ROOT, dataRoot: DATA_ROOT, installRoot: R
 loadBuiltinPacks()
 
 /*
- * 容器自检放在监听之前：它要跑一次 `runner-host --print-sid`、首次还要给工具链授权
+ * 容器自检放在监听之前：它要跑一次 `runner-host --print-sid --create`、首次还要给工具链授权
  * （6997 个文件约 4 秒）。宁可启动慢几秒，也不要"第一题跑在沙箱外面"。
+ * `--create` 只在这里（以及判题器预检）出现：profile 建一次，之后所有子进程只 derive。
  * 开发机上它必然失败（工作区标记，见沙箱规格 §7），那就不隔离，日志里写明。
  */
 const sandbox = await initSandbox({

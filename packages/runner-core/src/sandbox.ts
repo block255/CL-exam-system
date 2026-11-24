@@ -14,11 +14,15 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { SandboxSpec } from './runner.ts'
 
 const run = promisify(execFile)
+
+/** AppContainer 里跑什么来验 TEMP 可写：cmd 是系统目录里的，容器默认可读可执行。 */
+const PROBE_CMD = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
 
 export interface SandboxState {
   /** `runner-host.exe` 路径；`null` = 本次不隔离 */
@@ -27,6 +31,12 @@ export interface SandboxState {
   sid: string | null
   /** 给人看的一句话：开了还是为什么没开 */
   reason: string
+  /**
+   * "容器写自己的 TEMP"探针结果（只在调用方要了 `probeTemp` 时有）：
+   * 编译器的临时文件就写 `AC\Temp`，那个目录没有容器 SID 的写权限时，
+   * gcc 会报 `Cannot create temporary file ... Permission denied`，用例则起不来进程。
+   */
+  temp?: { ok: boolean; reason?: string }
 }
 
 export interface InitSandboxOptions {
@@ -39,6 +49,8 @@ export interface InitSandboxOptions {
   allowUnisolated?: boolean
   /** 仅 `allowUnisolated` 时有效：宿主或工具链在仓库里。 */
   inRepo?: boolean
+  /** 跑一次"容器写自己的 TEMP"探针（判题器预检要；客户端启动不必）。 */
+  probeTemp?: boolean
   /** 测试注入；默认 `process.env`。 */
   env?: NodeJS.ProcessEnv
 }
@@ -86,8 +98,10 @@ export async function initSandbox(options: InitSandboxOptions): Promise<SandboxS
 
   let sid: string
   try {
-    // 自检：这一句能出来才说明宿主能跑（.NET 运行时在、文件可执行）
-    const { stdout } = await run(options.hostPath, ['--print-sid'], { timeout: 15_000, windowsHide: true })
+    // 自检：这一句能出来才说明宿主能跑（.NET 运行时在、文件可执行）。
+    // `--create` 只在这里出现：预检时把 profile 建好（缺了才建，带跨进程互斥）；
+    // 运行期的 children 一律只带 `--exe`，runner-host 内部 derive 优先、永不 create。
+    const { stdout } = await run(options.hostPath, ['--print-sid', '--create'], { timeout: 15_000, windowsHide: true })
     sid = stdout.trim()
     if (!/^S-1-15-2-/.test(sid)) throw new Error(`不像容器身份：${sid}`)
   } catch (err) {
@@ -105,6 +119,12 @@ export async function initSandbox(options: InitSandboxOptions): Promise<SandboxS
     const detail = err instanceof Error ? err.message : String(err)
     state = { host: null, sid: null, reason: `给工具链授权失败（${detail}）` }
     return state
+  }
+
+  // 容器写不写得进自己的 TEMP：这才是运行期最容易坏、而 `--print-sid` 查不到的东西。
+  if (options.probeTemp === true) {
+    const temp = await probeContainerTemp(options.hostPath)
+    state = temp.ok ? { ...state, temp } : { ...state, temp, reason: `已启用（${sid}），但容器写不了自己的 TEMP` }
   }
 
   return state
@@ -168,4 +188,54 @@ async function grant(dir: string, sid: string, write: boolean, recursive = true)
     windowsHide: true,
     maxBuffer: 64 * 1024 * 1024,
   })
+}
+
+/**
+ * 预检用：**真的在容器里往 `%TEMP%` 写一个文件**再读回来。
+ *
+ * 为什么不用 `--print-sid` 代替：create 失败时 runner-host 会回退 derive，
+ * 照样打印正确 SID、退出 0——2026-11-24 那次"profile 被重建、AC\Temp 没写权限"
+ * 就是在这种"自检全绿"的情况下让 gcc 和用例子进程失败的（探针 200 次全 0 失败、
+ * 事件日志里却重建了 22 次）。这里测的是那个真正会坏的东西。
+ */
+export async function probeContainerTemp(hostPath: string): Promise<{ ok: boolean; reason?: string }> {
+  let script = ''
+  let output = ''
+  try {
+    const { stdout } = await run(hostPath, ['--print-temp', '--create'], { timeout: 20_000, windowsHide: true })
+    const dir = stdout.trim().split(/\r?\n/).pop() ?? ''
+    if (dir === '' || !existsSync(dir)) {
+      return { ok: false, reason: `--print-temp 没给出可用目录（${stdout.trim() === '' ? '无输出' : stdout.trim()}）` }
+    }
+
+    script = join(dir, 'hust-exam-probe.cmd')
+    output = join(dir, 'hust-exam-probe.txt')
+    // 用 `%~dp0`（脚本所在目录）而不是把绝对路径写进 .cmd：
+    // 用户名里带中文时，cmd 按 GBK 读 UTF-8 脚本会把路径拆坏。内容保持纯 ASCII。
+    await writeFile(script, 'echo ok> "%~dp0hust-exam-probe.txt"\r\n', 'utf8')
+    await rm(output, { force: true })
+
+    await run(hostPath, ['--exe', PROBE_CMD, '--cwd', dir, '--', '/c', script], {
+      timeout: 20_000,
+      windowsHide: true,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+
+    const text = existsSync(output) ? (await readFile(output, 'utf8')).trim() : ''
+    if (text !== 'ok') {
+      return { ok: false, reason: `容器进程没能把探针文件写进自己的 TEMP（${text === '' ? '没有产出文件' : text}）` }
+    }
+    return { ok: true }
+  } catch (error) {
+    // execFile 的错误里会带 cmd 的原文（中文是 GBK，塞进界面上就是乱码）；
+    // 预检只要一句能看懂的结论 + 退出码。
+    const code = typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : undefined
+    return {
+      ok: false,
+      reason: `容器进程起不来或写不进自己的 TEMP（runner-host 退出码 ${code ?? '?'}）`,
+    }
+  } finally {
+    if (script !== '') await rm(script, { force: true }).catch(() => undefined)
+    if (output !== '') await rm(output, { force: true }).catch(() => undefined)
+  }
 }

@@ -6,12 +6,17 @@
 //
 // 契约（与 packages/runner-core/src/runner.ts 对齐）：
 //
-//   runner-host.exe --print-sid
-//       打印容器身份 SID 并退出 0（打包与引擎授权时用，不需要先建 profile）。
+//   runner-host.exe --print-sid [--create]
+//   runner-host.exe --print-temp [--create]
+//       打印容器身份 SID / 容器自己的 TEMP 目录（`%LOCALAPPDATA%\Packages\hust-exam-runner\AC\Temp`）。
+//       **只有这两个入口允许改 profile**：先 derive，derive 不到且给了 --create 才建
+//       （创建走跨进程命名互斥，避免并发 create 把 profile 删了重建）。
+//       打包脚本与预检用；不给 --create 时缺 profile 直接报错退出 2。
 //
 //   runner-host.exe --exe <path> [--cwd <dir>] [--memory-mb N] [--max-procs N] [--] [args...]
 //       在容器里跑 <path>。stdin/stdout/stderr 直通。
 //       退出码 = 学生程序的退出码；host 自己出错时 2。
+//       ★ 这条路**只 derive、永不 create**：运行期并发起几十个也不会改 profile 的注册与 ACL。
 //
 // 三个必须留着的东西（都是踩出来的）：
 //   1. 三个标准句柄必须可继承，且**确认**可继承；否则容器进程起不来
@@ -25,10 +30,17 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 internal static class RunnerHost
 {
     private const string ContainerName = "hust-exam-runner";
+    /// <summary>
+    /// 创建 profile 的跨进程互斥。只有"缺失时补建"这一条路会用；正常启动只 derive。
+    /// `Local\` 是同一登录会话，判题器与它拉起的子进程都在里面。
+    /// </summary>
+    private const string CreateMutexName = @"Local\hust-exam-runner-profile-create";
+    private const int CreateMutexTimeoutMs = 20000;
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100;
     private const uint JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008;
@@ -187,17 +199,17 @@ internal static class RunnerHost
         string cwd = null;
         int memoryMb = 0;
         int maxProcs = 0;
+        bool printSid = false;
+        bool printTemp = false;
+        bool create = false;
         int i = 0;
 
         while (i < args.Length)
         {
             string a = args[i];
-            if (a == "--print-sid")
-            {
-                IntPtr sid0 = ContainerSid();
-                Console.WriteLine(SidToString(sid0));
-                return 0;
-            }
+            if (a == "--print-sid") { printSid = true; i++; continue; }
+            if (a == "--print-temp") { printTemp = true; i++; continue; }
+            if (a == "--create") { create = true; i++; continue; }
             if (a == "--exe" && i + 1 < args.Length) { exe = args[++i]; i++; continue; }
             if (a == "--cwd" && i + 1 < args.Length) { cwd = args[++i]; i++; continue; }
             if (a == "--memory-mb" && i + 1 < args.Length) { memoryMb = int.Parse(args[++i]); i++; continue; }
@@ -206,16 +218,30 @@ internal static class RunnerHost
             break;
         }
 
+        if (printSid || printTemp)
+        {
+            IntPtr printSidValue = ContainerSid(create);
+            if (printTemp)
+            {
+                string temp = AcTempDir();
+                Directory.CreateDirectory(temp);
+                Console.WriteLine(temp);
+            }
+            if (printSid) Console.WriteLine(SidToString(printSidValue));
+            return 0;
+        }
+
         if (exe == null)
         {
-            Console.Error.WriteLine("runner-host: --exe is required (or --print-sid)");
+            Console.Error.WriteLine("runner-host: --exe is required (or --print-sid / --print-temp)");
             return 2;
         }
 
         // 父进程可能没有控制台；容器子进程会去要一个，要不到就起不来
         AllocConsole();
 
-        IntPtr sid = ContainerSid();
+        // ★ 运行期只 derive：缺 profile 就报错退出，绝不在这里重建（并发重建会打断别的编译/用例）
+        IntPtr sid = ContainerSid(false);
         IntPtr job = MakeJob(memoryMb, maxProcs);
 
         string rest = "";
@@ -294,36 +320,87 @@ internal static class RunnerHost
         Environment.Exit(2);
     }
 
-    private static IntPtr ContainerSid()
+    /// <summary>
+    /// 容器身份 SID。**derive 优先**（只读，可并发）；只有 allowCreate=true 且 derive 不到时才建。
+    /// 创建走跨进程命名互斥——并发 create 会让 Windows 把 profile 删了重建，
+    /// 那几秒里 AC\Temp 没有容器 SID 的写权限，撞上的编译/用例就白跑（2026-11-24 的坑）。
+    /// </summary>
+    private static IntPtr ContainerSid(bool allowCreate)
     {
-        // 先建：profile 不存在时它会把目录也建出来（临时文件要用）。
-        // 已存在时返回 ERROR_ALREADY_EXISTS，那就 derive 一个 SID。
-        IntPtr sid;
-        int hr = CreateAppContainerProfile(ContainerName, ContainerName, "HUST exam sandbox", IntPtr.Zero, 0, out sid);
-        if (sid == IntPtr.Zero)
+        IntPtr sid = DeriveSid();
+        if (sid != IntPtr.Zero)
         {
-            hr = DeriveAppContainerSidFromAppContainerName(ContainerName, out sid);
+            EnsureProfileDirs();
+            return sid;
         }
-        if (sid == IntPtr.Zero)
+        if (!allowCreate)
         {
-            Console.Error.WriteLine("runner-host: cannot create app container profile (hr=0x" + hr.ToString("X8") + ")");
+            Console.Error.WriteLine("runner-host: 容器 profile '" + ContainerName +
+                                    "' 不存在（运行期不现场创建；先跑预检）");
             Environment.Exit(2);
         }
-        // 系统会把 TEMP 指到 <profile>\AC\Temp；目录不在的话编译直接失败
-        // （Cannot create temporary file ... No such file or directory）
+
+        Mutex mutex = new Mutex(false, CreateMutexName);
+        bool locked = false;
+        try
+        {
+            try { locked = mutex.WaitOne(CreateMutexTimeoutMs); }
+            catch (AbandonedMutexException) { locked = true; }
+            if (!locked)
+            {
+                Console.Error.WriteLine("runner-host: 等容器 profile 创建锁超时");
+                Environment.Exit(2);
+            }
+
+            // 拿到锁再 derive 一次：可能别人刚建好
+            sid = DeriveSid();
+            int lastHr = 0;
+            for (int attempt = 1; attempt <= 3 && sid == IntPtr.Zero; attempt++)
+            {
+                if (attempt > 1) Thread.Sleep(200);
+                lastHr = CreateAppContainerProfile(ContainerName, ContainerName, "HUST exam sandbox",
+                    IntPtr.Zero, 0, out sid);
+                if (sid != IntPtr.Zero) break;
+                // 失败时 Windows 有时已经把注册建上了，derive 一次再看
+                sid = DeriveSid();
+            }
+            if (sid == IntPtr.Zero)
+            {
+                Console.Error.WriteLine("runner-host: CreateAppContainerProfile 失败 (hr=0x" + lastHr.ToString("X8") + ")");
+                Environment.Exit(2);
+            }
+        }
+        finally
+        {
+            if (locked) mutex.ReleaseMutex();
+            mutex.Dispose();
+        }
         EnsureProfileDirs();
         return sid;
+    }
+
+    private static IntPtr DeriveSid()
+    {
+        IntPtr sid;
+        DeriveAppContainerSidFromAppContainerName(ContainerName, out sid);
+        return sid;
+    }
+
+    /// <summary>容器自己的 TEMP：系统在容器里把 TMP/TEMP 指到这里，编译器的临时文件也写这里。</summary>
+    private static string AcTempDir()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(local, "Packages", ContainerName, "AC", "Temp");
     }
 
     /// <summary>确保容器 profile 的目录在（AC\Temp 缺了 gcc 就编不了）。</summary>
     private static void EnsureProfileDirs()
     {
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string ac = Path.Combine(local, "Packages", ContainerName, "AC");
+        string ac = Path.GetDirectoryName(AcTempDir());
         foreach (string sub in new string[] { "Temp", "INetCache", "INetCookies", "INetHistory" })
         {
             try { Directory.CreateDirectory(Path.Combine(ac, sub)); }
-            catch { /* 建不了就没法编译，由 gcc 的报错说话 */ }
+            catch { /* 建不了就没法编译，由预检的写探针 / gcc 的报错说话 */ }
         }
     }
 

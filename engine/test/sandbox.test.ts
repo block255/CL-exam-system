@@ -47,7 +47,7 @@ before(() => {
   mkdirSync(work, { recursive: true })
   escapePath = join(root, 'escape.txt')
 
-  const sid = String(execFileSync(host, ['--print-sid'], { encoding: 'utf8' })).trim()
+  const sid = String(execFileSync(host, ['--print-sid', '--create'], { encoding: 'utf8' })).trim()
   assert.match(sid, /^S-1-15-2-/, `容器宿主没给出合法的身份：${sid}`)
 
   const granted = spawnSync('icacls', [work, '/grant', `*${sid}:(OI)(CI)F`, '/T', '/C'], {

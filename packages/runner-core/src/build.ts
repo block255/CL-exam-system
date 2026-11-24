@@ -25,6 +25,11 @@ export interface BuildResult {
   durationMs: number
   /** 失败时给界面看的短原因（不替代 diagnostics） */
   reason?: string
+  /**
+   * 判题环境自己坏了（不是学生代码的错）：容器宿主失败、或容器里的 TEMP 不可写。
+   * 判题器遇到它必须整批停，不能记学生 0 分（`判题流程.md` §6）。
+   */
+  hostFailure?: string
   /** 给终端回显的编译命令（绝对路径已缩成相对形式，prelude 注入不显示） */
   compileLine?: string
   /** 给终端回显的运行命令 */
@@ -95,6 +100,7 @@ export async function compileQuestion(input: {
   )
   const diagnostics = parseDiagnostics(run.stderr, paths.workspaceDir)
   const ok = run.exitCode === 0 && existsSync(exePath)
+  const hostFailure = hostFailureFrom(run.stderr)
 
   // 回显用：去掉 prelude 注入（那是我们的机制，不该混进学生看到的编译命令）
   const displayArgs = [
@@ -110,9 +116,26 @@ export async function compileQuestion(input: {
     diagnostics,
     durationMs: Date.now() - started,
     reason: ok ? undefined : run.timedOut ? '编译超时' : (firstLine(run.stderr) ?? '编译失败'),
+    ...(hostFailure !== undefined ? { hostFailure } : {}),
     compileLine,
     execLine: shorten(exePath),
   }
+}
+
+/**
+ * 判题环境自己坏了（不是学生代码的错）：容器宿主失败、或容器里的 TEMP 不可写。
+ * 返回给人看的一句话；不是这类错误时 `undefined`。
+ *
+ * 为什么要在编译侧认这个：gcc 的 `Cannot create temporary file in ...\AC\Temp` 长得像
+ * 编译错误，但它说明的是"容器那几秒没有 TEMP 写权限"——记到学生头上就是静默扣分。
+ */
+export function hostFailureFrom(stderr: string): string | undefined {
+  for (const line of stderr.split(/\r?\n/)) {
+    const host = /^\s*runner-host:\s*(.+)$/.exec(line)
+    if (host !== null) return (host[1] ?? '').trim()
+    if (/Cannot create temporary file in .*\\AC\\Temp/i.test(line)) return line.trim()
+  }
+  return undefined
 }
 
 interface CaptureResult {

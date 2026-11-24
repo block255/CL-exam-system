@@ -45,6 +45,14 @@ export async function runPreflight(options: PreflightOptions): Promise<Preflight
   if (sandbox !== undefined && sandbox.host === null) {
     issues.push({ code: 'sandbox', message: `沙箱未就绪：${sandbox.reason}` })
   }
+  // 沙箱起来了也可能"容器写不了自己的 TEMP"——那是 gcc/程序起不来的直接原因，
+  // 必须在开批前实测（`--print-sid` 在 profile 被重建时也会绿，见 沙箱.md §6）。
+  if (sandbox !== undefined && sandbox.host !== null && sandbox.temp !== undefined && !sandbox.temp.ok) {
+    issues.push({
+      code: 'sandbox-temp',
+      message: `容器写不了自己的 TEMP：${sandbox.temp.reason ?? '未知原因'}`,
+    })
+  }
 
   configureRunnerCore({
     toolsRoot: paths.toolsRoot,

@@ -78,3 +78,32 @@ test('runPreflight：沙箱没起来 → 拦住并写明原因（不降级）', 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('runPreflight：容器写不了自己的 TEMP → 拦住（这不是学生的问题）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grader-preflight-temp-'))
+  try {
+    const result = await runPreflight({
+      answer,
+      paths: {
+        toolsRoot: join(dir, 'tools'),
+        languagesDir: join(dir, 'languages'),
+        runtimeDir: join(dir, 'runtime'),
+        installRoot: dir,
+      },
+      dataRoot: dir,
+      batchId: 'exam-1-20261123-1940',
+      sandbox: {
+        host: 'runner-host.exe',
+        sid: 'S-1-15-2-1',
+        reason: '已启用',
+        temp: { ok: false, reason: 'Permission denied' },
+      },
+    })
+    assert.equal(result.ok, false)
+    assert.ok(
+      result.issues.some((item) => item.code === 'sandbox-temp' && /Permission denied/.test(item.message)),
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

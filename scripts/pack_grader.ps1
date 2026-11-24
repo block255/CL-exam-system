@@ -172,7 +172,7 @@ Copy-Item -LiteralPath (Join-Path $rhCache 'runner-host.exe') -Destination $rhEx
 
 if ($outside) {
   Step '预授工具链只读 ACE（真拷贝上才做）'
-  $sid = (& $rhExe --print-sid 2>$null) -join ''
+  $sid = (& $rhExe --print-sid --create 2>$null) -join ''
   $sid = $sid.Trim()
   if ($sid -notmatch '^S-1-15-2-') { throw "算不出容器身份 SID（拿到「$sid」）" }
   & icacls.exe $toolsOut /grant "*${sid}:(OI)(CI)RX" /T /C | Out-Null

@@ -37,6 +37,7 @@ import {
   ensureWorkspaceGranted,
   envWithToolchain,
   getPack,
+  hostFailureFrom,
   loadBuiltinPacks,
   materializeWorkspace,
   probePack,
@@ -351,6 +352,11 @@ async function gradeCodeSub(input: {
     throw new GradeEnvironmentError(`编译异常：${errorText(error)}`)
   }
 
+  // 容器宿主/容器 TEMP 坏了不是学生的错：整批停，不记这个学生的分（判题流程 §6）。
+  if (built.hostFailure !== undefined) {
+    throw new GradeEnvironmentError(`判题环境异常（容器宿主）：${built.hostFailure}`)
+  }
+
   const compile = {
     ok: built.ok,
     durationMs: built.durationMs,
@@ -454,12 +460,16 @@ function runCase(
             stderr += data
           },
           onExit: (exit) => {
+            // 用例的"空输出 / exit 2"里混着一种不是学生的问题：runner-host 自己起不来。
+            // 认出来就标 error，让 gradeCodeSub 整批停，而不是记一条 fail。
+            const environment = hostFailureFrom(stderr)
             finish({
               stdout,
               stderr,
               exitCode: exit.exitCode,
               stopReason: exit.stopReason,
               durationMs: exit.durationMs,
+              ...(environment !== undefined ? { error: `容器宿主异常：${environment}` } : {}),
             })
           },
         },

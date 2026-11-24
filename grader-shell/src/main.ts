@@ -188,7 +188,9 @@ function bootstrap(): void {
  */
 async function ensureSandbox(): Promise<SandboxState> {
   const paths = resolveRunnerPaths()
-  const next = await initSandbox({ hostPath: paths.runnerHost, toolsRoot: paths.toolsRoot })
+  // probeTemp：真的在容器里往 TEMP 写个文件。`--print-sid` 在 profile 被重建时也会绿，
+  // 只有实测写才知道"容器能不能编译/起程序"（2026-11-24 的坑）。
+  const next = await initSandbox({ hostPath: paths.runnerHost, toolsRoot: paths.toolsRoot, probeTemp: true })
   console.log(`[grader] 沙箱 ${next.host === null ? `未启用（${next.reason}）` : next.reason}`)
   return next
 }
