@@ -133,6 +133,8 @@ function QuestionList({
               const marked = state.marks[question.id] === true
               const current = state.currentQuestionId === question.id
               const blockedNow = blocked.has(question.id)
+              const qtitle = question.title?.trim() ?? ''
+              const base = `第 ${no} 题${qtitle === '' ? '' : ` · ${qtitle}`}`
               return (
                 <div
                   key={question.id}
@@ -144,15 +146,16 @@ function QuestionList({
                     onClick={() => onGoto(question.id)}
                     title={
                       blockedNow
-                        ? `第 ${no} 题 · 需先完成前面的部分`
+                        ? `${base} · 需先完成前面的部分`
                         : isSectionLocked(section.id)
-                          ? `第 ${no} 题 · 已锁定（只读）`
-                          : `第 ${no} 题`
+                          ? `${base} · 已锁定（只读）`
+                          : base
                     }
                   >
                     <span className="wb-q-no">{no}</span>
                     <span className={`wb-q-dot${answered ? ' is-answered' : ''}`} />
                     {blockedNow && <span className="wb-q-lock">🔒</span>}
+                    {qtitle !== '' && <span className="wb-q-title">{qtitle}</span>}
                   </button>
                   <button
                     type="button"
