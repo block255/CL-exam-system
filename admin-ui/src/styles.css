@@ -569,7 +569,7 @@ input.wide {
 }
 
 /* ── 学生连接地址（顶栏下面一条）────────────────────────────
-   老师装机时从这里抄地址填进客户端安装器；多网卡时全部列出。 */
+   顶栏只留一个按钮，点开才是网卡列表；避免把一堆 IP 铺在界面上。 */
 
 .netbar {
   display: flex;
@@ -586,18 +586,91 @@ input.wide {
   color: var(--fg-dim, #9d9d9d);
 }
 
-.netaddr {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.netaddr .mono {
-  color: var(--fg, #d4d4d4);
-  font-size: 13px;
-}
-
 .netbar-hint {
   margin-left: auto;
   color: var(--fg-dim, #9d9d9d);
+}
+
+/* 点开后的网卡列表 */
+
+.netmodal {
+  width: min(880px, 94vw);
+}
+
+.nettable {
+  width: 100%;
+  margin: 12px 0 4px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.nettable th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, #3c3c3c);
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.nettable td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border, #3c3c3c);
+  vertical-align: middle;
+}
+
+.nettable tr.is-virtual td {
+  color: var(--fg-dim, #9d9d9d);
+}
+
+.nettable th:first-child {
+  width: 56px;
+  white-space: nowrap;
+}
+
+.netstar {
+  width: 56px;
+  color: #d7ba7d;
+  font-size: 15px;
+}
+
+/* 顶栏那个按钮要看得出来能点 */
+.netbar .ghost {
+  padding: 4px 10px;
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+  color: var(--fg, #d4d4d4);
+}
+
+.netmask {
+  color: var(--fg-dim, #9d9d9d);
+}
+
+.nettag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 11px;
+}
+
+.nethelp {
+  margin-top: 12px;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.nethelp p {
+  margin: 0 0 4px;
+}
+
+.nethelp ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.nethelp code {
+  color: var(--fg, #d4d4d4);
 }

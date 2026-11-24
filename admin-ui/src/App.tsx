@@ -21,6 +21,8 @@ export default function App(): React.ReactElement {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [about, setAbout] = useState(false)
+  /** 本机网卡 IP 列表（顶栏按钮点开）*/
+  const [netOpen, setNetOpen] = useState(false)
   /** 页内确认框。**绝不用 window.confirm**——壳里窗口不在前台时它会被吞掉（踩过）*/
   const [confirmAsk, setConfirmAsk] = useState<{ text: string; ok: () => void } | null>(null)
 
@@ -96,21 +98,12 @@ export default function App(): React.ReactElement {
         </button>
       </header>
 
-      {snap !== null && snap.network.addresses.length > 0 && (
+      {snap !== null && snap.network.cards.length > 0 && (
         <div className="netbar">
-          <span className="netbar-label">学生连接地址</span>
-          {snap.network.addresses.map((item) => {
-            const url = `http://${item.address}:${snap.network.port}`
-            return (
-              <span className="netaddr" key={item.address}>
-                <code className="mono">{url}</code>
-                <button type="button" className="ghost" onClick={() => void api.copy(url)}>
-                  复制
-                </button>
-              </span>
-            )
-          })}
-          <span className="netbar-hint">学生机不用填：局域网内自动发现</span>
+          <button type="button" className="ghost" onClick={() => setNetOpen(true)}>
+            本机网卡 IP 列表
+          </button>
+          <span className="netbar-hint">学生机安装客户端时填 ★ 推荐的那条</span>
         </div>
       )}
 
@@ -170,6 +163,71 @@ export default function App(): React.ReactElement {
             </p>
             <div className="modalFoot">
               <button type="button" className="btn" onClick={() => setAbout(false)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {netOpen && snap !== null && (
+        <div className="modalMask" onClick={() => setNetOpen(false)}>
+          <div className="modal netmodal" onClick={(e) => e.stopPropagation()}>
+            <h2>本机网卡 IP</h2>
+            <p className="hint">
+              学生客户端里的「服务器地址」填下面标 ★ 的那条。端口就是 {snap.network.port}。
+            </p>
+            <table className="nettable">
+              <thead>
+                <tr>
+                  <th>推荐</th>
+                  <th>网卡</th>
+                  <th>IP / 掩码</th>
+                  <th>学生连接地址</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {snap.network.cards.map((card) => {
+                  const url = `http://${card.address}:${snap.network.port}`
+                  return (
+                    <tr key={card.address} className={card.virtual ? 'is-virtual' : undefined}>
+                      <td className="netstar">{card.recommended ? '★' : ''}</td>
+                      <td>
+                        {card.iface}
+                        {card.virtual && <span className="nettag">虚拟网卡</span>}
+                      </td>
+                      <td className="mono">
+                        {card.address}
+                        <span className="netmask"> / {card.netmask}</span>
+                      </td>
+                      <td className="mono">{url}</td>
+                      <td>
+                        <button type="button" className="ghost" onClick={() => void api.copy(url)}>
+                          复制
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <div className="nethelp">
+              <p>怎么选：</p>
+              <ol>
+                <li>优先用 ★ 推荐的那条（私网地址、有子网掩码，且不是虚拟网卡）。</li>
+                <li>
+                  没有推荐，就选和学生机同网段的那条：学生机 <code>ipconfig</code> 看 IPv4 与掩码，
+                  前几段相同的即是。
+                </li>
+                <li>
+                  还拿不准：在一台学生机上用浏览器打开 <code>http://地址:8080/api/meta</code>，
+                  出 JSON 的就是对的。
+                </li>
+                <li>排除法：Tailscale、VMware、vEthernet、WSL 这些是虚拟网卡，不是给学生用的。</li>
+              </ol>
+            </div>
+            <div className="modalFoot">
+              <button type="button" className="btn" onClick={() => setNetOpen(false)}>
                 关闭
               </button>
             </div>

@@ -61,7 +61,17 @@ export interface Snapshot {
   } | null
   ledger: { receipts: number; empty: boolean } | null
   /** 学生该填的地址：本机 IPv4 全列（多网卡时让老师自己认）*/
-  network: { addresses: { iface: string; address: string }[]; port: number }
+  network: {
+    port: number
+    cards: {
+      iface: string
+      address: string
+      netmask: string
+      cidr: string
+      virtual: boolean
+      recommended: boolean
+    }[]
+  }
   /** 8080 / 8081 上的服务是什么状态（三态判定见 `管理端.md` §8.2）*/
   server: ServerView
 }

@@ -77,7 +77,17 @@ export interface Snapshot {
   run: RunView | null
   ledger: { receipts: number; empty: boolean } | null
   /** 学生该填的地址：本机 IPv4 全列（多网卡时让老师自己认）*/
-  network: { addresses: { iface: string; address: string }[]; port: number }
+  network: {
+    port: number
+    cards: {
+      iface: string
+      address: string
+      netmask: string
+      cidr: string
+      virtual: boolean
+      recommended: boolean
+    }[]
+  }
   server: ServerView
 }
 

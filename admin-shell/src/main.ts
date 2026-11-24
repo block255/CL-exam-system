@@ -162,21 +162,75 @@ async function currentAdminToken(): Promise<string> {
 
 // ── 快照：页面要的一切 ──────────────────────────────────
 
+interface NetworkCard {
+  iface: string
+  address: string
+  netmask: string
+  /** `192.168.1.10/24` */
+  cidr: string
+  /** 虚拟网卡（VPN / 虚拟机 / WSL …）或链路本地，一般不学生用 */
+  virtual: boolean
+  /** 界面标 ★ 的那条；没有合适的网卡时全为 false */
+  recommended: boolean
+}
+
+const VIRTUAL_IFACE = /tailscale|zerotier|vmware|virtualbox|vethernet|hyper-v|wsl|docker|loopback|npcap|tap|tun|vpn/i
+
+function isVirtualIface(name: string): boolean {
+  return VIRTUAL_IFACE.test(name)
+}
+
+/** 100.64.0.0/10（Tailscale 一类 CGNAT） */
+function isCgnat(address: string): boolean {
+  const parts = address.split('.').map(Number)
+  const a = parts[0]
+  const b = parts[1]
+  return a === 100 && b !== undefined && b >= 64 && b <= 127
+}
+
+function isPrivateV4(address: string): boolean {
+  const parts = address.split('.').map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return false
+  const [a, b] = parts
+  if (a === 10) return true
+  if (a === 192 && b === 168) return true
+  if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true
+  return false
+}
+
+function prefixOf(mask: string): number {
+  return mask
+    .split('.')
+    .map((octet) => Number(octet).toString(2).split('').filter((bit) => bit === '1').length)
+    .reduce((sum, bits) => sum + bits, 0)
+}
+
 /**
- * 学生连接地址：本机所有 IPv4（多网卡全列，含 VPN / 虚拟网卡）。
+ * 学生连接地址：本机所有 IPv4，带网卡名 / 掩码 / 是否虚拟 / 是否推荐。
  *
- * **不自动挑一个**：哪个是机房那张网卡只有老师看得出来，列出来让他自己抄。
+ * **推荐规则**：私网地址、掩码不是 /32、不是链路本地、不是虚拟网卡 —— 取第一条。
+ * 点开「本机网卡 IP 列表」才看全（界面不再把地址铺在顶栏）。
  * 端口固定 8080（管理端写 `server.json` 时就是它，见 `session.ts`）。
  */
-function networkView(): { addresses: { iface: string; address: string }[]; port: number } {
-  const addresses: { iface: string; address: string }[] = []
+function networkView(): { port: number; cards: NetworkCard[] } {
+  const cards: NetworkCard[] = []
   for (const [iface, list] of Object.entries(networkInterfaces())) {
     for (const nic of list ?? []) {
       if (nic.family !== 'IPv4' || nic.internal) continue
-      addresses.push({ iface, address: nic.address })
+      const address = nic.address
+      const netmask = nic.netmask ?? ''
+      const virtual = isVirtualIface(iface) || isCgnat(address) || address.startsWith('169.254.')
+      cards.push({ iface, address, netmask, cidr: `${address}/${prefixOf(netmask)}`, virtual, recommended: false })
     }
   }
-  return { addresses, port: 8080 }
+
+  const usable = cards.filter(
+    (card) => !card.virtual && isPrivateV4(card.address) && card.netmask !== '255.255.255.255' && card.netmask !== '',
+  )
+  if (usable.length > 0) usable[0]!.recommended = true
+
+  cards.sort((a, b) => Number(b.recommended) - Number(a.recommended) || Number(a.virtual) - Number(b.virtual))
+  return { port: 8080, cards }
 }
 
 async function snapshot(): Promise<unknown> {
