@@ -43,7 +43,10 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 
-# 版本：一次设好，vite（app/vite.config.ts）与 esbuild（desktop/build.mjs）各读一次
+# 版本号只有一个来源：desktop\package.json（写进包内 package.json，壳的 app.getVersion() 读它）
+$shellVersion = (Get-Content -LiteralPath (Join-Path $repo 'desktop\package.json') -Encoding UTF8 | ConvertFrom-Json).version
+if ([string]::IsNullOrWhiteSpace($shellVersion)) { throw 'desktop\package.json 里没有 version' }
+
 $env:HUST_EXAM_EDITION = $Edition
 $suffix = if ($Edition -eq 'debug') { '-Debug' } else { '' }
 $exeName = "HUST-Exam-Client$suffix.exe"
@@ -115,14 +118,14 @@ New-Item -ItemType Directory -Force -Path $app | Out-Null
 Step '壳的入口与预加载'
 Copy-Item -LiteralPath (Join-Path $repo 'desktop\dist\main.cjs') -Destination $app
 Copy-Item -LiteralPath (Join-Path $repo 'desktop\dist\preload.cjs') -Destination $app
-@'
+@"
 {
   "name": "hust-exam-client",
-  "version": "0.1.0",
+  "version": "$shellVersion",
   "private": true,
   "main": "main.cjs"
 }
-'@ | Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
+"@ | Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding ascii
 
 Step '前端产物 → resources\app\web'
 Copy-Dir (Join-Path $repo 'app\dist') (Join-Path $app 'web')

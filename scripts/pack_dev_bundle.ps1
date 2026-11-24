@@ -17,7 +17,7 @@
 #   ├─ editor\      试卷编辑器（壳 + 页面 + 参考解 worker + MinGW）← pack_editor.ps1
 #   ├─ grader\      判题器（壳 + 页面 + worker + MinGW/Python + runner-host）← pack_grader.ps1
 #   ├─ samples\     样卷与名单
-#   ├─ start-console.cmd
+#   ├─ 启动控制台.cmd
 #   └─ README.txt
 #
 # 三条硬约定（见 notes\design\交付形态.md）：
@@ -141,7 +141,7 @@ echo.
 pause
 exit /b 1
 '@
-$launcherPath = Join-Path $OutDir 'start-console.cmd'
+$launcherPath = Join-Path $OutDir '启动控制台.cmd'
 [IO.File]::WriteAllText($launcherPath, $launcher.Replace("`r`n", "`n").Replace("`n", "`r`n"), $enc)
 
 $readme = @'
@@ -153,7 +153,7 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
 
 怎么跑一场考试
 ----------------
- 1. 双击 start-console.cmd                 打开控制台（http://127.0.0.1:5740）
+ 1. 双击 启动控制台.cmd                 打开控制台（http://127.0.0.1:5740）
  2. 控制台里点「服务端（管理端窗口）」      会弹出管理端窗口
  3. 管理端：选卷 + 选名单（样品在 samples\）、填场次、选一个**空的文件夹**当批次包导出目录，
     然后点「发布」
@@ -300,7 +300,7 @@ $textArtifacts = @(
   (Join-Path $editorDir 'resources\app\package.json'),
   (Join-Path $graderDir 'start-grader.cmd'),
   (Join-Path $graderDir 'resources\app\package.json'),
-  (Join-Path $OutDir 'start-console.cmd')
+  (Join-Path $OutDir '启动控制台.cmd')
 )
 foreach ($file in $textArtifacts) {
   if (-not (Test-Path -LiteralPath $file)) { $fail.Add("自检要看这个文件，但它不在：$file"); continue }
@@ -362,4 +362,4 @@ foreach ($dir in @('console', 'client', 'client-debug', 'server', 'editor', 'gra
 Write-Host ("  {0,-10} {1,8} MB" -f '合计', [math]::Round($total / 1MB, 1))
 
 Write-Host "`n[bundle] 完成：$OutDir" -ForegroundColor Green
-Write-Host '[bundle] 双击 start-console.cmd 开始；搬到别的机器只认这个文件夹。' -ForegroundColor Green
+Write-Host '[bundle] 双击 启动控制台.cmd 开始；搬到别的机器只认这个文件夹。' -ForegroundColor Green
