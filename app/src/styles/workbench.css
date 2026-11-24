@@ -1401,6 +1401,17 @@
   font-size: 11px;
 }
 
+/* 锁定段（gate 已通过）：只灰，不画锁——🔒 只表示 gate 本身 */
+.wb-section-title.is-locked {
+  opacity: 0.55;
+}
+.wb-q.is-locked {
+  opacity: 0.55;
+}
+.wb-q.is-locked.is-current {
+  opacity: 0.8;
+}
+
 /* 锁定的段：编辑器只读，运行条上也要看得出来 */
 .wb-editor.is-locked .wb-editor-host {
   opacity: 0.92;

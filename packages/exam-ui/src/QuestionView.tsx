@@ -20,7 +20,7 @@ export interface QuestionViewProps {
   /** 全局题号，用于"第 N 题" */
   number: number
   answers?: AnswerView
-  /** 预览模式：控件全部禁用，且不显示"已答" */
+  /** 禁用作答控件（编辑器预览 / 考试锁定）；"已答"仍按 `answers` 显示 */
   readOnly?: boolean
   onChoose?: (subId: string, value: number[]) => void
   onFill?: (subId: string, index: number, value: string) => void
@@ -81,7 +81,7 @@ function SubView({
   onChoose?: (subId: string, value: number[]) => void
   onFill?: (subId: string, index: number, value: string) => void
 }) {
-  const answered = !readOnly && isAnswered(sub, answers)
+  const answered = isAnswered(sub, answers)
   const label = sub.prompt ?? ''
   const tag = numbered ? <span className="wb-sub-label">({index + 1})</span> : null
 

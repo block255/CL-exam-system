@@ -12,6 +12,8 @@ export type LeftView = 'questions' | 'files'
 
 /** 没有门控时的默认值（常量，避免每次都新建 Set 让子组件重渲染） */
 const EMPTY_BLOCKED: ReadonlySet<string> = new Set<string>()
+/** 没有锁定段时的默认值（同上，保持引用稳定） */
+const EMPTY_LOCKED: readonly string[] = []
 
 export interface LeftPanelProps {
   paper: Paper
@@ -28,6 +30,8 @@ export interface LeftPanelProps {
   onOpenOriginal: (path: string) => void
   /** 被未通过的 gate 挡住的题：标 🔒（点了会被路由到 gate 页，不是禁用） */
   blocked?: ReadonlySet<string>
+  /** 已锁定的区段（gate 通过后前面的段）：只灰，不画锁——🔒 只表示 gate 本身 */
+  lockedSections?: readonly string[]
   /** 草稿抽屉：`policy.drawer` 开着、且当前题的抽屉已展开，才显示"文件"那一页 */
   drawerOn?: boolean
   drawerOpen?: boolean
@@ -45,6 +49,7 @@ export default function LeftPanel({
   onCreateFile,
   onOpenOriginal,
   blocked,
+  lockedSections = EMPTY_LOCKED,
   drawerOn = false,
   drawerOpen = false,
 }: LeftPanelProps) {
@@ -81,6 +86,7 @@ export default function LeftPanel({
           onToggleMark={onToggleMark}
           progress={progress}
           blocked={blocked ?? EMPTY_BLOCKED}
+          lockedSections={lockedSections}
         />
       ) : (
         <FileList
@@ -102,6 +108,7 @@ function QuestionList({
   onToggleMark,
   progress,
   blocked,
+  lockedSections,
 }: {
   paper: Paper
   state: ExamState
@@ -109,14 +116,16 @@ function QuestionList({
   onToggleMark: (questionId: string) => void
   progress: { answered: number; total: number }
   blocked: ReadonlySet<string>
+  lockedSections: readonly string[]
 }) {
   let index = 0
+  const isSectionLocked = (sectionId: string): boolean => lockedSections.includes(sectionId)
   return (
     <>
       <div className="wb-left-body">
         {paper.sections.map((section) => (
           <div key={section.id} className="wb-section">
-            <div className="wb-section-title">{section.title}</div>
+            <div className={`wb-section-title${isSectionLocked(section.id) ? ' is-locked' : ''}`}>{section.title}</div>
             {section.questions.map((question) => {
               index += 1
               const no = index
@@ -127,13 +136,19 @@ function QuestionList({
               return (
                 <div
                   key={question.id}
-                  className={`wb-q${current ? ' is-current' : ''}${answered ? ' is-answered' : ''}${blockedNow ? ' is-blocked' : ''}`}
+                  className={`wb-q${current ? ' is-current' : ''}${answered ? ' is-answered' : ''}${blockedNow ? ' is-blocked' : ''}${isSectionLocked(section.id) ? ' is-locked' : ''}`}
                 >
                   <button
                     type="button"
                     className="wb-q-main"
                     onClick={() => onGoto(question.id)}
-                    title={blockedNow ? `第 ${no} 题 · 需先完成前面的部分` : `第 ${no} 题`}
+                    title={
+                      blockedNow
+                        ? `第 ${no} 题 · 需先完成前面的部分`
+                        : isSectionLocked(section.id)
+                          ? `第 ${no} 题 · 已锁定（只读）`
+                          : `第 ${no} 题`
+                    }
                   >
                     <span className="wb-q-no">{no}</span>
                     <span className={`wb-q-dot${answered ? ' is-answered' : ''}`} />

@@ -738,6 +738,7 @@ export default function Workbench({
             onViewChange={setLeftView}
             onGoto={routeTo}
             blocked={blockedQuestions}
+            lockedSections={gateOn ? lockedSections : undefined}
             onToggleMark={exam.toggleMark}
             onActivateFile={(subId, path) => exam.setActiveFile(subId, path)}
             onCreateFile={onCreateFile}
@@ -764,6 +765,7 @@ export default function Workbench({
                 question={question}
                 number={questionNumber}
                 answers={answerView}
+                readOnly={lockedNow}
                 onChoose={onChoose}
                 onFill={onFill}
               />
