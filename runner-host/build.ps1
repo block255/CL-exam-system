@@ -10,7 +10,7 @@
 #
 # ⚠️ 产物必须从**工作区之外**运行：工作区里的文件带 AppContainer capability 标记，
 #    从它启动的进程已经在半个容器里，再建容器进程会被拒（ACCESS_DENIED）。
-#    所以验证时要先 `Copy-Item` 到 D:\hust-exam-run\ 之类的目录再跑。
+#    所以验证时要先 `Copy-Item` 到 D:\Hust-CL-Exam-System\run\ 之类的目录再跑。
 #
 # 本文件是 .ps1，必须以 UTF-8 BOM 保存（PowerShell 5.1 靠 BOM 才按 UTF-8 读中文）。
 

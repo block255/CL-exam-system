@@ -139,17 +139,21 @@ export async function ensureWorkspaceGranted(dir: string): Promise<void> {
 }
 
 /**
- * 工具链只读授权：**校验优先**。打包脚本已经在包内 `resources\tools` 上授过
- * （`pack_client.ps1` / `pack_grader.ps1`），所以正常路径是抽样一次就返回；
- * 只有"包被 zip 解压丢了 ACL"或运行副本没授过时才补。补的时候先只给顶层加可继承的
- * ACE（7222 个文件的包实测 ~1 s），抽样仍读不到才退回 `/T`（逐个写，十几秒）。
+ * 工具链只读授权：**校验优先**。安装器在装的时候就授过（`scripts\installer\installer.nsi`），
+ * 所以正常路径是抽样一次就返回；只有"包被 zip 解压丢了 ACL"或运行副本没授过时才补。
+ * 补的时候先只给顶层加可继承的 ACE（7222 个文件的包实测 ~1 s），抽样仍读不到才退回 `/T`（逐个写，十几秒）。
+ *
+ * 补不动的典型场景：安装器提权装到 `D:\...`，目录 Owner=Administrators，普通用户只有 Modify
+ * （不含 WRITE_DAC）→ icacls 直接被拒。这条必须说人话，否则用户看到"ACL 可能被锁死"只会懵。
  */
 async function ensureToolchainGranted(dir: string, sid: string): Promise<void> {
   if (await toolchainReadable(dir, sid)) return
   await grant(dir, sid, false, false)
   if (await toolchainReadable(dir, sid)) return
   await grant(dir, sid, false, true)
-  if (!(await toolchainReadable(dir, sid))) throw new Error('授权后抽样仍读不到（工具链 ACL 可能被锁死）')
+  if (!(await toolchainReadable(dir, sid))) {
+    throw new Error('当前账户改不了安装目录的权限（它属于管理员）。请用管理员身份运行一次，或重装本程序')
+  }
 }
 
 /** 抽样：根目录 + 存在的 gcc / python，都要带这个 SID 的 ACE。 */

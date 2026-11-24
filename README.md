@@ -57,7 +57,10 @@
 > **收口口径**（2026-11-24 用户定）：软件功能终点 = 判题器导出 xlsx / csv；
 > **下一步 = 最终系统封装**（四程序独立包 / 安装包 / 签名哈希 / 版本说明），细节待定；
 > 外部部署（机房安装 / 50 台学生机 / 教务登记）不属于软件职责。
-> 详见[最新交接快照](notes/handover/会话状态快照-20261124-发布与打包.md)。
+> **四产品安装器**（2026-11-24）：四套 `Setup.exe` 已出（客户端 204.5 / 编辑器 179.8 / 判题器 180.6 / 服务端 108.3 MB），
+> 客户端 / 编辑器 / 服务端已装机验收；判题器露出"安装目录属管理员 → 普通用户改不了权限 → 沙箱授不了权"，
+> 修法已落盘待重打复验。规格见 [`notes/design/安装与更新/`](notes/design/安装与更新/安装器.md)。
+> 详见[最新交接快照](notes/handover/会话状态快照-20261124-安装器.md)。
 > **客户端与试卷编辑器已于 2026-11-22 手测定版**：六批反馈全部落地；编辑器含纯模型 `editor-core`、
 > 页面 `editor-ui`、桌面壳 `editor-shell`（打开 / 保存 / 自动保存 / 导出 / 参考解生成期望输出），
 > 绿色目录（`scripts\pack_editor.ps1`）已能出，并装进大包的 `editor\`、接上控制台卡片。
@@ -65,7 +68,7 @@
 > 语言智能（[LSP](notes/design/客户端/语言智能.md)）已实现，clangd / pyright 也随客户端打包；
 > **debug 版客户端**（调试面板 + 退出全屏锁定 + 留痕）已做完，随大包的 `client-debug\` 一起发。
 >
-> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261124-收尾.md)。
+> 规格索引：[`notes/README.md`](notes/README.md)；现行状况与下一步：[最新交接快照](notes/handover/会话状态快照-20261124-安装器.md)。
 
 Windows（Electron）与 Web（浏览器）共用同一份前端、同一个引擎。
 
@@ -118,9 +121,9 @@ pnpm.cmd --filter @hust-exam/editor-ui dev
 # 6) 起试卷编辑器桌面壳（区内构建 → 同步到区外 → 启动；-Dev 时页面走 5751）
 powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -Dev
 #    工具链在仓库里、数据根在区外时 gcc 会报 Permission denied（工作区 exe 带受限令牌）：
-#    powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\hust-exam-run\client\resources\tools
+#    powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\Hust-CL-Exam-System\run\client\resources\tools
 
-# 7) 打试卷编辑器绿色目录（默认 D:\hust-exam-run\editor-dist；双击 HUST-Exam-Editor.exe）
+# 7) 打试卷编辑器绿色目录（默认 D:\Hust-CL-Exam-System\run\editor-dist；双击 HUST-Exam-Editor.exe）
 powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1
 ```
 

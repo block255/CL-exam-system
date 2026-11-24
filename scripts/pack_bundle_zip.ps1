@@ -7,7 +7,7 @@
 # 不重复那 4.5 GB 的拷贝。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_bundle_zip.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\pack_bundle_zip.ps1 -BundleDir D:\hust-exam-run\hust-exam-dev -OutDir D:\hust-exam-run
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_bundle_zip.ps1 -BundleDir D:\Hust-CL-Exam-System\run\hust-exam-dev -OutDir D:\Hust-CL-Exam-System\run
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_bundle_zip.ps1 -Name hust-exam-dev-20261124
 #
 # 产物：<OutDir>\<Name>.zip 与 <OutDir>\SHA256SUMS.txt（一行：哈希  文件名）
@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
-$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\Hust-CL-Exam-System\run' }
 if ($BundleDir -eq '') { $BundleDir = Join-Path $runRoot 'hust-exam-dev' }
 $BundleDir = [IO.Path]::GetFullPath($BundleDir)
 if (-not (Test-Path -LiteralPath (Join-Path $BundleDir '启动控制台.cmd')) -and -not (Test-Path -LiteralPath (Join-Path $BundleDir 'start-console.cmd'))) {
@@ -44,7 +44,10 @@ if (-not (Test-Path -LiteralPath $tar)) { throw "找不到 $tar（Windows 10 180
 $sizeMb = [math]::Round((Get-ChildItem -LiteralPath $BundleDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
 Write-Host "[zip] 打包 $BundleDir（$sizeMb MB）→ $zip" -ForegroundColor Cyan
 $sw = [Diagnostics.Stopwatch]::StartNew()
-& $tar -a -c -f $zip -C $BundleDir .
+# 注意是 `*` 不是 `.`：`tar -C <目录> .` 会把条目名写成 `./xxx`，Windows 自带的
+# 「提取压缩(zipped)文件夹」见到 `./` 前缀就判整包无效（解不开、也看不到内容）；
+# 用 `*` 打出来的是 `xxx`，资源管理器、7-Zip、WinRAR 都能正常读。
+& $tar -a -c -f $zip -C $BundleDir '*'
 if ($LASTEXITCODE -ne 0) { throw "tar 退出码 $LASTEXITCODE" }
 $sw.Stop()
 

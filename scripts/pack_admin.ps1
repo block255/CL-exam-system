@@ -3,7 +3,7 @@
 # 打「考试服务管理端」绿色目录（壳 + 页面 + 运行时）。下面这个位置是**开发机路径**，
 # 换机器用 -OutDir 或 $env:HUST_EXAM_RUN 指定：
 #
-#   D:\hust-exam-run\admin\
+#   D:\Hust-CL-Exam-System\run\admin\
 #   ├─ runtime\             Electron 运行时（electron.exe 已改名 HUST-Exam-Admin.exe）
 #   ├─ app\                 main.cjs + preload.cjs + package.json + ui\ + server\server.mjs
 #   ├─ data\                考试数据（壳第一次启动时建）
@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 # 开发机默认值（绿色目录在工作区外）；换机器用 $env:HUST_EXAM_RUN 或 -OutDir 指定
-$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\Hust-CL-Exam-System\run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $runRoot 'admin' }
 
 function Step([string]$text) { Write-Host "`n[pack] $text" -ForegroundColor Cyan }
@@ -156,6 +156,10 @@ if (-not $NoShortcut) {
     Write-Host ('  生成快捷方式失败（不影响启动）：' + $_.Exception.Message) -ForegroundColor Yellow
   }
 }
+
+# ── 4.5 exe 图标与版本资源 ─────────────────────────────
+Step '写 exe 图标与版本资源（rcedit）'
+& (Join-Path $PSScriptRoot 'set_exe_meta.ps1') -Exe $exe -Product admin
 
 # ── 5. 汇报 ────────────────────────────────────────────
 $size = (Get-ChildItem $OutDir -Recurse -File | Measure-Object -Property Length -Sum).Sum

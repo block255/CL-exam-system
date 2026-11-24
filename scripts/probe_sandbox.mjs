@@ -16,9 +16,9 @@
  *   node scripts/probe_sandbox.mjs --mode compile --rounds 30 --concurrency 4
  *
  * 参数：
- *   --host <path>     runner-host.exe（默认 D:\hust-exam-run\hust-exam-dev\grader\resources\runner-host.exe）
+ *   --host <path>     runner-host.exe（默认 D:\Hust-CL-Exam-System\run\hust-exam-dev\grader\resources\runner-host.exe）
  *   --gcc  <path>     gcc.exe（默认同上目录 resources\tools\mingw\bin\gcc.exe）
- *   --work <dir>      编译工作区（默认 D:\hust-exam-tmp\probe-ws；必须在工作区外）
+ *   --work <dir>      编译工作区（默认 D:\Hust-CL-Exam-System\tmp\probe-ws；必须在工作区外）
  *   --no-events       不查事件日志
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -32,9 +32,9 @@ const arg = (name, fallback) => {
 }
 const flag = (name) => args.includes(`--${name}`)
 
-const HOST = arg('host', 'D:/hust-exam-run/hust-exam-dev/grader/resources/runner-host.exe')
-const GCC = arg('gcc', 'D:/hust-exam-run/hust-exam-dev/grader/resources/tools/mingw/bin/gcc.exe')
-const WORK = arg('work', 'D:/hust-exam-tmp/probe-ws')
+const HOST = arg('host', 'D:/Hust-CL-Exam-System/run/hust-exam-dev/grader/resources/runner-host.exe')
+const GCC = arg('gcc', 'D:/Hust-CL-Exam-System/run/hust-exam-dev/grader/resources/tools/mingw/bin/gcc.exe')
+const WORK = arg('work', 'D:/Hust-CL-Exam-System/tmp/probe-ws')
 const MODE = arg('mode', 'compile')
 const ROUNDS = Number(arg('rounds', MODE === 'psid' ? 50 : 30))
 const CONCURRENCY = Number(arg('concurrency', 4))

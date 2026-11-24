@@ -20,5 +20,5 @@ powershell -ExecutionPolicy Bypass -File scripts\make_icons.ps1
 powershell -ExecutionPolicy Bypass -File scripts\make_icons.ps1 -Only client
 ```
 
-脚本会先把 Electron 运行体拷到工作区外（`D:\hust-exam-run\icon-gen\`）再渲染——
+脚本会先把 Electron 运行体拷到工作区外（`D:\Hust-CL-Exam-System\run\icon-gen\`）再渲染——
 Chromium 在工作区里初始化会崩（0x80000003），这是环境限制，不是脚本的问题。

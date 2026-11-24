@@ -3,7 +3,7 @@
 # 把 `references\图标稿件\02-*.svg` 渲染成多尺寸 PNG，并组装成 `.ico`，放进 `assets\icons\`。
 #
 # 为什么要在工作区外跑：Chromium（Electron）在工作区里初始化会因 ACL 直接崩（0x80000003）。
-# 所以脚本先把渲染器复制到 `D:\hust-exam-run\icon-gen\`，在那边启动 Electron；
+# 所以脚本先把渲染器复制到 `D:\Hust-CL-Exam-System\run\icon-gen\`，在那边启动 Electron；
 # 渲染结果再拷回仓库的 `assets\icons\`（入库，打包与安装器都用它）。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\make_icons.ps1
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 
 $repo = Split-Path -Parent $PSScriptRoot
-$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\Hust-CL-Exam-System\run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $repo 'assets\icons' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 

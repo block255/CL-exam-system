@@ -4,7 +4,7 @@
 # 双击 HUST-Exam-Editor.exe 就能用（不需要装 Node、不需要装编译器）。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -OutDir D:\hust-exam-run\editor-dist
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -OutDir D:\Hust-CL-Exam-System\run\editor-dist
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -SkipBuild   # 复用已有产物
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_editor.ps1 -SkipTools   # 复用已拷好的工具链（迭代用）
 #
@@ -43,7 +43,7 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 # 开发机默认值（绿色目录在工作区外）；换机器用 $env:HUST_EXAM_RUN 或 -OutDir 指定
-$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\Hust-CL-Exam-System\run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $runRoot 'editor-dist' }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 
@@ -228,6 +228,11 @@ if ($fail.Count -gt 0) {
   foreach ($item in $fail) { Write-Host "  - $item" -ForegroundColor Red }
   throw "试卷编辑器打包自检失败（$($fail.Count) 项）"
 }
+
+# ── 8.5 exe 图标与版本资源 ─────────────────────────────
+# 绿色目录也会被安装器/直接分发，exe 必须是品牌图标 + 正确产品名（只在大包写不够）
+Step '写 exe 图标与版本资源（rcedit）'
+& (Join-Path $PSScriptRoot 'set_exe_meta.ps1') -Exe (Join-Path $OutDir $exeName) -Product editor
 
 # ── 9. 汇总 ────────────────────────────────────────────
 $sizeMb = [math]::Round(((Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)

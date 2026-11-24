@@ -3,7 +3,7 @@
 # 清掉大包里的**使用数据**：场次、提交、判题记录、编辑器草稿、管理端 profile、日志、站点配置。
 # 包只发程序，数据由各程序第一次运行时自己建。
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\clean_bundle_data.ps1 -Bundle D:\hust-exam-run\hust-exam-dev
+#   powershell -ExecutionPolicy Bypass -File scripts\clean_bundle_data.ps1 -Bundle D:\Hust-CL-Exam-System\run\hust-exam-dev
 #
 # 做法是**移走**而不是删：统一挪到 `<仓库>\_cache\bundle-data-backup\<时间戳>\<程序>\`，
 # 需要找回测试场次时去那里。清完再扫一遍，发现禁用文件就抛错（让打包失败）。

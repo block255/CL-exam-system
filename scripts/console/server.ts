@@ -50,12 +50,12 @@ const BUNDLE_ROOT = BUNDLED ? resolve(REPO, '..') : REPO
  * 绿色目录根。
  *
  * 包态就是大包根（包里只有一套程序，没有"另一个绿色目录"）。
- * 开发态默认在工作区**外**的 `hust-exam-run`：从仓库往上三级再往下算，
+ * 开发态默认在工作区**外**的 `D:\Hust-CL-Exam-System\run`：从仓库往上三级再往下两级，
  * **不写字面盘符**——写死了换台机器就炸（见 `全局笔记/文档守则.md` §四）。
  * 换机器/换布局用 `HUST_EXAM_RUN` 覆盖。
  */
 const RUN_ROOT =
-  process.env.HUST_EXAM_RUN ?? (BUNDLED ? BUNDLE_ROOT : resolve(REPO, '..', '..', '..', 'hust-exam-run'))
+  process.env.HUST_EXAM_RUN ?? (BUNDLED ? BUNDLE_ROOT : resolve(REPO, '..', '..', '..', 'Hust-CL-Exam-System', 'run'))
 const PAGE = join(HERE, 'page', 'index.html')
 const LOG_TAIL = 500
 const HEALTH_TIMEOUT_MS = 1200

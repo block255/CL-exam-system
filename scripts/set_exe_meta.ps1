@@ -3,7 +3,7 @@
 # 给打包出来的 exe 写图标与版本资源（ProductName / FileDescription / CompanyName /
 # LegalCopyright / FileVersion）。用的是 rcedit（electron-builder 的 winCodeSign 里带着）。
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\set_exe_meta.ps1 -Bundle D:\hust-exam-run\hust-exam-dev
+#   powershell -ExecutionPolicy Bypass -File scripts\set_exe_meta.ps1 -Bundle D:\Hust-CL-Exam-System\run\hust-exam-dev
 #   powershell -ExecutionPolicy Bypass -File scripts\set_exe_meta.ps1 -Exe <某个 exe> -Product client
 #
 # 打包脚本在末尾各自调一次（-Exe ... -Product ...），这样每次重打都带上图标。
@@ -22,13 +22,14 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 # 产品 → 显示名 / 图标 / 版本来源（版本唯一来源是各自壳的 package.json）
+# 显示名与安装器的 DISPLAY_NAME 保持一致（学生客户端 / 试卷编辑器 / 判题器 / 服务端）。
 $products = @{
-  'client'       = @{ Name = '考试系统客户端';          Icon = 'client.ico';  VersionFile = 'desktop\package.json' }
-  'client-debug' = @{ Name = '考试系统客户端（调试版）'; Icon = 'client.ico';  VersionFile = 'desktop\package.json' }
-  'admin'        = @{ Name = '考试系统服务端';          Icon = 'admin.ico';   VersionFile = 'admin-shell\package.json' }
-  'editor'       = @{ Name = '试卷编辑器';              Icon = 'editor.ico';  VersionFile = 'editor-shell\package.json' }
-  'grader'       = @{ Name = '判题器';                  Icon = 'grader.ico';  VersionFile = 'grader-shell\package.json' }
-  'console'      = @{ Name = '考试系统开发控制台';      Icon = 'console.ico'; VersionFile = 'console-shell\package.json' }
+  'client'       = @{ Name = '学生客户端';            Icon = 'client.ico';  VersionFile = 'desktop\package.json' }
+  'client-debug' = @{ Name = '学生客户端（调试版）';   Icon = 'client.ico';  VersionFile = 'desktop\package.json' }
+  'admin'        = @{ Name = '服务端';                Icon = 'admin.ico';   VersionFile = 'admin-shell\package.json' }
+  'editor'       = @{ Name = '试卷编辑器';             Icon = 'editor.ico';  VersionFile = 'editor-shell\package.json' }
+  'grader'       = @{ Name = '判题器';                Icon = 'grader.ico';  VersionFile = 'grader-shell\package.json' }
+  'console'      = @{ Name = '开发控制台';             Icon = 'console.ico'; VersionFile = 'console-shell\package.json' }
 }
 
 function Get-Rcedit {

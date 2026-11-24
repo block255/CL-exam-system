@@ -2,7 +2,7 @@
  * 把 SVG 渲染成多尺寸 PNG，并组装成 .ico（Windows 图标容器）。
  *
  * **必须在工作区外运行**（Chromium 初始化会因工作区 ACL 崩掉），由 `make_icons.ps1`
- * 复制到 `D:\hust-exam-run\icon-gen\` 再启动。
+ * 复制到 `D:\Hust-CL-Exam-System\run\icon-gen\` 再启动。
  *
  * 用法（Electron 会把第一个参数当 app 目录）：
  *   electron.exe <this dir> --svg=<a.svg> --out=<out dir> --sizes=16,24,32,48,64,128,256

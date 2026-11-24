@@ -7,7 +7,7 @@
 # 用法（PowerShell 5.1）：
 #   powershell -ExecutionPolicy Bypass -File scripts\run_grader.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\run_grader.ps1 -Dev    # 页面走 Vite 5752
-#   powershell -ExecutionPolicy Bypass -File scripts\run_grader.ps1 -ToolsRoot D:\hust-exam-run\client\resources\tools
+#   powershell -ExecutionPolicy Bypass -File scripts\run_grader.ps1 -ToolsRoot D:\Hust-CL-Exam-System\run\client\resources\tools
 #
 # 工具链默认用区外副本（客户端 / 编辑器的包都带一份）。**不接受工作区里的 tools\**：
 # 严格沙箱会对工具链跑 icacls，在开发机的 tools\ 上授权会破坏 ACL 继承（沙箱规格 §7）。
@@ -17,8 +17,8 @@
 param(
   [switch]$Dev,
   [switch]$Wait,
-  [string]$OutDir = 'D:\hust-exam-run\grader',
-  [string]$ElectronDir = 'D:\hust-exam-run\_electron',
+  [string]$OutDir = 'D:\Hust-CL-Exam-System\run\grader',
+  [string]$ElectronDir = 'D:\Hust-CL-Exam-System\run\_electron',
   [string]$ToolsRoot = ''
 )
 
@@ -33,9 +33,9 @@ $workspace = Split-Path (Split-Path $repo -Parent) -Parent
 # 1) 工具链：判题器要 MinGW + Python；必须在工作区外
 if ($ToolsRoot -eq '') {
   $candidates = @(
-    'D:\hust-exam-run\client\resources\tools',
-    'D:\hust-exam-run\editor-dist\resources\tools',
-    'D:\hust-exam-run\hust-exam-dev\client\resources\tools'
+    'D:\Hust-CL-Exam-System\run\client\resources\tools',
+    'D:\Hust-CL-Exam-System\run\editor-dist\resources\tools',
+    'D:\Hust-CL-Exam-System\run\hust-exam-dev\client\resources\tools'
   )
   $ToolsRoot = $candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'mingw\bin\gcc.exe') } | Select-Object -First 1
   if ($ToolsRoot -eq $null) {

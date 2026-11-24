@@ -111,6 +111,15 @@ $launcherExe = Join-Path $launcherBuild 'HUST-Exam-Client.exe'
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败（gcc 退出码 $LASTEXITCODE）" }
 Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $OutDir $exeName) -Force
 
+# ── 3.5 exe 图标与版本资源 ───────────────────────────────
+# 只在大包里写是不够的：绿色目录的 exe 也要带，否则桌面快捷方式、资源管理器和任务管理器
+# 显示的是"未知文档"（启动器没有图标资源）或 Electron 的原子图标（本体是改名的 electron.exe）。
+Step '写 exe 图标与版本资源（rcedit）'
+$metaProduct = if ($Edition -eq 'debug') { 'client-debug' } else { 'client' }
+foreach ($name in @($exeName, $appExeName)) {
+  & (Join-Path $PSScriptRoot 'set_exe_meta.ps1') -Exe (Join-Path $OutDir $name) -Product $metaProduct
+}
+
 # ── 4. 应用目录 ────────────────────────────────────────
 $app = Join-Path $OutDir 'resources\app'
 New-Item -ItemType Directory -Force -Path $app | Out-Null

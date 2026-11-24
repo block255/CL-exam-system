@@ -8,15 +8,15 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -Dev    # 页面走 Vite 5751
 #   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1         # 页面走 editor-ui/dist
 #   # 工作区里的 gcc 写不了工作区外（受限令牌）时，工具链指到区外副本：
-#   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\hust-exam-run\client\resources\tools
+#   powershell -ExecutionPolicy Bypass -File scripts\run_editor.ps1 -ToolsRoot D:\Hust-CL-Exam-System\run\client\resources\tools
 #
 # -Dev 之前先起页面服务器：pnpm.cmd --filter @hust-exam/editor-ui dev
 
 param(
   [switch]$Dev,
   [switch]$Wait,
-  [string]$OutDir = 'D:\hust-exam-run\editor',
-  [string]$ElectronDir = 'D:\hust-exam-run\_electron',
+  [string]$OutDir = 'D:\Hust-CL-Exam-System\run\editor',
+  [string]$ElectronDir = 'D:\Hust-CL-Exam-System\run\_electron',
   # 工具链根；默认仓库 tools\。开发机上若工作区里的 exe 带受限令牌
   # （从工作区起的 gcc 只能写工作区内），要指到工作区外的副本，见文件头注释。
   [string]$ToolsRoot = ''

@@ -2,7 +2,7 @@
 #
 # 用法（PowerShell 5.1）：
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_grader.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\pack_grader.ps1 -OutDir D:\hust-exam-run\grader-dist
+#   powershell -ExecutionPolicy Bypass -File scripts\pack_grader.ps1 -OutDir D:\Hust-CL-Exam-System\run\grader-dist
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_grader.ps1 -SkipBuild     # 复用已有产物
 #   powershell -ExecutionPolicy Bypass -File scripts\pack_grader.ps1 -SkipTools     # 迭代时不重拷工具链
 #
@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $workspace = Split-Path (Split-Path $repo -Parent) -Parent
 # 开发机默认值（绿色目录在工作区外）；换机器用 $env:HUST_EXAM_RUN 或 -OutDir 指定
-$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\hust-exam-run' }
+$runRoot = if ($env:HUST_EXAM_RUN) { $env:HUST_EXAM_RUN } else { 'D:\Hust-CL-Exam-System\run' }
 if ($OutDir -eq '') { $OutDir = Join-Path $runRoot 'grader-dist' }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 
@@ -257,6 +257,10 @@ if ($fail.Count -gt 0) {
   foreach ($item in $fail) { Write-Host "  - $item" -ForegroundColor Red }
   throw "判题器打包自检失败（$($fail.Count) 项）"
 }
+
+# ── 9.5 exe 图标与版本资源 ─────────────────────────────
+Step '写 exe 图标与版本资源（rcedit）'
+& (Join-Path $PSScriptRoot 'set_exe_meta.ps1') -Exe (Join-Path $OutDir $exeName) -Product grader
 
 # ── 10. 汇总 ───────────────────────────────────────────
 $sizeMb = [math]::Round(((Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
