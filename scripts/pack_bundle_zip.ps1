@@ -50,7 +50,8 @@ $sw.Stop()
 
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
 $sums = Join-Path $OutDir 'SHA256SUMS.txt'
-"$hash  $Name.zip" | Out-File -LiteralPath $sums -Encoding ascii
+# 文件名可能是中文（考试系统开发测试包-…），校验单必须是 UTF-8，写 ascii 会把中文变成 ?
+[IO.File]::WriteAllText($sums, "$hash  $Name.zip`r`n", (New-Object Text.UTF8Encoding($false)))
 $zipMb = [math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1)
 
 Write-Host ("[zip] 完成：{0}（{1} MB，用时 {2:N0} 秒）" -f $zip, $zipMb, $sw.Elapsed.TotalSeconds) -ForegroundColor Green
