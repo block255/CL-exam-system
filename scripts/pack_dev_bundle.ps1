@@ -202,6 +202,16 @@ HUST C 语言上机考试系统 · 开发测试版（大包）
 '@
 [IO.File]::WriteAllText((Join-Path $OutDir 'README.txt'), $readme.Replace("`r`n", "`n").Replace("`n", "`r`n"), $encBom)
 
+# ── 3.5 使用数据与 exe 资源 ────────────────────────────
+# 包只发程序：场次/提交/判题记录/草稿/profile/日志一律移走（备份在 _cache\bundle-data-backup\），
+# 移完还会再扫一遍，发现禁用文件就判打包失败。
+Step '清掉使用数据'
+& (Join-Path $PSScriptRoot 'clean_bundle_data.ps1') -Bundle $OutDir
+
+# exe 图标与 ProductName / FileVersion（rcedit）。放在自检之前，自检才看得到最终产物。
+Step '写 exe 图标与版本资源'
+& (Join-Path $PSScriptRoot 'set_exe_meta.ps1') -Bundle $OutDir
+
 # ── 4. 自检（判据写死，不过就报错）──────────────────────
 Step '自检'
 
