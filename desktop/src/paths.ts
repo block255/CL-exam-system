@@ -41,6 +41,11 @@ export interface AppPaths {
   runnerHost: string
   /** 会话数据根（作答存档、编译产物） */
   dataRoot: string
+  /**
+   * 安装目录 = 放 `client.json` 的第一位置。
+   * 打包后是 exe 所在目录（`resources\` 的上一级），开发期是仓库根。
+   */
+  installDir: string
   /** 日志目录 */
   logDir: string
   /** Chromium 用户目录（必须显式指定，别用 %APPDATA%） */
@@ -61,6 +66,7 @@ export function resolvePaths(homeDir: string): AppPaths {
       runnerHost: join(DEV_REPO, '_cache', 'runner-host', 'runner-host.exe'),
       // 沙箱里 gcc 的孙子进程只能写工作区 → 开发期数据落在项目 _cache 里（工程配置 §3.1）
       dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '_cache', IS_DEBUG ? 'desktop-data-debug' : 'desktop-data'),
+      installDir: DEV_REPO,
       logDir: join(userData, 'logs'),
       userData,
     }
@@ -75,6 +81,7 @@ export function resolvePaths(homeDir: string): AppPaths {
     runnerHost: join(resources, 'runner-host.exe'),
     // 正式机器上放 LOCALAPPDATA：机房若开漫游配置，APPDATA 会被同步到服务器导致登录卡死
     dataRoot: process.env.HUST_EXAM_DATA ?? join(localAppData, DATA_DIR),
+    installDir: resolve(resources, '..'),
     logDir: join(userData, 'logs'),
     userData,
   }

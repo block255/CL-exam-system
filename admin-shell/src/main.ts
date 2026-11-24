@@ -10,10 +10,11 @@
  *  2. **服务可能早就有一个在跑**（崩溃后重开面板，§8.2）：探到就**接上**，不重启、不改时间。
  *  3. **崩溃时服务不许跟着死**：子进程脱离，这里不做自动重启，只在日志里留一行。
  */
-import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { networkInterfaces } from 'node:os'
 import {
   applyWindowState,
   createLogger,
@@ -161,6 +162,23 @@ async function currentAdminToken(): Promise<string> {
 
 // ── 快照：页面要的一切 ──────────────────────────────────
 
+/**
+ * 学生连接地址：本机所有 IPv4（多网卡全列，含 VPN / 虚拟网卡）。
+ *
+ * **不自动挑一个**：哪个是机房那张网卡只有老师看得出来，列出来让他自己抄。
+ * 端口固定 8080（管理端写 `server.json` 时就是它，见 `session.ts`）。
+ */
+function networkView(): { addresses: { iface: string; address: string }[]; port: number } {
+  const addresses: { iface: string; address: string }[] = []
+  for (const [iface, list] of Object.entries(networkInterfaces())) {
+    for (const nic of list ?? []) {
+      if (nic.family !== 'IPv4' || nic.internal) continue
+      addresses.push({ iface, address: nic.address })
+    }
+  }
+  return { addresses, port: 8080 }
+}
+
 async function snapshot(): Promise<unknown> {
   const run = state.sourceDir === null ? null : await readRun(state.sourceDir)
   const ledger = state.sourceDir === null ? null : await probeLedger(state.sourceDir)
@@ -175,6 +193,7 @@ async function snapshot(): Promise<unknown> {
     batchDir: state.batchDir,
     run,
     ledger,
+    network: networkView(),
     server: {
       up: probe.up,
       owned: server.owned,
@@ -396,6 +415,8 @@ function exitNow(): void {
 function registerIpc(): void {
   ipcMain.handle('admin:snapshot', async () => snapshot())
   ipcMain.handle('admin:refresh', async () => snapshot())
+  // 学生连接地址的"复制"：渲染进程不碰剪贴板，走这里
+  ipcMain.handle('admin:copy', (_event, text: unknown) => clipboard.writeText(String(text ?? '')))
   /** 历史场次列表（只读）：扫 `<数据根>`，只有 run.json 的目录才算一场 */
   ipcMain.handle('admin:listSessions', async () => ({ ok: true, data: await listSessions(dataRootBase()) }))
 

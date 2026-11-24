@@ -14,6 +14,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  DiscoveredServer,
   ExamInfo,
   ExamMeta,
   ExamPolicy,
@@ -27,12 +28,13 @@ import { policyOf } from '../policy/policy'
 import { bestSample, isStarted, offsetOf, type TimeSample } from './clock'
 import { PROBE_MS, shouldDropToHome, submitOfflineOf } from './connectivity'
 import { flushBeforeLeaving } from './flush'
-import { ApiFailure } from './httpSource'
+import { ApiFailure, createHttpSource } from './httpSource'
+import { decideTarget } from './lan'
 import { cachePaper, clearExam, pruneReceipts, saveReceipt, scanSessions } from './persist'
-import { createSource, type PaperSource } from './source'
+import { createSource } from './source'
 import { buildSubmission } from '../submission/build'
 import { packSubmission } from '../submission/package'
-import { machineName } from '../shell'
+import { canDiscoverServers, discoverServersNearby, machineName, serverConfigUrl } from '../shell'
 import type { ExamState } from '../state/exam'
 import { heartbeatPlanOf, phaseOnEnded } from './heartbeat'
 
@@ -82,13 +84,13 @@ export interface SessionState {
   busy: boolean
   /** 给用户看的一次性错误，**带归属** */
   error: ScopedError | null
-  /** 服务端地址/名字，没连上时首页显示它 */
+  /** 卷源自称的名字（开发用 mock / 地址）。**界面不显示**，只进日志与排障 */
   sourceLabel: string
   /** 连上了才有。`null` = 当前连不上 */
   server: ServerState | null
   /** 第一次连上的时刻（首页显示） */
   connectedAt: string | null
-  /** 最近一次连接失败（首页小字；不弹窗、不打扰） */
+  /** 最近一次连接失败（**界面不显示**：首页两态，原因归服务端与老师） */
   lastError: string | null
   lastErrorAt: string | null
   /** 场次信息。`idle` 时服务端不给，这里就是 null */
@@ -132,6 +134,10 @@ export interface Session {
   ): Promise<void>
   /** 丢弃一场残留（删它的存档与编译产物） */
   discardStale(examId: string): Promise<void>
+  /** 首页发现到的候选（同广播域里有多场考试时才非空） */
+  candidates: DiscoveredServer[]
+  /** 学生在列表里点了一台 */
+  chooseServer(url: string): void
 }
 
 /** 精校时采样几次；取 rtt 最小的那一次 */
@@ -184,10 +190,22 @@ function statusOfHeartbeat(data: { status?: RunStatus; phase: 'before-start' | '
 }
 
 export function useSession(): Session {
-  // 卷源整个会话只建一次：`createSource()` 会读 `?source=` / `?server=`，重复建没意义
-  const sourceRef = useRef<PaperSource | null>(null)
-  if (sourceRef.current === null) sourceRef.current = createSource()
-  const source = sourceRef.current
+  /**
+   * 首页先发现、再决定连谁（契约 §11）。`targetUrl === null` = 还在找。
+   *
+   * **浏览器里没有这条通道**：`canDiscover` 为假，`targetUrl` 一直是 null，
+   * 走 `createSource()` 的老路（`?server=` / `VITE_SERVER_URL` / 开发用 mock），
+   * 行为与加发现之前完全一致。
+   */
+  const configUrl = serverConfigUrl()
+  const canDiscover = canDiscoverServers()
+  const [candidates, setCandidates] = useState<DiscoveredServer[]>([])
+  const [targetUrl, setTargetUrl] = useState<string | null>(null)
+  // 地址变了就换卷源；null 时用老逻辑（浏览器/开发）
+  const source = useMemo(
+    () => (targetUrl === null ? createSource() : createHttpSource(targetUrl)),
+    [targetUrl],
+  )
 
   const tokenRef = useRef<string | null>(null)
   /** 最近一次"服务还在"的时刻（连接探测成功）：算断了多久用 */
@@ -590,12 +608,32 @@ export function useSession(): Session {
     setState((s) => ({ ...s, stale: s.stale.filter((item) => item.examId !== examId) }))
   }, [])
 
-  // ── 首页：静默轮询，只有两态（界面规格 §12）───────────────
+  // ── 首页：先发现、再连；连不上继续发现（界面规格 §12）──────
+  //
+  // 两态：等待 / 多场列表。**不显示地址、不显示失败原因**——原因归服务端与老师。
   useEffect(() => {
     if (state.phase !== 'home') return
     let stopped = false
 
     const tick = async (): Promise<void> => {
+      // 还没有目标：先发现一轮（浏览器里没有这条通道，直接走下面的 fetchMeta）
+      if (canDiscover && targetUrl === null) {
+        const servers = await discoverServersNearby()
+        if (stopped) return
+        const decision = decideTarget(configUrl, servers)
+        if (decision.kind === 'wait') {
+          setCandidates([])
+          return
+        }
+        if (decision.kind === 'choose') {
+          setCandidates(decision.servers)
+          return
+        }
+        setCandidates([])
+        setTargetUrl(decision.url)
+        return
+      }
+
       try {
         const res = await source.fetchMeta()
         if (stopped) return
@@ -609,13 +647,14 @@ export function useSession(): Session {
           if (status === 'idle' || next.exam === null) return { ...next, connectedAt, lastError: null }
           return { ...next, connectedAt, phase: 'login' as const, lastError: null }
         })
-      } catch (err) {
+      } catch {
         if (stopped) return
-        setState((s) =>
-          s.phase !== 'home'
-            ? s
-            : { ...s, server: null, lastError: (err as Error).message, lastErrorAt: new Date().toISOString() },
-        )
+        // 连不上：丢掉目标回"发现"（服务器 IP 变了也能自己找回来）
+        if (canDiscover) {
+          setTargetUrl(null)
+          setCandidates([])
+        }
+        setState((s) => (s.phase !== 'home' ? s : { ...s, server: null, lastError: null, lastErrorAt: null }))
       }
     }
 
@@ -625,7 +664,7 @@ export function useSession(): Session {
       stopped = true
       window.clearInterval(timer)
     }
-  }, [source, state.phase])
+  }, [canDiscover, configUrl, source, state.phase, targetUrl])
 
   // ── 登录页：每 5 秒看一次场次状态 ──────────────────────
   //
@@ -798,8 +837,14 @@ export function useSession(): Session {
     void pruneReceipts(20).catch(() => undefined)
   }, [state.server])
 
+  /** 首页列表里点了一台：认下它，下一轮直接连 */
+  const chooseServer = useCallback((url: string) => {
+    setCandidates([])
+    setTargetUrl(url)
+  }, [])
+
   return useMemo(
-    () => ({ state, login, enterExam, resumePaper, submit, discardStale }),
-    [state, login, enterExam, resumePaper, submit, discardStale],
+    () => ({ state, login, enterExam, resumePaper, submit, discardStale, candidates, chooseServer }),
+    [state, login, enterExam, resumePaper, submit, discardStale, candidates, chooseServer],
   )
 }

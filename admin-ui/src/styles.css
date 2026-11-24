@@ -567,3 +567,37 @@ input.wide {
   word-break: break-all;
   white-space: normal;
 }
+
+/* ── 学生连接地址（顶栏下面一条）────────────────────────────
+   老师装机时从这里抄地址填进客户端安装器；多网卡时全部列出。 */
+
+.netbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 16px;
+  background: var(--bg-2, #252526);
+  border-bottom: 1px solid var(--border, #3c3c3c);
+  font-size: 12px;
+}
+
+.netbar-label {
+  color: var(--fg-dim, #9d9d9d);
+}
+
+.netaddr {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.netaddr .mono {
+  color: var(--fg, #d4d4d4);
+  font-size: 13px;
+}
+
+.netbar-hint {
+  margin-left: auto;
+  color: var(--fg-dim, #9d9d9d);
+}

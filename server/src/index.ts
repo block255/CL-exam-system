@@ -34,7 +34,9 @@ import { loadRoster } from './roster.ts'
 import { endMsOf, loadRun, startMsOf } from './run.ts'
 import { handleSubmit, recoverReceipts } from './submit.ts'
 import { SERVER_VERSION } from './version.ts'
+import { startDiscovery } from './discovery.ts'
 import { join } from 'node:path'
+import { hostname } from 'node:os'
 
 const JSON_LIMIT = 256 * 1024
 /** 心跳请求体只带两个短字段，别让人拿它当上传通道 */
@@ -68,6 +70,17 @@ export async function main(): Promise<void> {  const config = loadConfig()
   if (fixed > 0) console.log(`[server] 补了 ${fixed} 张回执`)
   printBanner(ctx, knownReceipts)
 
+  // 局域发现（UDP 8082）：客户端不知道 IP，靠它问出"这台在跑哪场考试"。
+  // 端口被占不致命——HTTP 才是考试本身，缺了发现客户端还能靠 client.json 连。
+  const discovery = startDiscovery(() => ({
+    title: ctx.run.title ?? ctx.paper.paper.title,
+    status: ctx.run.status,
+    examId: ctx.run.examId,
+    serverName: hostname(),
+    port: ctx.config.port,
+    version: SERVER_VERSION,
+  }))
+
   const studentServer = createServer((req, res) => {
     void route(ctx, req, res).catch((err: unknown) => {
       console.error('[server] 未捕获错误：', err)
@@ -77,7 +90,7 @@ export async function main(): Promise<void> {  const config = loadConfig()
 
   studentServer.listen(config.port, config.host, () => {
     console.log(`[server] 学生入口 http://${config.host}:${config.port}`)
-    console.log(`[server] 提示：客户端首页连的地址要写成 http://<本机IP>:${config.port}`)
+    console.log('[server] 客户端连法：局域网内自动发现；发现不到时读安装目录的 client.json')
   })
 
   const adminServer = createAdminServer(ctx)
@@ -90,6 +103,7 @@ export async function main(): Promise<void> {  const config = loadConfig()
 
   const shutdown = (): void => {
     console.log('[server] 收到退出信号，停监听')
+    discovery.close()
     studentServer.close()
     adminServer.close()
     // 给在途响应一点时间；不挂起进程

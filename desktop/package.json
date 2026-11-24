@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@hust-exam/desktop-kit": "workspace:*"
+    "@hust-exam/desktop-kit": "workspace:*",
+    "@hust-exam/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

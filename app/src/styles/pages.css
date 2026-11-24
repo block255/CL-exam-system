@@ -523,3 +523,69 @@
   font-size: 11px;
   line-height: 1.5;
 }
+/* ── 首屏 · 多场列表（界面规格 §12）────────────────────────
+   只在同一广播域里有多场考试、且本机没有配置认领时出现。
+   整行可点：行高 44px，hover 亮一档，状态在右端。 */
+
+.pg-exams {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.pg-exams > li {
+  margin-bottom: 8px;
+}
+
+.pg-exam {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--bg-3, #2d2d30);
+  border: 1px solid var(--border, #3c3c3c);
+  border-radius: 3px;
+  color: var(--fg, #d4d4d4);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-exam:hover {
+  background: #37373b;
+  border-color: #4a4a4a;
+}
+
+.pg-exam-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-exam-state {
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-dim, #9d9d9d);
+}
+
+.pg-exam-state.is-ready {
+  color: #4ec9b0;
+}
+
+.pg-exam-state.is-running {
+  color: #569cd6;
+}
+
+.pg-exam-state.is-ended {
+  color: var(--fg-dim, #9d9d9d);
+}
+
+.pg-exam-host {
+  display: block;
+  margin: 4px 2px 0;
+  color: var(--fg-dim, #9d9d9d);
+  font-size: 12px;
+}

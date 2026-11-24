@@ -70,8 +70,9 @@ const DEFAULT_SERVER_URL = 'http://127.0.0.1:8080'
 /**
  * 服务端地址从哪来。
  *
- * 装机时应该读 `server.json`（Electron 里经 preload），浏览器里读不到任意文件，
- * 所以开发期先用 `?server=` 或 `VITE_SERVER_URL` 顶上。
+ * **桌面壳里不归这里管**：主进程先发现（UDP 广播），发现到的地址经 preload 交给
+ * `useSession`，由它直接 `createHttpSource(url)`（契约 §11）。
+ * 这个函数只负责**浏览器/开发态**的两条老路：`?server=` 与 `VITE_SERVER_URL`。
  */
 export function serverUrl(): string {
   if (typeof window !== 'undefined') {

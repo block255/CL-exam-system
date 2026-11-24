@@ -76,6 +76,8 @@ export interface Snapshot {
   batchDir: string | null
   run: RunView | null
   ledger: { receipts: number; empty: boolean } | null
+  /** 学生该填的地址：本机 IPv4 全列（多网卡时让老师自己认）*/
+  network: { addresses: { iface: string; address: string }[]; port: number }
   server: ServerView
 }
 
@@ -116,6 +118,8 @@ export interface Bridge {
   backToHome(): Promise<ActionResult<Snapshot>>
   poll(): Promise<{ state: unknown; students: unknown[]; server: ServerView }>
   admin(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: unknown; error?: string }>
+  /** 复制到剪贴板（学生连接地址用）*/
+  copy(text: string): Promise<void>
 }
 
 declare global {

@@ -6,9 +6,10 @@
  *
  * 壳的职责边界（见 notes/design/客户端/架构.md §壳）：
  * 只管窗口、进程、日志、生命周期；**不掺和任何产品逻辑**。
- * 所以这里只有五样只读信息 + 一个状态订阅 + 三条锁定通道（进/出、被拦下的关闭、切屏），
+ * 所以这里只有几样只读信息 + 一个状态订阅 + 三条锁定通道 + 一条局域发现，
  * 没有"随便什么都能调"的通配接口。
  */
+import type { DiscoveredServer } from '@hust-exam/shared'
 
 /** 引擎在壳里的一生。`ready` 之外的状态，界面上都该让用户看见。 */
 export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
@@ -28,6 +29,12 @@ interface ShellBridge {
   logPath: string
   /** 主机名。心跳上报给服务端，管理端监考页靠它区分"哪一台机器" */
   machineName: string
+  /** 装机时写入的服务端地址（`client.json` / 环境变量）。空串 = 没配，只靠发现 */
+  serverUrl: string
+  /** 配置里的名字，排障用；界面不显示 */
+  serverName: string
+  /** 局域发现：主进程广播一轮，收集应答（契约 §11.1） */
+  discoverServers(timeoutMs?: number): Promise<DiscoveredServer[]>
   /** false = Chromium 沙箱被拦、壳以 `--no-sandbox` 降级运行 */
   sandboxEnabled: boolean
   /** 当前引擎状态快照：壳可能在页面加载前就已就绪，订阅只能拿到之后的变化 */
@@ -79,6 +86,29 @@ export function machineName(): string {
 
 export function logPath(): string {
   return bridge?.logPath ?? ''
+}
+
+/** 装机配置的地址；浏览器里恒为空串（没有配置文件可读） */
+export function serverConfigUrl(): string {
+  return bridge?.serverUrl ?? ''
+}
+
+/** 能不能发现（只有桌面壳里有 UDP 通道） */
+export function canDiscoverServers(): boolean {
+  return bridge !== undefined && typeof bridge.discoverServers === 'function'
+}
+
+/**
+ * 广播一轮，拿候选。**永不抛**：发现失败就是"这一轮没有"，
+ * 界面停在等待态，不弹错、不打扰学生。
+ */
+export async function discoverServersNearby(timeoutMs?: number): Promise<DiscoveredServer[]> {
+  if (bridge === undefined) return []
+  try {
+    return await bridge.discoverServers(timeoutMs)
+  } catch {
+    return []
+  }
 }
 
 /**

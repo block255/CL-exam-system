@@ -1702,3 +1702,217 @@ export interface ProgressLoadResult {
   /** 没有存档时是 null（不是空进度，两者含义不同） */
   progress: GateProgress | null
 }
+
+// ── 局域发现（客户端 ↔ 考试服务，UDP 8082）─────────────
+//
+// 见 `notes/design/契约/通信协议.md` §11。
+// **只是一个地址发现通道**：报文里没有任何凭据，拿到地址之后仍走 `/api/*` 的完整校验。
+// 解析函数一律"坏了就返回 null"，让调用方静默忽略——发现失败不该弹窗。
+
+export const DISCOVERY_PORT = 8082
+export const DISCOVERY_PROTOCOL = 1
+/** 应答上限（字节）：超过直接丢，防止有人拿它当传文件的通道 */
+export const DISCOVERY_MAX_BYTES = 2048
+/** 收集窗口：太短会漏掉慢的应答，太长会让开机多等 */
+export const DISCOVERY_WINDOW_MS = 1500
+
+export interface DiscoveryRequest {
+  type: 'discover'
+  protocol: number
+}
+
+export interface DiscoveryReply {
+  type: 'exam'
+  protocol: number
+  /** 试卷标题：学生列表里的主行 */
+  title: string
+  status: RunStatus
+  examId: string
+  /** 服务器主机名：只在两台标题相同时用来区分 */
+  serverName: string
+  /** HTTP 端口（客户端拿它和应答来源 IP 拼 URL） */
+  port: number
+  version: string
+}
+
+/** 客户端收到的一台可连的考试服务（URL 已按应答来源 IP 拼好） */
+export interface DiscoveredServer {
+  title: string
+  status: RunStatus
+  examId: string
+  serverName: string
+  url: string
+  port: number
+  version: string
+}
+
+/**
+ * 去重：**多宿主服务器会从每张网卡各回一次**（客户端在两张网卡上各广播了一次）。
+ *
+ * 同一场次 + 同一主机名 + 同一端口 = 同一台，保留先到的那条地址——
+ * 它能回到客户端，就说明这条路是通的。
+ */
+export function dedupeDiscovered(servers: readonly DiscoveredServer[]): DiscoveredServer[] {
+  const seen = new Set<string>()
+  const out: DiscoveredServer[] = []
+  for (const server of servers) {
+    const key = `${server.examId}|${server.serverName}|${server.port}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(server)
+  }
+  return out
+}
+
+export function discoveryRequestJson(): string {
+  const body: DiscoveryRequest = { type: 'discover', protocol: DISCOVERY_PROTOCOL }
+  return JSON.stringify(body)
+}
+
+/** 服务端用：校验是不是一条合法的询问 */
+export function parseDiscoveryRequest(raw: string): boolean {
+  if (raw.length > DISCOVERY_MAX_BYTES) return false
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return false
+  }
+  if (typeof value !== 'object' || value === null) return false
+  const body = value as Record<string, unknown>
+  return body.type === 'discover' && body.protocol === DISCOVERY_PROTOCOL
+}
+
+/** 客户端用：解析一条应答；任何不合规都返回 null（调用方忽略） */
+export function parseDiscoveryReply(raw: string): DiscoveryReply | null {
+  if (raw.length > DISCOVERY_MAX_BYTES) return null
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const body = value as Record<string, unknown>
+  if (body.type !== 'exam') return null
+  if (body.protocol !== DISCOVERY_PROTOCOL) return null
+  if (typeof body.title !== 'string') return null
+  const title = body.title.trim()
+  if (title === '' || title.length > 200) return null
+  const status = body.status
+  if (status !== 'idle' && status !== 'ready' && status !== 'running' && status !== 'ended') return null
+  if (typeof body.examId !== 'string' || body.examId.trim() === '') return null
+  const serverName = typeof body.serverName === 'string' ? body.serverName.trim().slice(0, 64) : ''
+  const port = body.port
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
+  const version = typeof body.version === 'string' ? body.version.slice(0, 32) : ''
+  return { type: 'exam', protocol: DISCOVERY_PROTOCOL, title, status, examId: body.examId.trim(), serverName, port, version }
+}
+
+/** 服务端用：造一条应答（端口与状态由调用方给，避免报文和实际监听分叉） */
+export function buildDiscoveryReply(input: {
+  title: string
+  status: RunStatus
+  examId: string
+  serverName: string
+  port: number
+  version: string
+}): string {
+  const body: DiscoveryReply = {
+    type: 'exam',
+    protocol: DISCOVERY_PROTOCOL,
+    title: input.title,
+    status: input.status,
+    examId: input.examId,
+    serverName: input.serverName,
+    port: input.port,
+    version: input.version,
+  }
+  return JSON.stringify(body)
+}
+
+// ── 客户端装机配置（client.json）────────────────────────
+//
+// 与管理端写的 `server.json` **不是同一个文件**：那份是服务端进程配置（端口/数据根），
+// 这份只回答"学生机该连哪台"。见 `notes/design/交付形态.md` §4。
+
+export interface ClientServerConfig {
+  /** 已规范化：去掉尾部斜杠，必须是 http(s) */
+  url: string
+  /** 给人看的名字，界面不显示；排障时看 */
+  name: string
+}
+
+/**
+ * 规范化服务端地址：只认 `http://` / `https://`，去掉尾部斜杠。
+ *
+ * **不写 localhost**：它可能解析成 IPv6 的 `::1`，而服务端只听 IPv4。
+ */
+export function normalizeServerUrl(raw: string): string | null {
+  const text = raw.trim()
+  // 手写解析：shared 要同时给浏览器与 Node 用，不能依赖 `URL` 的宿主全局
+  const match = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i.exec(text)
+  if (match === null) return null
+  const scheme = match[1]!.toLowerCase()
+  const authority = match[2]!
+  const portMatch = /^([A-Za-z0-9._-]+):(\d{1,5})$/.exec(authority)
+  if (portMatch !== null) {
+    const port = Number(portMatch[2]!)
+    if (!(port >= 1 && port <= 65535)) return null
+  } else if (!/^[A-Za-z0-9._-]+$/.test(authority)) {
+    return null
+  }
+  const path = (match[3] ?? '').replace(/\/+$/, '')
+  return `${scheme}://${authority}${path}`
+}
+
+/**
+ * IPv4 定向广播地址：`(ip & mask) | ~mask`。
+ *
+ * 客户端要**对每张网卡各喊一次**：只发 `255.255.255.255` 时，包只走默认路由那张网卡，
+ * 装了 VPN / 虚拟网卡的机器会正好喊错地方（`客户端/架构.md` §局域网发现）。
+ * 解析不了返回 null，调用方跳过这块网卡。
+ */
+export function ipv4Broadcast(address: string, netmask: string): string | null {
+  const ip = ipv4ToInt(address)
+  const mask = ipv4ToInt(netmask)
+  if (ip === null || mask === null) return null
+  const broadcast = ((ip & mask) | (~mask >>> 0)) >>> 0
+  return intToIpv4(broadcast)
+}
+
+function ipv4ToInt(text: string): number | null {
+  const parts = text.split('.')
+  if (parts.length !== 4) return null
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const n = Number(part)
+    if (n > 255) return null
+    value = (value << 8) | n
+  }
+  return value >>> 0
+}
+
+function intToIpv4(value: number): string {
+  return [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join('.')
+}
+
+/** 读 `client.json`：`{ "server": { "url": "...", "name": "..." } }`；坏了返回 null */
+export function parseClientConfig(text: string): ClientServerConfig | null {
+  let value: unknown
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const server = (value as Record<string, unknown>).server
+  if (typeof server !== 'object' || server === null) return null
+  const body = server as Record<string, unknown>
+  if (typeof body.url !== 'string') return null
+  const url = normalizeServerUrl(body.url)
+  if (url === null) return null
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 64) : ''
+  return { url, name }
+}

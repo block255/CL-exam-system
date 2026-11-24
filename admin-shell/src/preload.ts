@@ -60,6 +60,8 @@ export interface Snapshot {
     endedAt: string | null
   } | null
   ledger: { receipts: number; empty: boolean } | null
+  /** 学生该填的地址：本机 IPv4 全列（多网卡时让老师自己认）*/
+  network: { addresses: { iface: string; address: string }[]; port: number }
   /** 8080 / 8081 上的服务是什么状态（三态判定见 `管理端.md` §8.2）*/
   server: ServerView
 }
@@ -128,6 +130,8 @@ interface AdminBridge {
   poll(): Promise<PollResult>
   /** 监考页的动作（force-submit / notice / kick / batch / export / start）*/
   admin(path: string, body?: unknown): Promise<ActionResult<unknown>>
+  /** 复制到剪贴板（学生连接地址用）*/
+  copy(text: string): Promise<void>
 }
 
 contextBridge.exposeInMainWorld('hustAdmin', {
@@ -145,4 +149,5 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   backToHome: () => ipcRenderer.invoke('admin:backToHome'),
   poll: () => ipcRenderer.invoke('admin:poll'),
   admin: (path: string, body?: unknown) => ipcRenderer.invoke('admin:admin', path, body),
+  copy: (text: string) => ipcRenderer.invoke('admin:copy', text),
 } satisfies AdminBridge)

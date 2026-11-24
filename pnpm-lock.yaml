@@ -122,6 +122,9 @@ importers:
       '@hust-exam/desktop-kit':
         specifier: workspace:*
         version: link:../packages/desktop-kit
+      '@hust-exam/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.6

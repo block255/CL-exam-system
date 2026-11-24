@@ -8,6 +8,7 @@
  * 状态类型在两处各写一份，是很小的重复，换的是"预加载脚本不依赖主进程代码"。
  */
 import { contextBridge, ipcRenderer } from 'electron'
+import type { DiscoveredServer } from '@hust-exam/shared'
 
 interface EngineStatus {
   state: 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
@@ -48,6 +49,12 @@ contextBridge.exposeInMainWorld('hustExam', {
   sandboxEnabled: argValue('--hust-sandbox=', '1') === '1',
   /** 主机名：心跳上报给服务端，监考页靠它显示"哪一台机器" */
   machineName: argValue('--hust-machine=', ''),
+  /** 装机时写入的服务端地址（client.json / 环境变量）。空串 = 没配，只靠发现 */
+  serverUrl: argValue('--hust-server-url=', ''),
+  serverName: argValue('--hust-server-name=', ''),
+  /** 局域发现：主进程广播一轮再回来（渲染进程是沙箱，没有 UDP） */
+  discoverServers: (timeoutMs?: number): Promise<DiscoveredServer[]> =>
+    ipcRenderer.invoke('server:discover', timeoutMs) as Promise<DiscoveredServer[]>,
   /** 同步取当前快照：页面可能在壳就绪之后才加载，只靠订阅会漏掉那一次 */
   getEngineStatus: (): EngineStatus => last,
   /** 订阅后续变化；返回取消订阅函数 */

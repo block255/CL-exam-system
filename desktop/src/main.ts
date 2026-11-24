@@ -28,6 +28,8 @@ import { EDITION, IS_DEBUG } from './edition'
 import { bootLog, initLogs, logEngine, logInfo } from './log'
 import { resolvePaths } from './paths'
 import { decideSandbox } from './sandbox'
+import { readServerConfig } from './server-config'
+import { discoverServers } from './discovery'
 
 /**
  * 启动第一行就落盘。
@@ -47,6 +49,8 @@ const logs = initLogs(HOME)
 bootLog('① main.cjs 已加载')
 
 const paths = resolvePaths(HOME)
+// 学生机该连哪台：装机时写进 client.json（或环境变量）。没配也正常——靠局域发现
+const serverConfig = readServerConfig(paths)
 const ENGINE_PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
 
 // 沙箱判定必须在 app ready 之前做完（要能 appendSwitch）
@@ -98,8 +102,19 @@ async function bootstrap(): Promise<void> {
   logInfo('app', `工具链 ${paths.toolsRoot}`)
   logInfo('app', `数据 ${paths.dataRoot}`)
   logInfo('app', `日志 ${logs.main} / ${logs.engine}`)
+  logInfo(
+    'server',
+    serverConfig.url === ''
+      ? '服务器地址：未配置（靠局域发现）'
+      : `服务器地址：${serverConfig.url}（来自 ${serverConfig.source}${serverConfig.path === null ? '' : `：${serverConfig.path}`}）`,
+  )
 
   ipcMain.handle('engine:status', () => lastStatus)
+  // 局域发现：渲染进程是沙箱，UDP 只能在主进程发（契约 §11.1）
+  ipcMain.handle('server:discover', (_event, timeoutMs: unknown) => {
+    const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(Math.max(timeoutMs, 200), 5_000) : undefined
+    return discoverServers(timeout)
+  })
   // 全屏锁定：界面按阶段决定锁不锁，壳只照办（规格见 notes/design/客户端/全屏锁定.md）
   ipcMain.on('lock:set', (_event, value: unknown) => applyLock(value === true))
   createWindow()
@@ -168,6 +183,9 @@ function createWindow(): void {
         `--hust-sandbox=${sandbox.enabled ? '1' : '0'}`,
         // 主机名：管理端监考页靠它显示"哪一台机器"。渲染进程自己拿不到
         `--hust-machine=${hostname()}`,
+        // 装机时写的地址：空串 = 没配，界面只靠局域发现
+        `--hust-server-url=${serverConfig.url}`,
+        `--hust-server-name=${serverConfig.name}`,
       ],
     }),
   })

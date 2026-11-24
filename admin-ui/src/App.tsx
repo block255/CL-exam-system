@@ -96,6 +96,24 @@ export default function App(): React.ReactElement {
         </button>
       </header>
 
+      {snap !== null && snap.network.addresses.length > 0 && (
+        <div className="netbar">
+          <span className="netbar-label">学生连接地址</span>
+          {snap.network.addresses.map((item) => {
+            const url = `http://${item.address}:${snap.network.port}`
+            return (
+              <span className="netaddr" key={item.address}>
+                <code className="mono">{url}</code>
+                <button type="button" className="ghost" onClick={() => void api.copy(url)}>
+                  复制
+                </button>
+              </span>
+            )
+          })}
+          <span className="netbar-hint">学生机不用填：局域网内自动发现</span>
+        </div>
+      )}
+
       <main className="content">
         {snap === null ? (
           <section className="row note">正在读数据根…</section>
