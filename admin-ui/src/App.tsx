@@ -220,8 +220,8 @@ export default function App(): React.ReactElement {
                   前几段相同的即是。
                 </li>
                 <li>
-                  还拿不准：在一台学生机上用浏览器打开 <code>http://地址:8080/api/meta</code>，
-                  出 JSON 的就是对的。
+                  还拿不准：先点「准备开始考试」把服务起起来，再在一台学生机浏览器打开{' '}
+                  <code>http://地址:8080/api/meta</code>，出 JSON 的就是对的。
                 </li>
                 <li>排除法：Tailscale、VMware、vEthernet、WSL 这些是虚拟网卡，不是给学生用的。</li>
               </ol>
