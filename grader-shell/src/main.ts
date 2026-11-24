@@ -37,6 +37,7 @@ import { loadInputsChecked, type LoadedBatch, type LoadedInputs } from './batch.
 import { exportResults } from './export.ts'
 import { runPreflight } from './preflight.ts'
 import { gradingCounts } from './counts.ts'
+import { createPauseFallback } from './pause.ts'
 import {
   CHANNELS,
   type AdoptPathsResult,
@@ -120,6 +121,8 @@ let inputs: LoadedInputs | null = null
 let results: ResultsFile | null = null
 let byStudent = new Map<string, StudentResult>()
 let worker: ChildProcess | null = null
+/** 暂停兜底只对发起暂停的那个 worker 生效；旧定时器不能杀新 worker */
+const pauseFallback = createPauseFallback(() => worker)
 let phase: GradeState['phase'] = 'idle'
 let stateMessage: string | undefined
 let gradedCount = 0
@@ -568,6 +571,8 @@ function registerIpc(): void {
   ipcMain.handle(CHANNELS.start, async (_event, requestRaw: unknown): Promise<StartResult> => {
     if (inputs === null) return { status: 'failed', message: '还没有配对' }
     if (worker !== null) return { status: 'failed', message: '已经在批改了' }
+    // 旧 worker 已退出、暂停兜底定时器可能还在；起新 worker 前先清掉
+    pauseFallback.clear()
     const request = (requestRaw ?? {}) as StartRequest
     const { batch, answer } = inputs
     const preflight = await preflightNow()
@@ -696,6 +701,8 @@ function registerIpc(): void {
 
     child.on('exit', (code) => {
       if (worker !== child) return
+      // 这个 worker 已经退出，它的暂停兜底不再有意义
+      pauseFallback.clear()
       worker = null
       if (phase === 'grading' || phase === 'pausing') {
         phase = code === 0 ? 'paused' : 'error'
@@ -717,25 +724,30 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(CHANNELS.stop, (): void => {
-    if (worker === null) return
+    if (worker === null) {
+      pauseFallback.clear()
+      return
+    }
+    const stopping = worker
     phase = 'pausing'
     emitState()
     try {
-      if (worker.connected) worker.send({ type: 'cancel' })
+      if (stopping.connected) stopping.send({ type: 'cancel' })
     } catch {
       /* 已经退出 */
     }
-    setTimeout(() => {
-      if (worker !== null) {
-        worker.kill()
-        worker = null
-        phase = 'paused'
-        gradedCount = run?.done.length ?? gradedCount
-        totalCount = run?.targets.length ?? totalCount
-        runRemaining = run === null ? 0 : run.targets.length - run.done.length
-        emitState()
-      }
-    }, 5000).unref()
+    // 先让 worker 自己收（cancel 里会给 runner 3 秒）；5 秒后才强杀。
+    // 只杀「发起暂停时的那个 worker」：暂停后 5 秒内点继续会起新 worker。
+    pauseFallback.arm(stopping, () => {
+      if (worker !== stopping) return
+      worker.kill()
+      worker = null
+      phase = 'paused'
+      gradedCount = run?.done.length ?? gradedCount
+      totalCount = run?.targets.length ?? totalCount
+      runRemaining = run === null ? 0 : run.targets.length - run.done.length
+      emitState()
+    })
   })
 
   ipcMain.handle(CHANNELS.score, async (_event, requestRaw: unknown): Promise<ScoreResult> => {
