@@ -1,0 +1,6 @@
+{
+  "name": "hust-exam-icon-render",
+  "version": "1.0.0",
+  "private": true,
+  "main": "render.cjs"
+}
