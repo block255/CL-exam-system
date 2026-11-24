@@ -216,8 +216,8 @@ export default function App(): React.ReactElement {
               <ol>
                 <li>优先用 ★ 推荐的那条（私网地址、有子网掩码，且不是虚拟网卡）。</li>
                 <li>
-                  没有推荐，就选和学生机同网段的那条：学生机 <code>ipconfig</code> 看 IPv4 与掩码，
-                  前几段相同的即是。
+                  没有推荐，就选和学生机同网段的那条：在学生机上按 Win+R 输入 <code>cmd</code> 回车，
+                  执行 <code>ipconfig</code>，看「IPv4 地址」与「子网掩码」——和服务器前几段相同的就是。
                 </li>
                 <li>
                   还拿不准：先点「准备开始考试」把服务起起来，再在一台学生机浏览器打开{' '}
