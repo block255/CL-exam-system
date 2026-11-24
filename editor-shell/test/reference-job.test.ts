@@ -58,7 +58,7 @@ function jobOf(
 
 const ADD_PROGRAM = [
   '#include <stdio.h>',
-  'int add(int a, int b);',
+  '#include "add.h"',
   'int main(void) {',
   '    int a, b;',
   '    if (scanf("%d %d", &a, &b) != 2) return 1;',
@@ -72,7 +72,8 @@ test('参考解：多文件编译一次，逐条跑并归一化输出', { skip: 
   await withWorkDir(async (dir) => {
     const files: ReferenceFile[] = [
       { path: 'main.c', content: ADD_PROGRAM },
-      { path: 'add.c', content: 'int add(int a, int b) { return a + b; }\n' },
+      { path: 'add.h', content: 'int add(int a, int b);\n' },
+      { path: 'add.c', content: '#include "add.h"\nint add(int a, int b) { return a + b; }\n' },
     ]
     const outcome = await runReferenceJob(
       jobOf(dir, files, [

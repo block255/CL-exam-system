@@ -75,7 +75,8 @@ export async function compileQuestion(input: {
 
   const exePath = join(paths.buildDir, `${basename(entryFile, extname(entryFile))}.exe`)
   ctx.out = exePath
-  // 多文件题：把工作区里同后缀的源文件一起交给编译器（入口排第一，方便看命令）
+  // 编译集合按"判题编译规则"从入口推出（判题流程 §4.3）：入口 + 头文件对应的实现，
+  // 被 #include 进来的源文件不再单独编译。
   ctx.sources = await collectSources(paths.workspaceDir, pack.extensions, entryFile)
 
   const args = [
@@ -175,13 +176,103 @@ function execCapture(
   })
 }
 
+/** 头文件后缀：`#include "x.h"` 时去找同名实现文件 */
+const HEADER_EXTENSIONS = ['.h', '.hpp', '.hh', '.hxx']
+/** 扫 include 时读文件的上限；超过就不当源码看（数据文件不该有 include） */
+const SCAN_LIMIT = 1024 * 1024
+
+export interface CompileSetInput {
+  entryFile: string
+  /** 工作区里的源文件/头文件：相对路径 → 文本内容 */
+  files: Map<string, string>
+  /** 该语言的源文件后缀（语言包 `extensions`，带点、小写） */
+  sourceExtensions: string[]
+}
+
 /**
- * 列工作区里所有该语言的源文件（相对路径，入口排第一）。
+ * 判题编译规则（规格：`notes/design/判题器/判题流程.md` §4.3）。
  *
- * 多文件题（main.c + util.c）必须一起编译，否则链接期就报 undefined reference。
+ * 从**入口**出发，只按引号 `#include "..."` 推编译集合：
+ *
+ *  - `#include "x.h"` → 同名实现（`x` + 该语言的源文件后缀）参与编译，并继续扫它；
+ *  - `#include "x.c"` → 已经作为文本贴进当前单元，**不再单独编译**；
+ *  - 没被引到的源文件不编（要用就得先声明：include 头文件或源文件）。
+ */
+export function resolveCompileSet(input: CompileSetInput): string[] {
+  const lookup = new Map<string, string>()
+  for (const path of input.files.keys()) lookup.set(joinKey(path), path)
+
+  const sourceExtensions = input.sourceExtensions.map((ext) => ext.toLowerCase())
+  const compiled: string[] = [input.entryFile]
+  const compileSet = new Set<string>([input.entryFile])
+  const included = new Set<string>()
+  const scanned = new Set<string>()
+  const queue: string[] = [input.entryFile]
+
+  const resolveInclude = (spec: string): string | undefined => {
+    const clean = spec.replace(/\\/g, '/').trim()
+    if (clean === '') return undefined
+    const direct = lookup.get(clean.toLowerCase())
+    if (direct !== undefined) return direct
+    const base = clean.slice(clean.lastIndexOf('/') + 1)
+    return lookup.get(base.toLowerCase())
+  }
+
+  const dropCompiled = (path: string): void => {
+    if (path === input.entryFile) return
+    if (!compileSet.delete(path)) return
+    const index = compiled.indexOf(path)
+    if (index >= 0) compiled.splice(index, 1)
+  }
+
+  while (queue.length > 0) {
+    const current = queue.shift() as string
+    if (scanned.has(current)) continue
+    scanned.add(current)
+    const content = input.files.get(current)
+    if (content === undefined) continue
+
+    for (const match of content.matchAll(/#\s*include\s*"([^"]+)"/g)) {
+      const target = resolveInclude(match[1] ?? '')
+      if (target === undefined) continue
+      const lower = target.toLowerCase()
+
+      if (sourceExtensions.some((ext) => lower.endsWith(ext))) {
+        // 被 include 进来的源文件：不单独编译；它自己的 include 仍属于这个编译单元
+        included.add(target)
+        dropCompiled(target)
+        if (!scanned.has(target)) queue.push(target)
+        continue
+      }
+      if (!HEADER_EXTENSIONS.some((ext) => lower.endsWith(ext))) continue
+
+      // 头文件：同名实现也参与编译
+      const stem = target.slice(0, target.length - extname(target).length)
+      for (const ext of sourceExtensions) {
+        const impl = lookup.get(`${stem}${ext}`.toLowerCase())
+        if (impl === undefined || included.has(impl) || compileSet.has(impl)) continue
+        compileSet.add(impl)
+        compiled.push(impl)
+        queue.push(impl)
+      }
+    }
+  }
+
+  return compiled
+}
+
+function joinKey(path: string): string {
+  return path.replace(/\\/g, '/').toLowerCase()
+}
+
+/**
+ * 读工作区里的源文件与头文件，交给 `resolveCompileSet()` 算编译集合。
+ * 入口永远在结果里（读不出来时只编入口，让编译器给出真正的错误）。
  */
 async function collectSources(root: string, extensions: string[], entryFile: string): Promise<string[]> {
-  const found: string[] = []
+  const files = new Map<string, string>()
+  const wanted = (name: string): boolean =>
+    [...extensions, ...HEADER_EXTENSIONS].some((ext) => name.toLowerCase().endsWith(ext))
 
   const walk = async (dir: string, prefix: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true })
@@ -191,7 +282,13 @@ async function collectSources(root: string, extensions: string[], entryFile: str
         await walk(join(dir, entry.name), rel)
         continue
       }
-      if (extensions.some((ext) => entry.name.toLowerCase().endsWith(ext))) found.push(rel)
+      if (!wanted(entry.name)) continue
+      try {
+        const content = await readFile(join(dir, entry.name), 'utf8')
+        if (content.length <= SCAN_LIMIT) files.set(rel, content)
+      } catch {
+        /* 读不出来就当它没有 include，编译时由编译器报错 */
+      }
     }
   }
 
@@ -201,8 +298,8 @@ async function collectSources(root: string, extensions: string[], entryFile: str
     return [entryFile]
   }
 
-  const rest = found.filter((path) => path !== entryFile).sort()
-  return [entryFile, ...rest]
+  if (!files.has(entryFile)) return [entryFile]
+  return resolveCompileSet({ entryFile, files, sourceExtensions: extensions })
 }
 
 /**

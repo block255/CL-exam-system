@@ -61,7 +61,13 @@ export {
   type QuestionPaths,
 } from './workspace.ts'
 
-export { compileQuestion, parseDiagnostics, type BuildResult } from './build.ts'
+export {
+  compileQuestion,
+  parseDiagnostics,
+  resolveCompileSet,
+  type BuildResult,
+  type CompileSetInput,
+} from './build.ts'
 
 export {
   startProcess,
