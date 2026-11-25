@@ -152,7 +152,11 @@ FunctionEnd
 !endif
 
 ; ══════════════════════════════════════════════════════
-;  安装前：产品在跑就不装（文件被占用）
+;  安装前：产品在跑就**替人关掉它**（文件被占用，装不进去）
+;
+;  为什么不是"请先退出再安装"：下载完的自然动作就是双击安装包，
+;  让人回头去关程序、再双击一次是纯摩擦。这里问一次，同意就关。
+;  先温柔（taskkill 不发 /F = 发 WM_CLOSE），3 秒还不退再强杀。
 ; ══════════════════════════════════════════════════════
 Function .onInit
   SetShellVarContext current
@@ -171,13 +175,24 @@ FunctionEnd
 
 Function CheckOneName
   Pop $R0
-  check_retry:
   nsExec::Exec 'cmd /c tasklist /NH /FI "IMAGENAME eq $R0" | findstr /i /c:"$R0"'
   Pop $0
-  ${If} $0 == 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${DISPLAY_NAME}正在运行。先退出它再安装，否则文件被占用、装到一半会失败。" IDRETRY check_retry
-    Quit
+  ${If} $0 != 0
+    Return
   ${EndIf}
+  MessageBox MB_YESNO|MB_ICONEXCLAMATION "${DISPLAY_NAME}正在运行。$\r$\n$\r$\n继续安装会先关闭它——正在进行的考试或批改会就此中断。$\r$\n要关闭它并继续安装吗？" IDYES close_running
+  Quit
+  close_running:
+    DetailPrint "正在关闭 $R0 …"
+    nsExec::Exec 'cmd /c taskkill /IM "$R0" /T >nul 2>&1'
+    Sleep 3000
+    nsExec::Exec 'cmd /c tasklist /NH /FI "IMAGENAME eq $R0" | findstr /i /c:"$R0"'
+    Pop $1
+    ${If} $1 == 0
+      DetailPrint "$R0 没有自己退出，强制结束"
+      nsExec::Exec 'cmd /c taskkill /IM "$R0" /T /F >nul 2>&1'
+      Sleep 1500
+    ${EndIf}
 FunctionEnd
 
 ; ══════════════════════════════════════════════════════

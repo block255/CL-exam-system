@@ -114,16 +114,10 @@ export default function App(): React.ReactElement {
         <span className="statusText">{tone.text}</span>
         <span className="spacer" />
         {/* 检查更新（`检查更新界面.md` §1.2）：与「关于」同款 ghost，顺序固定为它在左、
-            关于在右。`ghost` 没有 disabled 样式，置灰这一条只能内联补（不为一个按钮动公共样式表）。 */}
-        {update !== undefined && (
-          <button
-            type="button"
-            className="ghost"
-            disabled={updateLocked}
-            title={updateTitle}
-            style={updateLocked ? { opacity: 0.45, cursor: 'default' } : undefined}
-            onClick={() => setUpdateOpen(true)}
-          >
+            关于在右。**未就绪之外不出现**——入口只在"没有考试在进行"的时候有意义，
+            灰着摆在那里只会让人去点、再被拒。 */}
+        {update !== undefined && !updateLocked && (
+          <button type="button" className="ghost" title={updateTitle} onClick={() => setUpdateOpen(true)}>
             检查更新
           </button>
         )}

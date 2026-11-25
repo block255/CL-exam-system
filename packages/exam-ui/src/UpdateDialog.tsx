@@ -226,7 +226,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
           <>
             <h2 style={S.title}>下载完成</h2>
             <p style={{ ...S.mono, margin: '0 0 10px' }}>{path}</p>
-            <p style={{ margin: 0 }}>安装包不会自动运行：双击它，按向导装。</p>
+            <p style={{ margin: 0 }}>双击它按向导安装；安装器会先关闭本程序（先优雅退出，3 秒不退就强制结束）。</p>
             <p style={{ ...S.dim, margin: '6px 0 0' }}>装好之后，这里的旧安装包会在下次启动时清掉。</p>
             <div style={S.foot}>{openDirBtn}
               <button type="button" style={{ ...S.btn, ...S.primary }} onClick={onClose}>
