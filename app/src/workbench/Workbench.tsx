@@ -40,8 +40,13 @@ export interface WorkbenchProps {
   endAt: string
   /** 服务端时刻 = 本地时刻 + offsetMs（倒计时与开考判断都用它） */
   offsetMs: number
-  /** 交卷失败的提示 */
+  /** 顶部那一条提示：公告（老师发的）或交卷失败（本机的） */
   notice: string | null
+  /**
+   * 提示的语义：`info` = 公告（蓝、可收起）｜`error` = 交卷失败（红、不可收起）。
+   * 两者共用同一条占位，同时存在时由上层让错误优先。
+   */
+  noticeTone?: 'info' | 'error'
   /** 服务端要求立刻交卷（提前收卷）；每次下发一个新时刻，用来去重 */
   forceSubmitAt?: string | null
   /** 交给会话层去打包与上传；考试页不自己发请求 */
@@ -61,6 +66,7 @@ export default function Workbench({
   endAt,
   offsetMs,
   notice,
+  noticeTone = 'info',
   forceSubmitAt = null,
   onSubmit,
   policyOverride,
@@ -76,6 +82,22 @@ export default function Workbench({
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [finishOpen, setFinishOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
+  /** 公告横幅是否展开（收起后状态栏留一个「公告 ●」角标，随时点开） */
+  const [noticeOpen, setNoticeOpen] = useState(true)
+  /**
+   * 新公告到达就自动展开——收起只对"当前这一条"有效，不能让学生错过下一条。
+   * 用 ref 记上一条文本：同一句话重复下发（每拍心跳都带）不该反复弹开。
+   */
+  const lastNoticeRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (notice === null) {
+      lastNoticeRef.current = null
+      return
+    }
+    if (lastNoticeRef.current === notice) return
+    lastNoticeRef.current = notice
+    setNoticeOpen(true)
+  }, [notice])
   const [panelRatio, setPanelRatio] = useState(DEFAULT_PANEL_RATIO)
   const [panelCollapsed, setPanelCollapsed] = useState(false)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
@@ -711,11 +733,28 @@ export default function Workbench({
 
   const unanswered = flatQuestions.filter((q) => !isQuestionAnswered(state, q)).length
   const markedCount = Object.values(state.marks).filter(Boolean).length
+  /** 错误永远显示；公告可以收起（收进状态栏角标） */
+  const noticeVisible = notice !== null && (noticeTone === 'error' || noticeOpen)
 
   return (
     <PolicyContext.Provider value={policyView}>
-      <div className="wb">
-      {notice !== null && <div className="wb-notice">{notice}</div>}
+      <div className={`wb${noticeVisible ? ' has-notice' : ''}`}>
+      {noticeVisible && (
+        <div className={`wb-notice${noticeTone === 'error' ? ' is-error' : ''}`} role="status">
+          {noticeTone === 'info' && <span className="wb-notice-tag">公告</span>}
+          <span className="wb-notice-text">{notice}</span>
+          {noticeTone === 'info' && (
+            <button
+              type="button"
+              className="wb-notice-hide"
+              onClick={() => setNoticeOpen(false)}
+              title="收起公告（状态栏会留一个「公告」角标，随时可以再打开）"
+            >
+              收起
+            </button>
+          )}
+        </div>
+      )}
 
       <TopBar
         title={state.paper.title}
@@ -885,6 +924,8 @@ export default function Workbench({
         saveState={saveState}
         hasEditor={hasEditor}
         lsp={lsp.status === 'unavailable' ? lsp.message ?? '语言智能不可用' : undefined}
+        noticeCollapsed={notice !== null && noticeTone === 'info' && !noticeOpen}
+        onNotice={() => setNoticeOpen(true)}
       />
 
       {keysOpen && <ShortcutsModal onClose={() => setKeysOpen(false)} />}

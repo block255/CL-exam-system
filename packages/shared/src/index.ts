@@ -1192,6 +1192,7 @@ export interface LoginResult {
 export type HeartbeatCommand =
   | { type: 'start' }
   | { type: 'force-submit'; reason: 'timeup' }
+  /** 公告：**每条心跳都带当前状态**，`text` 为空串表示"现在没有公告"（撤下）。 */
   | { type: 'notice'; text: string }
 
 /**

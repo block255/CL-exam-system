@@ -768,8 +768,10 @@ export function useSession(): Session {
           if (command.type === 'force-submit') {
             setState((s) => (s.phase === 'inExam' ? { ...s, forceSubmitAt: new Date().toISOString() } : s))
           } else if (command.type === 'notice' && command.text !== lastNotice) {
+            // 服务端每条心跳都带当前公告；**空串 = 撤下**（老师清空后再发）。
+            // 以前"没有就不发"，于是撤下只停了推送，客户端那条旧横幅永远留着。
             lastNotice = command.text
-            setState((s) => ({ ...s, notice: command.text }))
+            setState((s) => ({ ...s, notice: command.text === '' ? null : command.text }))
           }
         }
       } catch (err) {

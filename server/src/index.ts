@@ -374,16 +374,20 @@ async function heartbeat(ctx: Context, req: IncomingMessage, res: ServerResponse
     }
   }
 
+  // 公告：**每条心跳都带当前状态**，没有公告就带空串。
+  // 空串 = 撤下：客户端收到会把横幅删掉。以前"没有就不发"，于是老师清空后
+  // 客户端那条旧公告永远留着（撤不掉）。一条短字符串，成本可忽略。
   const noticeRaw = await readControl(config, 'notice.json')
+  let noticeText = ''
   if (noticeRaw !== null) {
     try {
       const parsed = JSON.parse(noticeRaw) as { text?: unknown }
-      const text = typeof parsed.text === 'string' ? parsed.text.trim() : ''
-      if (text !== '') commands.push({ type: 'notice', text })
+      noticeText = typeof parsed.text === 'string' ? parsed.text.trim() : ''
     } catch {
       // 文件写坏了就当没有，不要把学生卡住
     }
   }
+  commands.push({ type: 'notice', text: noticeText })
 
   sendOk(res, {
     status: run.status,

@@ -117,6 +117,7 @@ export default function App() {
         endAt={exam.endAt}
         offsetMs={offsetMs}
         notice={inExamError ?? notice}
+        noticeTone={inExamError === null ? 'info' : 'error'}
         forceSubmitAt={forceSubmitAt}
         policyOverride={IS_DEBUG ? override : undefined}
         onCurrentQuestion={IS_DEBUG ? setCurrentQuestion : undefined}

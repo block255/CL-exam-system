@@ -9,6 +9,15 @@
   color: var(--fg);
 }
 
+/*
+ * 有公告/错误提示时，它是**第 1 行**（`auto`），顶栏仍是 44、状态栏仍是 24。
+ * 两条模板必须与"孩子个数"对应：少了这一条，公告会顶掉顶栏那 44px，
+ * 顶栏被拉成整页、题目区被压成 24px（2026-11-25 手测的"界面崩坏"）。
+ */
+.wb.has-notice {
+  grid-template-rows: auto 44px 1fr 24px;
+}
+
 /* ── 顶栏 ───────────────────────────────────────────── */
 .wb-top {
   display: flex;
@@ -1134,13 +1143,83 @@
   white-space: pre;
   color: var(--fg);
 }
-/* ── 交卷失败的提示条（顶栏上方）────────────────────── */
+/* ── 顶部提示条（公告 / 交卷失败）────────────────────
+   公告 = 蓝、可收起；交卷失败 = 红、不可收起。两者共用同一条占位（`.wb` 第一行），
+   同时存在时由上层让错误优先（`App` 里 `inExamError ?? notice`）。 */
 .wb-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 6px 16px;
+  border-left: 3px solid var(--accent);
+  border-bottom: 1px solid rgba(14, 99, 156, 0.45);
+  background: rgba(14, 99, 156, 0.16);
+  color: #cfe6ff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wb-notice-tag {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+}
+
+.wb-notice-text {
+  flex: 1;
+  min-width: 0;
+  /* 最多两行，再长省略（老师写太长的公告不至于吃掉半屏） */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wb-notice-hide {
+  flex: none;
+  background: transparent;
+  border: 1px solid rgba(207, 230, 255, 0.35);
+  border-radius: 2px;
+  color: #cfe6ff;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.wb-notice-hide:hover {
+  border-color: #cfe6ff;
+}
+
+/* 交卷失败：沿用原来的红色语义，不给收起 */
+.wb-notice.is-error {
+  border-left-color: #be3c3c;
+  border-bottom-color: rgba(190, 60, 60, 0.5);
   background: rgba(190, 60, 60, 0.16);
-  border-bottom: 1px solid rgba(190, 60, 60, 0.5);
   color: #f48771;
   font-size: 12px;
+}
+
+/* 公告收起来之后，状态栏里的角标（点一下再展开） */
+.wb-notice-badge {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 2px;
+  color: #fff;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.wb-notice-badge:hover {
+  border-color: #fff;
+}
+
+.wb-notice-badge-dot {
+  color: #ffd166;
 }
 /* 存档失败：常驻显示，不淡出（学生要能看见） */
 .wb-saved.is-failed {
