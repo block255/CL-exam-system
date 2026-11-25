@@ -4,7 +4,7 @@
  * 壳那边只做三件事：传 `product` / 安装目录 / 数据目录 / 取窗口的函数，然后 `registerUpdateHost()`。
  * 渲染进程只拿到"给别人看的结果"（版本号、说明、进度、路径），拿不到 url / sha256 / 目录。
  */
-import { BrowserWindow, ipcMain, shell } from 'electron'
+import { BrowserWindow, ipcMain, net, shell } from 'electron'
 import { accessSync, constants, mkdirSync } from 'node:fs'
 import {
   checkForUpdate,
@@ -47,6 +47,15 @@ export interface UpdateHostOptions {
   log?: (line: string) => void
 }
 
+/**
+ * 走 Chromium 的网络栈：认 Windows 证书库与系统代理。
+ *
+ * 为什么不用全局 etch（undici）：它只认 Node 内置 CA。这台开发机的 github 被 S302
+ * 劫持到本机代理，根证书只装在 Windows 库里 → 全局 fetch 直接 UNABLE_TO_VERIFY_LEAF_SIGNATURE；
+ * 企业代理、自签 CA 也是同一类问题。
+ */
+const chromiumFetch = net.fetch.bind(net) as unknown as typeof fetch
+
 function canWrite(dir: string): boolean {
   try {
     mkdirSync(dir, { recursive: true })
@@ -72,7 +81,11 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
 
   ipcMain.handle(UPDATE_CHANNELS.check, async (): Promise<UpdateCheckReply> => {
     pending = null
-    const got = await checkForUpdate({ product: opts.product, currentVersion: opts.currentVersion })
+    const got = await checkForUpdate({
+      product: opts.product,
+      currentVersion: opts.currentVersion,
+      fetchImpl: chromiumFetch,
+    })
     if (got.kind === 'available') {
       pending = got.manifest
       log(`检查更新：发现 ${got.manifest.version}`)
@@ -103,6 +116,7 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
       fileName,
       sha256: manifest.sha256,
       signal: abort.signal,
+      fetchImpl: chromiumFetch,
       onProgress: (done, total) => {
         opts.window()?.webContents.send(UPDATE_CHANNELS.progress, { done, total })
       },
