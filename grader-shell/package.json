@@ -1,6 +1,6 @@
 {
   "name": "@hust-exam/grader-shell",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "判题器的 Electron 壳：窗口、文件对话框、起判题 worker、落盘、导出",
