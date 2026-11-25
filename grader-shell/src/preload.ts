@@ -84,7 +84,7 @@ const api = {
     download: (): Promise<UpdateDownloadReply> =>
       ipcRenderer.invoke('update:download') as Promise<UpdateDownloadReply>,
     cancel: (): Promise<void> => ipcRenderer.invoke('update:cancel') as Promise<void>,
-    openFolder: (): Promise<void> => ipcRenderer.invoke('update:open-folder') as Promise<void>,
+    openDir: (): Promise<void> => ipcRenderer.invoke('update:open-dir') as Promise<void>,
     onProgress: (listener: (progress: UpdateProgress) => void): (() => void) =>
       subscribePayload('update:progress', listener),
   },

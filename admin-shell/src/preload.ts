@@ -152,7 +152,7 @@ interface AdminBridge {
     check(): Promise<UpdateCheckReply>
     download(): Promise<UpdateDownloadReply>
     cancel(): Promise<void>
-    openFolder(): Promise<void>
+    openDir(): Promise<void>
     /** 订阅下载进度；返回取消订阅函数 */
     onProgress(listener: (progress: UpdateProgress) => void): () => void
   }
@@ -182,7 +182,7 @@ contextBridge.exposeInMainWorld('hustAdmin', {
     check: (): Promise<UpdateCheckReply> => ipcRenderer.invoke('update:check') as Promise<UpdateCheckReply>,
     download: (): Promise<UpdateDownloadReply> => ipcRenderer.invoke('update:download') as Promise<UpdateDownloadReply>,
     cancel: (): Promise<void> => ipcRenderer.invoke('update:cancel') as Promise<void>,
-    openFolder: (): Promise<void> => ipcRenderer.invoke('update:open-folder') as Promise<void>,
+    openDir: (): Promise<void> => ipcRenderer.invoke('update:open-dir') as Promise<void>,
     onProgress: (listener: (progress: UpdateProgress) => void): (() => void) => {
       const wrapped = (_event: IpcRendererEvent, progress: UpdateProgress): void => listener(progress)
       ipcRenderer.on('update:progress', wrapped)

@@ -15,7 +15,7 @@ export interface UpdateBridge {
   check: () => Promise<UpdateCheckReply>
   download: () => Promise<UpdateDownloadReply>
   cancel: () => Promise<void>
-  openFolder: () => Promise<void>
+  openDir: () => Promise<void>
   onProgress: (listener: (progress: UpdateProgress) => void) => () => void
 }
 
@@ -143,6 +143,12 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
 
   const percent = progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0
   const mb = (bytes: number): string => (bytes / 1024 / 1024).toFixed(1)
+  // 下载目录只有一个（<安装目录>\updates\），所以四个结果态共用同一个入口
+  const openDirBtn = (
+    <button type="button" style={S.btn} onClick={() => void bridge.openDir()}>
+      打开下载目录
+    </button>
+  )
 
   return (
     <div style={S.mask} onMouseDown={maskClick}>
@@ -163,7 +169,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
           <>
             <h2 style={S.title}>检查更新</h2>
             <p>当前 {check.current} 已是最新版本。</p>
-            <div style={S.foot}>
+            <div style={S.foot}>{openDirBtn}
               <button type="button" style={S.btn} onClick={onClose}>
                 关闭
               </button>
@@ -188,7 +194,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
               <span style={S.mono}>{check.file}</span>
             </div>
             <p style={{ ...S.dim, margin: '10px 0 0' }}>下载到 &lt;安装目录&gt;\updates\</p>
-            <div style={S.foot}>
+            <div style={S.foot}>{openDirBtn}
               <button type="button" style={S.btn} onClick={onClose}>
                 稍后
               </button>
@@ -208,7 +214,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
             <div style={S.bar}>
               <div style={{ ...S.fill, width: `${percent}%` }} />
             </div>
-            <div style={S.foot}>
+            <div style={S.foot}>{openDirBtn}
               <button type="button" style={S.btn} onClick={() => void cancelDownload()}>
                 取消
               </button>
@@ -222,10 +228,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
             <p style={{ ...S.mono, margin: '0 0 10px' }}>{path}</p>
             <p style={{ margin: 0 }}>安装包不会自动运行：双击它，按向导装。</p>
             <p style={{ ...S.dim, margin: '6px 0 0' }}>装好之后，这里的旧安装包会在下次启动时清掉。</p>
-            <div style={S.foot}>
-              <button type="button" style={S.btn} onClick={() => void bridge.openFolder()}>
-                打开所在文件夹
-              </button>
+            <div style={S.foot}>{openDirBtn}
               <button type="button" style={{ ...S.btn, ...S.primary }} onClick={onClose}>
                 关闭
               </button>
@@ -237,7 +240,7 @@ export function UpdateDialog({ bridge, onClose }: { bridge: UpdateBridge; onClos
           <>
             <h2 style={S.title}>{phase === 'error' ? '检查更新失败' : '下载失败'}</h2>
             <p>{reason}</p>
-            <div style={S.foot}>
+            <div style={S.foot}>{openDirBtn}
               <button
                 type="button"
                 style={S.btn}

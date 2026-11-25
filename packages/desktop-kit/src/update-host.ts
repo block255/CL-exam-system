@@ -22,7 +22,7 @@ export const UPDATE_CHANNELS = {
   check: 'update:check',
   download: 'update:download',
   cancel: 'update:cancel',
-  openFolder: 'update:open-folder',
+  openDir: 'update:open-dir',
   progress: 'update:progress',
 } as const
 
@@ -77,7 +77,6 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
   const log = opts.log ?? ((): void => undefined)
   let pending: UpdateManifest | null = null
   let abort: AbortController | null = null
-  let lastPath: string | null = null
 
   ipcMain.handle(UPDATE_CHANNELS.check, async (): Promise<UpdateCheckReply> => {
     pending = null
@@ -126,7 +125,6 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
       log(`下载失败：${result.reason}${result.message === undefined ? '' : `（${result.message}）`}`)
       return { ok: false, reason: result.reason }
     }
-    lastPath = result.path
     await writeReady(dir, {
       product: opts.product,
       version: manifest.version,
@@ -142,8 +140,8 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
     abort?.abort()
   })
 
-  ipcMain.handle(UPDATE_CHANNELS.openFolder, (): void => {
-    if (lastPath !== null) shell.showItemInFolder(lastPath)
+  ipcMain.handle(UPDATE_CHANNELS.openDir, (): void => {
+    void shell.openPath(dir)
   })
 
   return {

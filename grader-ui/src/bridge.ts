@@ -210,7 +210,7 @@ export interface UpdateBridge {
   check(): Promise<UpdateCheckReply>
   download(): Promise<UpdateDownloadReply>
   cancel(): Promise<void>
-  openFolder(): Promise<void>
+  openDir(): Promise<void>
   onProgress(listener: (progress: UpdateProgress) => void): () => void
 }
 
