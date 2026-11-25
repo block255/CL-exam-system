@@ -273,14 +273,3 @@ test('cleanupDownloads：目录不存在不抛错', async () => {
   const got = await cleanupDownloads(join(tmpdir(), 'hust-update-not-exist-' + Date.now()), { product: 'grader', currentVersion: '0.2.0' })
   assert.deepEqual(got, { removed: [], readyCleared: false })
 })
-test('cleanupDownloads(strict)：下载成功后只删更旧的，别把刚下到的删掉', async () => {
-  const dir = await tempDir()
-  for (const v of ['0.1.0', '0.2.1', '0.2.2']) await writeFile(join(dir, `CL-Exam-System-Grader-Setup-${v}.exe`), 'x')
-  const got = await cleanupDownloads(dir, { product: 'grader', currentVersion: '0.2.2', strict: true })
-  assert.deepEqual(got.removed.sort(), [
-    'CL-Exam-System-Grader-Setup-0.1.0.exe',
-    'CL-Exam-System-Grader-Setup-0.2.1.exe',
-  ])
-  assert.deepEqual(await readdir(dir), ['CL-Exam-System-Grader-Setup-0.2.2.exe'])
-  await rm(dir, { recursive: true, force: true })
-})

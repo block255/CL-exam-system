@@ -273,7 +273,7 @@ const SETUP_NAME = /^CL-Exam-System-(Client|Server|Editor|Grader)-Setup-(\d+\.\d
  */
 export async function cleanupDownloads(
   dir: string,
-  opts: { product: ProductId; currentVersion: string; strict?: boolean },
+  opts: { product: ProductId; currentVersion: string },
 ): Promise<{ removed: string[]; readyCleared: boolean }> {
   const removed: string[] = []
   let entries: string[]
@@ -293,8 +293,7 @@ export async function cleanupDownloads(
     } catch {
       continue
     }
-    // strict 用于"刚下载成功"那一刻：只删比它更旧的，别把刚下到的这个删掉
-    if (opts.strict === true ? order >= 0 : order > 0) continue
+    if (order > 0) continue
     try {
       await unlink(join(dir, name))
       removed.push(name)

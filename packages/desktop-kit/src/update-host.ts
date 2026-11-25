@@ -133,14 +133,6 @@ export function registerUpdateHost(opts: UpdateHostOptions): UpdateHost {
       downloadedAt: new Date().toISOString(),
     })
     log(`下载完成：${result.path}（${Math.round(result.bytes / 1024 / 1024)} MB）`)
-    // 下载成功就顺手清掉同目录里更旧的安装包（`发布与更新.md` §4）：
-    // strict 保证只删"比刚下到的这个更旧"的，不会把刚下到的删掉。
-    const swept = await cleanupDownloads(dir, {
-      product: opts.product,
-      currentVersion: manifest.version,
-      strict: true,
-    })
-    if (swept.removed.length > 0) log(`清掉更旧的安装包：${swept.removed.join('、')}`)
     return { ok: true, path: result.path }
   })
 
