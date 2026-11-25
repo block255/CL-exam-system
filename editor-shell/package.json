@@ -1,6 +1,6 @@
 {
   "name": "@hust-exam/editor-shell",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "试卷编辑器的 Electron 壳：窗口、文件对话框、草稿读写",
