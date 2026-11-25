@@ -175,7 +175,7 @@ Function CheckOneName
   nsExec::Exec 'cmd /c tasklist /NH /FI "IMAGENAME eq $R0" | findstr /i /c:"$R0"'
   Pop $0
   ${If} $0 == 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "学生客户端正在运行。先退出它再安装，否则文件被占用、装到一半会失败。" IDRETRY check_retry
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${DISPLAY_NAME}正在运行。先退出它再安装，否则文件被占用、装到一半会失败。" IDRETRY check_retry
     Quit
   ${EndIf}
 FunctionEnd
