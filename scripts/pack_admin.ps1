@@ -95,7 +95,11 @@ New-Item -ItemType Directory -Force -Path $uiDir | Out-Null
 Copy-Item -Path (Join-Path $repo 'admin-ui\dist\*') -Destination $uiDir -Recurse -Force
 
 $enc = New-Object System.Text.UTF8Encoding($false)
-$appPkg = [pscustomobject]@{ name = 'hust-exam-admin'; version = '0.1.0'; main = 'main.cjs' } | ConvertTo-Json
+# 版本必须跟 `admin-shell\package.json` 走：程序自报的版本（`app.getVersion()`）读的就是这份
+# package.json。写死 0.1.0 时，服务端装成 0.2.x 也会自报 0.1.0 → 「检查更新」永远提示有新版。
+$shellVersion = (Get-Content -LiteralPath (Join-Path $repo 'admin-shell\package.json') -Encoding UTF8 | ConvertFrom-Json).version
+if ([string]::IsNullOrWhiteSpace($shellVersion)) { throw 'admin-shell\package.json 里没有 version' }
+$appPkg = [pscustomobject]@{ name = 'hust-exam-admin'; version = $shellVersion; main = 'main.cjs' } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $appDir 'package.json'), $appPkg, $enc)
 
 # 旧版本把打包机的绝对路径（repo / dataRootBase）写进 config.json。
