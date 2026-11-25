@@ -1,4 +1,4 @@
-# ⚠️ 本文件必须以 UTF-8 BOM 保存（PowerShell 5.1 靠 BOM 才能正确读中文）
+﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存（PowerShell 5.1 靠 BOM 才能正确读中文）
 #
 # 一键重打：runner-host → 四个绿色目录 → 四个安装器 → 开发测试版大包 → zip。
 #
