@@ -9,7 +9,8 @@
  * 所以这里只有几样只读信息 + 一个状态订阅 + 三条锁定通道 + 一条局域发现，
  * 没有"随便什么都能调"的通配接口。
  */
-import type { DiscoveredServer } from '@hust-exam/shared'
+import type { DiscoveredServer, UpdateCheckReply, UpdateDownloadReply, UpdateProgress } from '@hust-exam/shared'
+import { EDITION } from './edition.ts'
 
 /** 引擎在壳里的一生。`ready` 之外的状态，界面上都该让用户看见。 */
 export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
@@ -50,6 +51,20 @@ interface ShellBridge {
   onCloseBlocked(listener: () => void): () => void
   /** 锁定期间窗口失去焦点（切屏）：界面记一条 `focus-lost`。返回取消订阅函数 */
   onFocusLost(listener: () => void): () => void
+  /**
+   * 检查更新（`发布与更新.md` §3）。**只有 release 版有**：debug 版没有安装器，
+   * 下载到的是分发版安装器，只会把人绕进去。
+   */
+  update?: UpdateBridge
+}
+
+/** 更新检查的桥（主进程干活，这里只转达）。 */
+export interface UpdateBridge {
+  check(): Promise<UpdateCheckReply>
+  download(): Promise<UpdateDownloadReply>
+  cancel(): Promise<void>
+  openFolder(): Promise<void>
+  onProgress(listener: (progress: UpdateProgress) => void): () => void
 }
 
 declare global {
@@ -151,4 +166,13 @@ export function onCloseBlocked(listener: () => void): () => void {
 export function onFocusLost(listener: () => void): () => void {
   if (bridge === undefined) return () => {}
   return bridge.onFocusLost(listener)
+}
+/** 有没有"检查更新"这件事：只有桌面壳 + release 版才有。 */
+export function canCheckUpdate(): boolean {
+  return bridge !== undefined && bridge.update !== undefined && EDITION === 'release'
+}
+
+/** 更新检查的桥；浏览器/debug 版里是 undefined，调用方不用自己判空两次。 */
+export function updateBridge(): UpdateBridge | undefined {
+  return canCheckUpdate() ? bridge?.update : undefined
 }

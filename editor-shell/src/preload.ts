@@ -7,6 +7,7 @@
  * - 页面拿不到 `ipcRenderer`，只能调下面这几个方法。
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { UpdateCheckReply, UpdateDownloadReply, UpdateProgress } from '@hust-exam/shared'
 import {
   CHANNELS,
   type AppInfo,
@@ -69,6 +70,22 @@ const api = {
   /** 没存成（`message` 为 null = 老师自己取消了保存）*/
   closeFailed: (message: string | null): void => {
     ipcRenderer.send(CHANNELS.closeFailed, message)
+  },
+  /**
+   * 检查更新（`发布与更新.md` §3）：只在人点「检查更新」时联网。
+   * 界面只拿结果（版本号、说明、进度、路径），拿不到 url / sha / 目录。
+   *
+   * 通道名照抄客户端那条桥（`desktop-kit` 的 `UPDATE_CHANNELS`），四个壳共用同一组；
+   * 这里写字面量而不是 import 那个常量，是为了不让预加载脚本依赖主进程模块。
+   */
+  update: {
+    check: (): Promise<UpdateCheckReply> => ipcRenderer.invoke('update:check') as Promise<UpdateCheckReply>,
+    download: (): Promise<UpdateDownloadReply> =>
+      ipcRenderer.invoke('update:download') as Promise<UpdateDownloadReply>,
+    cancel: (): Promise<void> => ipcRenderer.invoke('update:cancel') as Promise<void>,
+    openFolder: (): Promise<void> => ipcRenderer.invoke('update:open-folder') as Promise<void>,
+    onProgress: (listener: (progress: UpdateProgress) => void): (() => void) =>
+      subscribePayload('update:progress', listener),
   },
 }
 

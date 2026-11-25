@@ -1916,3 +1916,27 @@ export function parseClientConfig(text: string): ClientServerConfig | null {
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 64) : ''
   return { url, name }
 }
+// ══════════════════════════════════════════════════════════
+// 更新检查（四个程序各自查自己的清单）
+//
+// 只在人点「检查更新」时联网（`发布与更新.md` §3）。主进程负责请求与下载，
+// 渲染进程只拿"给人看的结果"：版本号、说明、进度、路径。
+// ══════════════════════════════════════════════════════════
+
+export type UpdateProduct = 'client' | 'admin' | 'editor' | 'grader'
+
+export type UpdateCheckError = 'timeout' | 'network' | 'bad-json' | 'bad-manifest' | 'wrong-product'
+
+export type UpdateCheckReply =
+  | { kind: 'latest'; current: string }
+  | { kind: 'available'; current: string; version: string; file: string; notes?: string }
+  | { kind: 'error'; reason: UpdateCheckError }
+
+export interface UpdateProgress {
+  done: number
+  total: number
+}
+
+export type UpdateDownloadReply =
+  | { ok: true; path: string }
+  | { ok: false; reason: 'cancelled' | 'network' | 'sha-mismatch' | 'write' }

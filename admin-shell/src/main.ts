@@ -21,6 +21,7 @@ import {
   enableUiaBridge,
   focusWindow,
   loadWindowState,
+  registerUpdateHost,
   resolveHomeDir,
   saveWindowState,
   secureWebPreferences,
@@ -283,6 +284,21 @@ async function bootstrap(): Promise<void> {
   removeAppMenu()
   loadSession()
   registerIpc()
+  /**
+   * 检查更新（`发布与更新.md` §3）：通道由 `desktop-kit` 统一注册，名字与 preload 一字不差。
+   * 下载物落到 `<软件目录>\updates\`；软件目录不可写时退到数据根（与场次同一个根）。
+   * **考试期禁改**是界面的事（`检查更新界面.md` §1.2），壳这边只负责接线。
+   */
+  const updater = registerUpdateHost({
+    product: 'admin',
+    currentVersion: app.getVersion(),
+    installDir: softwareDir,
+    dataDir: DATA_ROOT_BASE,
+    window: () => win,
+    log: (line) => logger.info('update', line),
+  })
+  void updater.cleanupAtStartup()
+
   // **先探测再接窗口**：崩溃/被强杀后重开面板，8080 上那场服务还在跑；
   // 接上再开窗，页面一出来就是监考/收卷页，不用先闪一下场次页
   await tryAttach()

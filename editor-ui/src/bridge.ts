@@ -9,7 +9,13 @@
  * （`app/src/shell.ts` 的 ShellBridge 与 `desktop/src/preload.ts`）的做法，
  * 这点重复换来"预加载脚本不依赖主进程代码"。改一边记得改另一边。
  */
-import type { BuildDiagnostic, StopReason } from '@hust-exam/shared'
+import type {
+  BuildDiagnostic,
+  StopReason,
+  UpdateCheckReply,
+  UpdateDownloadReply,
+  UpdateProgress,
+} from '@hust-exam/shared'
 import type { Delivery, Issue, PaperDraft } from '@hust-exam/editor-core'
 
 export type OpenDraftResult =
@@ -95,6 +101,18 @@ export interface TextMenuRequest {
 /** `'dig'` = 选了「挖空」；`null` = 选了编辑动作或关掉菜单 */
 export type TextMenuChoice = 'dig' | null
 
+/**
+ * 检查更新的桥（主进程干活，这里只转达）——形状与客户端 `app/src/shell.ts` 的同名接口一致，
+ * 对得上 `@hust-exam/exam-ui` 里 `UpdateDialog` 要的那份 `UpdateBridge`。
+ */
+export interface UpdateBridge {
+  check(): Promise<UpdateCheckReply>
+  download(): Promise<UpdateDownloadReply>
+  cancel(): Promise<void>
+  openFolder(): Promise<void>
+  onProgress(listener: (progress: UpdateProgress) => void): () => void
+}
+
 export interface EditorBridge {
   appInfo(): Promise<AppInfo>
   openDraft(): Promise<OpenDraftResult>
@@ -115,6 +133,11 @@ export interface EditorBridge {
   closeReady(): void
   /** 没存成（`null` = 老师自己取消了保存）*/
   closeFailed(message: string | null): void
+  /**
+   * 检查更新（`发布与更新.md` §3）。可缺省：浏览器预览里没有壳，
+   * 老壳（没有这段桥）也不该让页面白屏。
+   */
+  update?: UpdateBridge
 }
 
 declare global {

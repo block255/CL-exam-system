@@ -18,6 +18,7 @@ import {
   DEFAULT_WINDOW_STATE,
   enableUiaBridge,
   focusWindow,
+  registerUpdateHost,
   removeAppMenu,
   resolveHomeDir,
   secureWebPreferences,
@@ -117,6 +118,21 @@ async function bootstrap(): Promise<void> {
   })
   // 全屏锁定：界面按阶段决定锁不锁，壳只照办（规格见 notes/design/客户端/全屏锁定.md）
   ipcMain.on('lock:set', (_event, value: unknown) => applyLock(value === true))
+
+  // 检查更新（`发布与更新.md` §3）：只有 release 版有——debug 版没有安装器，
+  // 下载到的是分发版安装器，只会让人绕进去。
+  if (!IS_DEBUG) {
+    const updater = registerUpdateHost({
+      product: 'client',
+      currentVersion: app.getVersion(),
+      installDir: paths.installDir,
+      dataDir: paths.dataRoot,
+      window: () => win,
+      log: (line) => logInfo('update', line),
+    })
+    void updater.cleanupAtStartup()
+  }
+
   createWindow()
 
   supervisor = new EngineSupervisor({

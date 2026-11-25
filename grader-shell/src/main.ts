@@ -18,6 +18,7 @@ import {
   enableUiaBridge,
   focusWindow,
   loadWindowState,
+  registerUpdateHost,
   removeAppMenu,
   saveWindowState,
   secureWebPreferences,
@@ -310,6 +311,25 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
+  // 检查更新（`发布与更新.md` §3）：四个壳共用 `desktop-kit` 的那一套通道，
+  // 判题器只交出自己的产品名、安装目录、数据目录与取窗口的函数。
+  // 判题器没有"考试进行中不许查"这类禁查状态（判题器入口无不可用状态），所以这里不加条件；
+  // 启动时只清已经装过的旧安装包，**不联网** —— 联网只发生在人点「检查更新」之后。
+  const updater = registerUpdateHost({
+    product: 'grader',
+    currentVersion: app.getVersion(),
+    installDir: dirname(app.getPath('exe')),
+    dataDir: dataRoot.dir,
+    window: () => win,
+    // 这壳没有 logInfo，只有启动日志 bootLog（配了 HUST_EXAM_GRADER_BOOT_LOG 才落盘）；
+    // 同时打一行到控制台，开发时不必设环境变量也能看见。
+    log: (line) => {
+      bootLog(line)
+      console.log(`[grader] ${line}`)
+    },
+  })
+  void updater.cleanupAtStartup()
+
   ipcMain.handle(CHANNELS.appInfo, (): AppInfo => ({
     version: app.getVersion(),
     dataRoot: dataRoot.dir,

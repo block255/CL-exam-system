@@ -259,6 +259,22 @@
   font-size: 12px;
   text-align: right;
 }
+
+/* 版本行里的「检查更新」：与版本号同色同号，悬停才出现下划线——
+ * 它是首页唯一能联网的东西，不该比"正在等待考试服务"更抢眼。 */
+.pg-version .pg-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pg-version .pg-link:hover {
+  color: #9d9d9d;
+  text-decoration: underline;
+}
 /* ── 壳状态条 ───────────────────────────────────────────────
  * 只在桌面壳里出现（浏览器里 isDesktop === false，组件不渲染）。
  * 固定在底部居中：避开工作台顶栏，也不会盖住题面；多条时竖着叠。

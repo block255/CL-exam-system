@@ -31,3 +31,26 @@ export {
   secureWebPreferences,
   type WindowState,
 } from './window.ts'
+export {
+  cleanupDownloads,
+  compareVersions,
+  checkForUpdate,
+  downloadInstaller,
+  fetchManifest,
+  installerFileName,
+  parseVersion,
+  pickUpdatesDir,
+  readReady,
+  clearReady,
+  writeReady,
+  updatesUrl,
+  UPDATE_BASE,
+  UPDATE_TIMEOUT_MS,
+  type CheckError,
+  type CheckResult,
+  type DownloadResult,
+  type ProductId,
+  type ReadyInfo,
+  type UpdateManifest,
+} from './update.ts'
+export { registerUpdateHost, UPDATE_CHANNELS, type UpdateCheckReply, type UpdateDownloadReply, type UpdateHost, type UpdateHostOptions } from './update-host.ts'

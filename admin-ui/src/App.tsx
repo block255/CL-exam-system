@@ -4,6 +4,7 @@
  * 状态全在壳里（主进程），这里只**渲染快照 + 发动作**——不做第二份真相。
  */
 import { useCallback, useEffect, useState } from 'react'
+import { UpdateDialog, type UpdateBridge } from '@hust-exam/exam-ui'
 import { bridge, isShell, type ActionResult, type Bridge, type Snapshot } from './bridge'
 import MonitorPage from './MonitorPage'
 import SessionPage from './SessionPage'
@@ -16,11 +17,21 @@ const STATUS: Record<string, { text: string; tone: string }> = {
   ended: { text: '已结束', tone: 'ended' },
 }
 
+/**
+ * 壳注入的检查更新通道（`admin-shell/src/preload.ts` 的 `update` 块）。
+ *
+ * `bridge.ts` 的 `Bridge` 只声明页面用得到的那些动作，没写这一项；这里按壳**实际**注入的
+ * 形状取，壳没给就是 undefined，顶栏不显示入口（不去改公共的桥声明）。
+ */
+type UpdatePart = { update?: UpdateBridge }
+
 export default function App(): React.ReactElement {
   const [snap, setSnap] = useState<Snapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [about, setAbout] = useState(false)
+  /** 检查更新对话框开着（顶栏那个入口打开的）*/
+  const [updateOpen, setUpdateOpen] = useState(false)
   /** 本机网卡 IP 列表（顶栏按钮点开）*/
   const [netOpen, setNetOpen] = useState(false)
   /** 页内确认框。**绝不用 window.confirm**——壳里窗口不在前台时它会被吞掉（踩过）*/
@@ -83,8 +94,17 @@ export default function App(): React.ReactElement {
   }
 
   const api = bridge as Bridge
+  /** 检查更新：壳没注入这段桥就没有入口 */
+  const update = (api as Bridge & UpdatePart).update
   const status = snap?.run?.status ?? (snap?.server.up === true ? 'ready' : 'idle')
   const tone = STATUS[status] ?? STATUS['idle']!
+  /** 考试期一律不让查更新：换安装包等于改考试环境，考完再说 */
+  const updateLocked = status === 'ready' || status === 'running' || status === 'ended'
+  /** 版本号用快照里的（壳的 `app.getVersion()`）；还没读到快照时按钮上就只有「检查更新」 */
+  const version = snap?.version
+  /** 鼠标停上去的理由：考试期说为什么不能查，平时报当前版本 */
+  const updateTitle =
+    updateLocked ? '考试进行中不检查更新' : version === undefined ? undefined : `当前版本 ${version}`
 
   return (
     <div className="app">
@@ -93,6 +113,20 @@ export default function App(): React.ReactElement {
         <span className={`dot dot-${tone.tone}`}>●</span>
         <span className="statusText">{tone.text}</span>
         <span className="spacer" />
+        {/* 检查更新（`检查更新界面.md` §1.2）：与「关于」同款 ghost，顺序固定为它在左、
+            关于在右。`ghost` 没有 disabled 样式，置灰这一条只能内联补（不为一个按钮动公共样式表）。 */}
+        {update !== undefined && (
+          <button
+            type="button"
+            className="ghost"
+            disabled={updateLocked}
+            title={updateTitle}
+            style={updateLocked ? { opacity: 0.45, cursor: 'default' } : undefined}
+            onClick={() => setUpdateOpen(true)}
+          >
+            检查更新
+          </button>
+        )}
         <button type="button" className="ghost" onClick={() => setAbout(true)}>
           关于
         </button>
@@ -229,6 +263,11 @@ export default function App(): React.ReactElement {
             </div>
           </div>
         </div>
+      )}
+
+      {/* 检查更新对话框：七种态都在 `exam-ui` 里（`检查更新界面.md` §2），这里只挂上去 */}
+      {updateOpen && update !== undefined && (
+        <UpdateDialog bridge={update} onClose={() => setUpdateOpen(false)} />
       )}
     </div>
   )

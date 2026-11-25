@@ -2,13 +2,14 @@
  * 预加载脚本：渲染进程唯一的对外通道。
  *
  * 安全基线：`contextIsolation` + `sandbox`，**不暴露通配接口**（没有 `invoke(method, ...)` 这种东西）。
- * 只给五样只读信息 + 一个状态订阅 + 三条锁定通道，见 `app/src/shell.ts` 的 ShellBridge —— 两边必须对得上。
+ * 只给五样只读信息 + 一个状态订阅 + 三条锁定通道 + 一条局域发现 + 一组检查更新，见 `app/src/shell.ts`
+ * 的 ShellBridge —— 两边必须对得上。
  *
  * 注意：这里**不要** import 主进程的模块（会把 node:child_process 之类带进渲染进程的 bundle）。
  * 状态类型在两处各写一份，是很小的重复，换的是"预加载脚本不依赖主进程代码"。
  */
-import { contextBridge, ipcRenderer } from 'electron'
-import type { DiscoveredServer } from '@hust-exam/shared'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { DiscoveredServer, UpdateCheckReply, UpdateDownloadReply, UpdateProgress } from '@hust-exam/shared'
 
 interface EngineStatus {
   state: 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped'
@@ -81,5 +82,22 @@ contextBridge.exposeInMainWorld('hustExam', {
     return () => {
       focusLostListeners.delete(listener)
     }
+  },
+  /**
+   * 检查更新（`发布与更新.md` §3）：只在人点「检查更新」时联网。
+   * 界面只拿结果（版本号、说明、进度、路径），拿不到 url / sha / 目录。
+   */
+  update: {
+    check: (): Promise<UpdateCheckReply> => ipcRenderer.invoke('update:check') as Promise<UpdateCheckReply>,
+    download: (): Promise<UpdateDownloadReply> => ipcRenderer.invoke('update:download') as Promise<UpdateDownloadReply>,
+    cancel: (): Promise<void> => ipcRenderer.invoke('update:cancel') as Promise<void>,
+    openFolder: (): Promise<void> => ipcRenderer.invoke('update:open-folder') as Promise<void>,
+    onProgress: (listener: (progress: UpdateProgress) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, progress: UpdateProgress): void => listener(progress)
+      ipcRenderer.on('update:progress', wrapped)
+      return () => {
+        ipcRenderer.removeListener('update:progress', wrapped)
+      }
+    },
   },
 })

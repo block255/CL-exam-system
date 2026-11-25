@@ -32,6 +32,9 @@ importers:
 
   admin-ui:
     dependencies:
+      '@hust-exam/exam-ui':
+        specifier: workspace:*
+        version: link:../packages/exam-ui
       '@hust-exam/shared':
         specifier: workspace:*
         version: link:../packages/shared
@@ -268,6 +271,9 @@ importers:
 
   grader-ui:
     dependencies:
+      '@hust-exam/exam-ui':
+        specifier: workspace:*
+        version: link:../packages/exam-ui
       '@hust-exam/grader-core':
         specifier: workspace:*
         version: link:../packages/grader-core

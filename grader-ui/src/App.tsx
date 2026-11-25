@@ -14,6 +14,7 @@ import {
   type SubQuestion,
   type SubResult,
 } from '@hust-exam/shared'
+import { UpdateDialog } from '@hust-exam/exam-ui'
 import { blankMark, choiceMark, choiceTone, diagnosticRow, exportBlockers } from '@hust-exam/grader-core'
 import { FitBlock } from './FitBlock'
 import { MonacoView } from './MonacoView'
@@ -226,6 +227,8 @@ export default function App(): JSX.Element {
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  /** 检查更新对话框开着：入口只有首页版本行一处（`检查更新界面.md` §1.3），不跟改卷页混 */
+  const [updateOpen, setUpdateOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [codeTab, setCodeTab] = useState<Record<string, string>>({})
   const [saveState, setSaveState] = useState<SaveState>({ dirty: false })
@@ -727,7 +730,15 @@ export default function App(): JSX.Element {
         <header className="home-head">
           <div>
             <h1>HUST 判题器</h1>
-            <span className="muted">版本 {appInfo?.version ?? '—'}</span>
+            {/* 版本行同时是「检查更新」的唯一入口（`发布与更新.md` §3）：判题器的状态不影响它，
+                点一下才联网；改卷页顶栏是判题动作，不放更新按钮（`检查更新界面.md` §1.3）。 */}
+            <span className="home-version">
+              版本 {appInfo?.version ?? '—'}
+              {' · '}
+              <button type="button" className="link" onClick={() => setUpdateOpen(true)}>
+                检查更新
+              </button>
+            </span>
           </div>
         </header>
 
@@ -836,6 +847,7 @@ export default function App(): JSX.Element {
             }}
           />
         ) : null}
+        {updateOpen ? <UpdateDialog bridge={api.update} onClose={() => setUpdateOpen(false)} /> : null}
       </div>
     )
   }

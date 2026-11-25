@@ -6,7 +6,8 @@
  * **口令不进渲染进程**：所有 `/admin/*` 调用都由主进程代发（`admin()` / `poll()`），
  * 页面拿不到 `HUST_EXAM_ADMIN_TOKEN`，也就没有"页面被改一下就把口令带走"这条路。
  */
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { UpdateCheckReply, UpdateDownloadReply, UpdateProgress } from '@hust-exam/shared'
 
 /** 一次名单解析的结果（与 `packages/roster-import` 的 RosterImport 对齐，去掉不可序列化的部分）*/
 export interface RosterView {
@@ -142,6 +143,19 @@ interface AdminBridge {
   admin(path: string, body?: unknown): Promise<ActionResult<unknown>>
   /** 复制到剪贴板（学生连接地址用）*/
   copy(text: string): Promise<void>
+
+  /**
+   * 检查更新（`发布与更新.md` §3）：只在人点「检查更新」时联网。
+   * 界面只拿结果（版本号、说明、进度、路径），拿不到 url / sha / 目录。
+   */
+  update: {
+    check(): Promise<UpdateCheckReply>
+    download(): Promise<UpdateDownloadReply>
+    cancel(): Promise<void>
+    openFolder(): Promise<void>
+    /** 订阅下载进度；返回取消订阅函数 */
+    onProgress(listener: (progress: UpdateProgress) => void): () => void
+  }
 }
 
 contextBridge.exposeInMainWorld('hustAdmin', {
@@ -160,4 +174,21 @@ contextBridge.exposeInMainWorld('hustAdmin', {
   poll: () => ipcRenderer.invoke('admin:poll'),
   admin: (path: string, body?: unknown) => ipcRenderer.invoke('admin:admin', path, body),
   copy: (text: string) => ipcRenderer.invoke('admin:copy', text),
+  /**
+   * 检查更新（`发布与更新.md` §3）：通道名照抄客户端那条桥（`desktop-kit` 的 `UPDATE_CHANNELS`），
+   * 四个壳共用同一组；这里写字面量而不是 import 那个常量，是为了不让预加载脚本依赖主进程模块。
+   */
+  update: {
+    check: (): Promise<UpdateCheckReply> => ipcRenderer.invoke('update:check') as Promise<UpdateCheckReply>,
+    download: (): Promise<UpdateDownloadReply> => ipcRenderer.invoke('update:download') as Promise<UpdateDownloadReply>,
+    cancel: (): Promise<void> => ipcRenderer.invoke('update:cancel') as Promise<void>,
+    openFolder: (): Promise<void> => ipcRenderer.invoke('update:open-folder') as Promise<void>,
+    onProgress: (listener: (progress: UpdateProgress) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, progress: UpdateProgress): void => listener(progress)
+      ipcRenderer.on('update:progress', wrapped)
+      return () => {
+        ipcRenderer.removeListener('update:progress', wrapped)
+      }
+    },
+  },
 } satisfies AdminBridge)

@@ -13,6 +13,9 @@ import type {
   StopReason,
   StudentResult,
   SubmissionPackage,
+  UpdateCheckReply,
+  UpdateDownloadReply,
+  UpdateProgress,
 } from '@hust-exam/shared'
 
 export interface SaveState {
@@ -202,6 +205,15 @@ export interface RerunResult {
 
 export type RerunResponse = RerunResult | { status: 'failed'; message: string } | { status: 'cancelled' }
 
+/** 检查更新的桥（`发布与更新.md` §3）：主进程干活，这里只转达；形状与 `exam-ui` 的 `UpdateBridge` 一致。 */
+export interface UpdateBridge {
+  check(): Promise<UpdateCheckReply>
+  download(): Promise<UpdateDownloadReply>
+  cancel(): Promise<void>
+  openFolder(): Promise<void>
+  onProgress(listener: (progress: UpdateProgress) => void): () => void
+}
+
 export interface GraderApi {
   appInfo(): Promise<AppInfo>
   openBatch(): Promise<FilePick>
@@ -226,6 +238,8 @@ export interface GraderApi {
   onStudent(listener: (result: StudentResult) => void): () => void
   onState(listener: (state: GradeState) => void): () => void
   onSaveState(listener: (state: SaveState) => void): () => void
+  /** 检查更新：预加载脚本总会暴露（判题器不分 debug / release），所以不像客户端那样可选 */
+  update: UpdateBridge
 }
 
 declare global {

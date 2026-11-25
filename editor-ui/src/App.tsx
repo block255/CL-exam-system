@@ -19,6 +19,7 @@ import {
   type PaperDraft,
   type Scores,
 } from '@hust-exam/editor-core'
+import { UpdateDialog } from '@hust-exam/exam-ui'
 import {
   bridge,
   isDesktop,
@@ -119,8 +120,32 @@ function AppInner(): React.JSX.Element {
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   /** 最新草稿的引用：旧保存完成时不能把新改动误标成"已存" */
   const draftRef = useRef<PaperDraft | null>(null)
+  /** 检查更新对话框开着（首页版本行那个入口打开的） */
+  const [updateOpen, setUpdateOpen] = useState(false)
+  /** 壳报上来的版本号；浏览器预览里没有壳，一直留在回落值上 */
+  const [version, setVersion] = useState('0.1.0')
 
   draftRef.current = draft
+
+  // 版本号：渲染进程拿不到 app.getVersion()，走壳已有的 `editor:app-info`
+  // （`editor-shell/src/ipc.ts` 的 AppInfo.version，值就是 app.getVersion()）——
+  // 不再为它单开一条通道，桥那边已经有这一条了。
+  useEffect(() => {
+    const api = bridge
+    if (api === undefined) return
+    let alive = true
+    void api.appInfo().then(
+      (info) => {
+        if (alive) setVersion(info.version)
+      },
+      () => {
+        /* 拿不到就显示回落值：版本行不是编辑的前提 */
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
 
   // 换题时回到第一条用例（不同题的用例数不同，别停在越界下标上）
   const selectedQuestionId = selection.kind === 'question' ? selection.id : ''
@@ -461,8 +486,15 @@ function AppInner(): React.JSX.Element {
     [apply, generating],
   )
 
+  const update = bridge?.update
+
   const overlays = (
     <>
+      {/* 检查更新：只有壳里有这段桥（浏览器预览里是 undefined，入口也不显示） */}
+      {updateOpen && update !== undefined ? (
+        <UpdateDialog bridge={update} onClose={() => setUpdateOpen(false)} />
+      ) : null}
+
       {issueDialog !== null ? (
         <div className="modal-backdrop">
           <div className="modal">
@@ -535,6 +567,19 @@ function AppInner(): React.JSX.Element {
               </button>
             ) : null}
           </div>
+          {/* 版本行同时是检查更新的唯一入口（照客户端首页的做法：`发布与更新.md` §3）。
+              浏览器预览里没有壳，只有版本，没有入口——点了也没人响应。 */}
+          <p className="home-version">
+            版本 {version}
+            {update !== undefined ? (
+              <>
+                {' · '}
+                <button type="button" className="link" onClick={() => setUpdateOpen(true)}>
+                  检查更新
+                </button>
+              </>
+            ) : null}
+          </p>
           {!isDesktop ? <p className="hint">浏览器预览版：能编辑，但打开 / 保存要在桌面程序里用。</p> : null}
         </div>
         {overlays}

@@ -31,6 +31,7 @@ import {
   enableUiaBridge,
   focusWindow,
   loadWindowState,
+  registerUpdateHost,
   removeAppMenu,
   saveWindowState,
   secureWebPreferences,
@@ -125,6 +126,20 @@ async function bootstrap(): Promise<void> {
   })
 
   registerIpc()
+
+  // 检查更新（`发布与更新.md` §3）：清单与安装包都在主进程处理，页面只拿结果。
+  // 安装目录按打包 / 开发两种形态取，和 settings.ts 的 `resolveDataRoot` 同一套判断——
+  // 开发期拿 exe 目录会把安装包下进 `node_modules\electron\dist`。
+  const updater = registerUpdateHost({
+    product: 'editor',
+    currentVersion: app.getVersion(),
+    installDir: app.isPackaged ? dirname(app.getPath('exe')) : app.getAppPath(),
+    dataDir: dataRoot.dir,
+    window: () => win,
+    log: (line) => console.log(`[update] ${line}`),
+  })
+  void updater.cleanupAtStartup()
+
   createWindow()
 
   console.log(`[editor] 版本 ${app.getVersion()}；数据 ${dataRoot.dir}${dataRoot.fallback ? '（回落）' : ''}`)
