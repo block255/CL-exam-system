@@ -169,3 +169,52 @@ test('不隔离时同一个程序四条全通（改前红的对照）', async ()
   assert.match(out, /write-parent OK/)
   assert.equal(existsSync(escapePath), true, '不隔离时应该真的写出去了')
 })
+
+/**
+ * 2026-11-25 的回归守卫：**干净名字**上必须真的把 profile 建出来，容器才起得来。
+ *
+ * 为什么必须换名字：开发机上 `hust-exam-runner` 是历史遗留的真 profile，
+ * 用它测等于什么都没测——旧实现（把 derive 当存在性检查）在这种机器上照样全绿，
+ * 而在从没跑过的机器上永远建不出 profile，`CreateProcess` 报 GetLastError=2。
+ * 所以这条测试用一次性名字走完 **建 → 查注册表 → 起容器 → 删**。
+ */
+test('一次性 profile 名：真建出来、容器可用、删得掉', () => {
+  const name = `hust-exam-guard-${process.pid}-${Date.now().toString(36)}`
+  const env = { ...process.env, HUST_EXAM_CONTAINER_NAME: name }
+
+  const created = spawnSync(host, ['--print-sid', '--create'], { encoding: 'utf8', env, windowsHide: true })
+  assert.equal(created.status, 0, `创建 profile 失败：${created.stderr}`)
+  const sid = created.stdout.trim()
+  assert.match(sid, /^S-1-15-2-/)
+
+  // 注册表里必须真有这条映射（旧实现只 derive 出一个哈希，这里会是空的）
+  const mapping = `HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings\\${sid}`
+  const reg = spawnSync('reg', ['query', mapping, '/v', 'Moniker'], { encoding: 'utf8', windowsHide: true })
+  assert.equal(reg.status, 0, `注册表里没有这个 profile 的映射：${reg.stderr}`)
+  assert.match(reg.stdout, new RegExp(name))
+
+  // 已存在路径：再要一次不报错、不重建（11-24 的并发修复不能被这次改动弄丢）
+  const again = spawnSync(host, ['--print-sid', '--create'], { encoding: 'utf8', env, windowsHide: true })
+  assert.equal(again.status, 0, `已存在时再创建不该失败：${again.stderr}`)
+
+  // 容器里真能起进程、写自己的 TEMP
+  const tempOut = spawnSync(host, ['--print-temp', '--create'], { encoding: 'utf8', env, windowsHide: true })
+  assert.equal(tempOut.status, 0, `取容器 TEMP 失败：${tempOut.stderr}`)
+  const temp = tempOut.stdout.trim().split(/\r?\n/).pop() ?? ''
+  assert.ok(temp !== '' && existsSync(temp), `容器 TEMP 目录不存在：${temp}`)
+
+  const script = join(temp, 'guard-probe.cmd')
+  writeFileSync(script, 'echo ok> "%~dp0guard-out.txt"\r\n', 'utf8')
+  const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  const inside = spawnSync(host, ['--exe', cmd, '--cwd', temp, '--', '/c', script], {
+    encoding: 'utf8',
+    env,
+    windowsHide: true,
+  })
+  assert.equal(inside.status, 0, `容器里起 cmd 失败：${inside.stderr}`)
+  assert.equal(existsSync(join(temp, 'guard-out.txt')), true, '容器没能写自己的 TEMP')
+
+  // 清理：删掉测试 profile（不在机器上留垃圾）
+  const removed = spawnSync(host, ['--delete'], { encoding: 'utf8', env, windowsHide: true })
+  assert.equal(removed.status, 0, `删除测试 profile 失败：${removed.stderr}`)
+})

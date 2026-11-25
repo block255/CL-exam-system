@@ -3,7 +3,7 @@
  *
  * 规格见 `notes/design/共享/沙箱.md`。真正的容器创建在 `runner-host.exe` 里，这里只管三件事：
  *
- *  1. **自检**：跑一次 `runner-host --print-sid`；跑不起来就没有沙箱。**时机由调用方定**
+ *  1. **自检**：跑一次 `runner-host --print-sid --create`；跑不起来就没有沙箱。**时机由调用方定**
  *     （判题器在预检里做，不在应用启动里 —— 启动时还不知道要判哪些语言）。
  *  2. **给工具链授权**：打包时已经授过（`pack_client.ps1` / `pack_grader.ps1`），这里**只校验**；
  *     缺了才补（先顶层可继承、再 `/T` 兜底），所以正常启动不碰那 7000 多个文件。
@@ -100,12 +100,12 @@ export async function initSandbox(options: InitSandboxOptions): Promise<SandboxS
   try {
     // 自检：这一句能出来才说明宿主能跑（.NET 运行时在、文件可执行）。
     // `--create` 只在这里出现：预检时把 profile 建好（缺了才建，带跨进程互斥）；
-    // 运行期的 children 一律只带 `--exe`，runner-host 内部 derive 优先、永不 create。
+    // 运行期的 children 一律只带 `--exe`，runner-host 内部按注册表判断 profile 在不在、永不创建。
     const { stdout } = await run(options.hostPath, ['--print-sid', '--create'], { timeout: 15_000, windowsHide: true })
     sid = stdout.trim()
     if (!/^S-1-15-2-/.test(sid)) throw new Error(`不像容器身份：${sid}`)
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err)
+    const detail = hostErrorText(err)
     state = { host: null, sid: null, reason: `容器宿主起不来（${detail}）—— 本次不隔离` }
     return state
   }
@@ -197,49 +197,81 @@ async function grant(dir: string, sid: string, write: boolean, recursive = true)
 /**
  * 预检用：**真的在容器里往 `%TEMP%` 写一个文件**再读回来。
  *
- * 为什么不用 `--print-sid` 代替：create 失败时 runner-host 会回退 derive，
- * 照样打印正确 SID、退出 0——2026-11-24 那次"profile 被重建、AC\Temp 没写权限"
- * 就是在这种"自检全绿"的情况下让 gcc 和用例子进程失败的（探针 200 次全 0 失败、
- * 事件日志里却重建了 22 次）。这里测的是那个真正会坏的东西。
+ * 为什么不用 `--print-sid` 代替：它只说明"宿主能跑、注册表里查到了 profile"，
+ * 不说明容器起得来、也不说明容器能写自己的 TEMP。两次真实事故都在这条探针上：
+ * 2026-11-24（profile 被并发重建，AC\Temp 短暂没写权限）与 2026-11-25
+ * （profile 压根没被创建，`--print-sid` 却因为 derive 是纯哈希而全绿）。
+ *
+ * 失败原因分三段报（建 profile / 写探针脚本 / 容器里起 cmd），并带 runner-host 的
+ * stderr 首行——退出码 2 有好几种来源，不带那行就分不出来。
  */
 export async function probeContainerTemp(hostPath: string): Promise<{ ok: boolean; reason?: string }> {
   let script = ''
   let output = ''
+  let dir = ''
   try {
-    const { stdout } = await run(hostPath, ['--print-temp', '--create'], { timeout: 20_000, windowsHide: true })
-    const dir = stdout.trim().split(/\r?\n/).pop() ?? ''
+    // A) 建 profile、拿容器自己的 TEMP 目录
+    try {
+      const { stdout } = await run(hostPath, ['--print-temp', '--create'], { timeout: 20_000, windowsHide: true })
+      dir = stdout.trim().split(/\r?\n/).pop() ?? ''
+    } catch (error) {
+      return { ok: false, reason: `建 profile 失败（${hostErrorText(error)}）` }
+    }
     if (dir === '' || !existsSync(dir)) {
-      return { ok: false, reason: `--print-temp 没给出可用目录（${stdout.trim() === '' ? '无输出' : stdout.trim()}）` }
+      return { ok: false, reason: `--print-temp 没给出可用目录（${dir === '' ? '无输出' : dir}）` }
     }
 
     script = join(dir, 'hust-exam-probe.cmd')
     output = join(dir, 'hust-exam-probe.txt')
     // 用 `%~dp0`（脚本所在目录）而不是把绝对路径写进 .cmd：
     // 用户名里带中文时，cmd 按 GBK 读 UTF-8 脚本会把路径拆坏。内容保持纯 ASCII。
-    await writeFile(script, 'echo ok> "%~dp0hust-exam-probe.txt"\r\n', 'utf8')
-    await rm(output, { force: true })
+    try {
+      await writeFile(script, 'echo ok> "%~dp0hust-exam-probe.txt"\r\n', 'utf8')
+      await rm(output, { force: true })
+    } catch (error) {
+      return { ok: false, reason: `写不了探针脚本（${dir}：${error instanceof Error ? error.message : String(error)}）` }
+    }
 
-    await run(hostPath, ['--exe', PROBE_CMD, '--cwd', dir, '--', '/c', script], {
-      timeout: 20_000,
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-    })
+    // B) 在容器里跑它——这一步才能证明"容器能起进程、而且能写自己的 TEMP"
+    try {
+      await run(hostPath, ['--exe', PROBE_CMD, '--cwd', dir, '--', '/c', script], {
+        timeout: 20_000,
+        windowsHide: true,
+        maxBuffer: 4 * 1024 * 1024,
+      })
+    } catch (error) {
+      return { ok: false, reason: `容器里起 cmd 失败（${hostErrorText(error)}）` }
+    }
 
+    // C) 子进程自己退出码是 0 也不代表写进去了，读回来才算
     const text = existsSync(output) ? (await readFile(output, 'utf8')).trim() : ''
     if (text !== 'ok') {
       return { ok: false, reason: `容器进程没能把探针文件写进自己的 TEMP（${text === '' ? '没有产出文件' : text}）` }
     }
     return { ok: true }
-  } catch (error) {
-    // execFile 的错误里会带 cmd 的原文（中文是 GBK，塞进界面上就是乱码）；
-    // 预检只要一句能看懂的结论 + 退出码。
-    const code = typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : undefined
-    return {
-      ok: false,
-      reason: `容器进程起不来或写不进自己的 TEMP（runner-host 退出码 ${code ?? '?'}）`,
-    }
   } finally {
     if (script !== '') await rm(script, { force: true }).catch(() => undefined)
     if (output !== '') await rm(output, { force: true }).catch(() => undefined)
   }
+}
+
+/**
+ * 把 `execFile` 的失败变成一句能看懂的话：退出码 + runner-host 的 stderr 首行。
+ *
+ * **stderr 一定要带上**：runner-host 退出码 2 至少有四种来源（建 profile 失败 /
+ * profile 不存在 / 属性列表失败 / `CreateProcess` 被拒），不带这一行，四者在界面上
+ * 一模一样——2026-11-25 排查同学机器时就是被这一点卡住的。
+ */
+function hostErrorText(error: unknown): string {
+  const boxed = error as { code?: unknown; stderr?: unknown; message?: unknown }
+  const code =
+    typeof boxed.code === 'number' ? `runner-host 退出码 ${boxed.code}` : typeof boxed.code === 'string' ? boxed.code : '退出码未知'
+  const stderr = typeof boxed.stderr === 'string' ? boxed.stderr : ''
+  const first = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== '')
+  if (first !== undefined) return `${code}：${first.slice(0, 200)}`
+  const message = typeof boxed.message === 'string' ? boxed.message.trim() : ''
+  return message === '' ? code : `${code}：${message.slice(0, 200)}`
 }

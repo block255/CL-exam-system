@@ -227,7 +227,7 @@ Section "-install"
     StrCpy $2 $1 8
     ${If} $0 != 0
     ${OrIf} $2 != "S-1-15-2"
-      MessageBox MB_ICONSTOP|MB_OK "沙箱权限没有授上，安装已停止（程序没有装进来，重试很干净）。$\r$\n$\r$\n可以依次试：$\r$\n  1）右键安装器 →「以管理员身份运行」；$\r$\n  2）或直接按默认位置（%LOCALAPPDATA%\CL-Exam-System）安装。$\r$\n$\r$\n排查信息：runner-host 退出码 $0，输出「$1」。"
+      MessageBox MB_ICONSTOP|MB_OK "这台机器上建不出判题用的容器身份（沙箱），安装已停止（程序没有装进来，重试很干净）。$\r$\n$\r$\n常见原因：安全软件拦住了容器/进程创建；系统策略限制；或者当前账户权限不足。$\r$\n可以依次试：$\r$\n  1）先退出杀毒 / 安全软件，再装一次；$\r$\n  2）右键安装器 →「以管理员身份运行」；$\r$\n  3）重启电脑后再装（历史上删过容器配置的机器要重启才干净）。$\r$\n$\r$\n排查信息：runner-host 退出码 $0，输出「$1」。"
       SetErrorLevel 2
       Quit
     ${EndIf}
