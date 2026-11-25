@@ -1,4 +1,4 @@
-﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
+# ⚠️ 本文件必须以 UTF-8 BOM 保存
 #
 # 清掉大包里的**使用数据**：场次、提交、判题记录、编辑器草稿、管理端 profile、日志、站点配置。
 # 包只发程序，数据由各程序第一次运行时自己建。
@@ -30,7 +30,14 @@ $runtimeItems = @(
   'grader\data',
   'editor\data',
   'console\profile',
-  'console\run-check.log'
+  'console\run-check.log',
+  # 检查更新的下载物（安装包 + ready.json）：只有点过「检查更新」才会出现，
+  # 但它是**这台机器**的下载缓存，一个 200 MB 的安装包进大包毫无意义
+  'client\updates',
+  'client-debug\updates',
+  'editor\updates',
+  'server\updates',
+  'grader\updates'
 )
 
 $moved = 0
