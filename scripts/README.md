@@ -10,6 +10,7 @@
 | `dev.cmd` | 上面的双击/命令行包装（`dev.cmd web`） |
 | `fetch_tools.ps1` | 从 `references\` 解压 clangd / pyright 到 `tools\`，并做可用性校验 |
 | `fix_electron.ps1` | 用 `references\` 里的官方 zip 补 electron 运行体（`dist\` + `path.txt`），离线可用 |
+| `repack_all.ps1` | **一键重打**：runner-host → 四个绿色目录 → 四个安装器 → 大包 → zip（`-Preview` 只看计划、`-Only green\|installers\|bundle` 分段、`-Version 0.2.4` 抬版本）|
 
 ## 常用
 
