@@ -58,6 +58,13 @@ $spec = @{
   server = @{ Cap = 'Server'; Tag = 'server'; Name = '考试服务（管理端）' }
 }
 $defaultNote = "修复：在从没运行过本程序的机器上，判题沙箱的容器 profile 建不出来，导致编译/批改不可用（根因已修）。详见源码仓库 notes\dev_log\2026-11-25-反馈批.md。"
+# 每个产品默认的更新说明（检查更新对话框里显示的就是它）
+$defaultNotes = @{
+  client = '修复：干净机器上判题沙箱不可用（编译/运行起不了容器）——根因是 profile 存在性判据；另修公告横幅压崩答题页（改为蓝色通知、可收起、老师清空即撤下）。'
+  grader = '修复：干净机器上预检误报「容器写不了自己的 TEMP」（根因同上是 profile 存在性判据），现在能建 profile、正常批改；安装器失败提示按原因区分。'
+  editor = '本版与其它产品同号；编辑器无功能改动（随沙箱与界面修复一起重打）。'
+  server = '本版与其它产品同号；服务端无功能改动，管理端场次页的试卷卡片不再压住相邻两行。'
+}
 
 # ── 前置检查 ──────────────────────────────────────────────
 $tokenPath = Join-Path $workspace 'global_credentials\github_token.txt'
@@ -81,7 +88,7 @@ foreach ($p in $Products) {
     Exe = $exe; Sums = $sums; Sha = $actual
     TagName = "$($s.Tag)-v$Version"
     AssetName = "CL-Exam-System-$($s.Cap)-Setup-$Version.exe"
-    Note = if ($Notes.ContainsKey($p)) { $Notes[$p] } else { $defaultNote }
+    Note = if ($Notes.ContainsKey($p)) { $Notes[$p] } else { $defaultNotes[$p] }
   }
 }
 
@@ -90,13 +97,14 @@ foreach ($x in $payloads) { Log ("  {0,-8} {1,8:N1} MB  sha={2}" -f $x.Cap, ((Ge
 if ($DryRun) { Log '-DryRun：只检查，不发任何请求。'; return }
 
 # ── curl 配置（token 不落在命令行上）──────────────────────
+# ★ 先拼好带 token 的那一行再放进数组：数组字面量里 `'a' + $token + 'b'` 会被逗号
+#   拆成三个元素（逗号优先级高于 +），token 会单独成行，curl 解析直接崩。
+$authLine = 'header = "Authorization: token ' + $token + '"'
 $cfgText = @(
   'silent',
-  'show-error',
-  'fail-with-body',
   'location',
   'max-time = 900',
-  'header = "Authorization: token ' + $token + '"',
+  $authLine,
   'header = "Accept: application/vnd.github+json"',
   'header = "User-Agent: hust-exam-publish"',
   'header = "X-GitHub-Api-Version: 2022-11-28"'
@@ -107,8 +115,26 @@ $api = "https://api.github.com/repos/$Owner/$Repo"
 $uploadBase = "https://uploads.github.com/repos/$Owner/$Repo"
 
 function CurlJson([string[]]$extra) {
-  $out = & curl.exe -K $cfg @extra 2>&1 | Out-String
-  return $out
+  # ★ 局部放宽：curl 把错误写到 stderr，而本脚本是 ErrorActionPreference=Stop，
+  #   5.1 下 `2>&1` 的原生命令 stderr 会被当成终止错误（11-25 踩过一次）。
+  #   查询不存在的 tag 会正常返回 404，那是流程的一部分，不是失败。
+  $old = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    return (& curl.exe -K $cfg @extra 2>$null | Out-String).Trim()
+  } finally {
+    $ErrorActionPreference = $old
+  }
+}
+
+# JSON 数组要显式解析：`@($text | ConvertFrom-Json)` 对数组会得到"嵌套一层"（1 个 Object[]），
+# 于是按 name 筛选就变成数组比较，`$_.name -eq $x.AssetName` 会把两个资产都算成命中。
+function ParseJsonArray([string]$text) {
+  if ([string]::IsNullOrWhiteSpace($text)) { return @() }
+  $value = ConvertFrom-Json -InputObject $text
+  if ($null -eq $value) { return @() }
+  if ($value -is [array]) { return $value }
+  return @($value)
 }
 
 try {
@@ -147,14 +173,19 @@ try {
 
     # 2) 上传两样资产（已存在就跳过）
     $existing = CurlJson @('-s', "$api/releases/$($release.id)/assets")
-    $assets = @()
-    try { $assets = @($existing | ConvertFrom-Json) } catch { $assets = @() }
+    $assets = ParseJsonArray $existing
     foreach ($pair in @(@{ Path = $x.Exe; Name = $x.AssetName }, @{ Path = $x.Sums; Name = 'SHA256SUMS.txt' })) {
       $have = $assets | Where-Object { $_.name -eq $pair.Name }
       if ($have) { Log "  资产已存在，跳过：$($pair.Name)"; continue }
       Log ("  上传 {0}（{1:N1} MB）…" -f $pair.Name, ((Get-Item $pair.Path).Length/1MB))
       $url = "$uploadBase/releases/$($release.id)/assets?name=$([uri]::EscapeDataString($pair.Name))"
-      $res = & curl.exe -K $cfg -s -X POST -H 'Content-Type: application/octet-stream' --data-binary "@$($pair.Path)" $url 2>&1 | Out-String
+      $oldErr = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      try {
+        $res = (& curl.exe -K $cfg -s -X POST -H 'Content-Type: application/octet-stream' --data-binary "@$($pair.Path)" $url 2>$null | Out-String).Trim()
+      } finally {
+        $ErrorActionPreference = $oldErr
+      }
       try { $up = $res | ConvertFrom-Json } catch { Die "上传 $($pair.Name) 失败：$res" }
       if (-not ($up.PSObject.Properties.Name -contains 'id')) { Die "上传 $($pair.Name) 返回异常：$res" }
       Log "  上传完成（asset id=$($up.id)，state=$($up.state)）"
@@ -162,21 +193,27 @@ try {
 
     # 3) 回读校验：资产 digest 必须等于本地哈希
     $final = CurlJson @('-s', "$api/releases/$($release.id)/assets")
-    $fa = @($final | ConvertFrom-Json)
-    $exeAsset = $fa | Where-Object { $_.name -eq $x.AssetName }
-    if ($null -eq $exeAsset) { Die "回读不到资产：$($x.AssetName)" }
-    if ($exeAsset.digest) {
+    $fa = ParseJsonArray $final
+    $exeHits = @($fa | Where-Object { [string]$_.name -eq [string]$x.AssetName })
+    if ($exeHits.Count -ne 1) { Die "回读资产数量异常（期望 1，实际 $($exeHits.Count)）：$($x.AssetName)" }
+    $exeAsset = $exeHits[0]
+    if (-not [string]::IsNullOrWhiteSpace($exeAsset.digest)) {
       $want = "sha256:$($x.Sha)"
-      if ($exeAsset.digest -ne $want) { Die "GitHub 侧 digest 与本地不一致：$($exeAsset.digest) vs $want" }
-      Log "  digest 一致：$($exeAsset.digest.Substring(0,19))…"
+      if ([string]$exeAsset.digest -ne $want) { Die "GitHub 侧 digest 与本地不一致：$($exeAsset.digest) vs $want" }
+      Log "  digest 一致：$(([string]$exeAsset.digest).Substring(0,19))…"
     } else {
       Log '  ⚠ GitHub 未返回 digest（旧接口），跳过回读比对'
     }
 
     # 4) 更新清单（contents API）
-    $manifestName = "$($x.Product).json"
+    # ★ 服务端的清单文件名是 `admin.json`（内部代号），tag 才用对外名 `server`——
+    #   写错文件名会让"检查更新"永远读不到新版（规格：发布与更新.md §2）。
+    $manifestName = if ($x.Product -eq 'server') { 'admin.json' } else { "$($x.Product).json" }
+    # product 字段用内部代号：客户端的 `fetchManifest` 会校验 `manifest.product === 本产品`，
+    # 服务端读的是 admin.json、期望 "admin"；写成 "server" 会直接被判 wrong-product。
+    $manifestProduct = if ($x.Product -eq 'server') { 'admin' } else { $x.Product }
     $manifest = [ordered]@{
-      product = $x.Product
+      product = $manifestProduct
       version = $Version
       url = "https://github.com/$Owner/$Repo/releases/download/$($x.TagName)/$($x.AssetName)"
       sha256 = $x.Sha
