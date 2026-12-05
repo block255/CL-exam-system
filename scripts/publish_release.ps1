@@ -1,6 +1,6 @@
 ﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存（PowerShell 5.1 靠 BOM 才能正确读中文）
 #
-# 把 `dist\<产品>\<版本>\` 里的安装器发到产物仓库（`block255/CL-exam-system-release`），
+# 把 `dist\<产品>\<版本>\` 里的安装器发到开源仓库（`block255/CL-exam-system` 的 Releases），
 # 并更新仓库根的四份清单（client.json / admin.json / editor.json / grader.json）。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\publish_release.ps1 -Version 0.2.4 -DryRun
@@ -18,7 +18,7 @@
 # token：`<工作区>\global_credentials\github_token.txt`（classic，repo scope），永不入库。
 # 日志：`打包暂存\日志\release\publish-<时间>.log`。
 #
-# 产物仓库只在"用户明确说要发"时才跑本脚本（全局《开发守则》§六.7：发布不是每批都做）。
+# 仓库只在"用户明确说要发"时才跑本脚本（全局《开发守则》§六.7：发布不是每批都做）。
 
 param(
   [Parameter(Mandatory = $true)][string]$Version,
@@ -26,8 +26,7 @@ param(
   # 每个产品的更新说明；不给就用默认的一句
   [hashtable]$Notes = @{},
   [string]$Owner = 'block255',
-  [string]$Repo = 'CL-exam-system-release',
-  [string]$SourceRepo = 'https://github.com/block255/CL_exam_system',
+  [string]$Repo = 'CL-exam-system',
   [switch]$DryRun
 )
 

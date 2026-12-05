@@ -16,7 +16,7 @@ import { mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs
 import { join } from 'node:path'
 
 /** 清单基址：**改这里就是改全部**（不给使用者配置项）。 */
-export const UPDATE_BASE = 'https://raw.githubusercontent.com/block255/CL-exam-system-release/main/'
+export const UPDATE_BASE = 'https://raw.githubusercontent.com/block255/CL-exam-system/main/'
 
 /** 请求超时（`发布与更新.md` §3：5 秒）。 */
 export const UPDATE_TIMEOUT_MS = 5000
