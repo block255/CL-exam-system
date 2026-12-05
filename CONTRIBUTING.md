@@ -14,7 +14,7 @@
 
 - Windows 10/11，Node ≥ 22，pnpm 11（用 `pnpm.cmd`，`pnpm.ps1` 可能被执行策略拦住）
 - 装依赖**一律**走 `scripts\dev.cmd install`：它先 dot-source `scripts\env.ps1`，把
-  `npm_config_cache` / `TEMP` 指到工作区 `_cache\`（沙箱只允许写工作区），并设 Electron 镜像
+  `npm_config_cache` / `TEMP` 指到工作区（`TEMP` → `tmp\`、依赖缓存 → 项目内 `依赖仓库\`；沙箱只允许写工作区），并设 Electron 镜像
 - `github.com` 在本机不可达时，Electron 二进制靠 `.npmrc` 里的 `electron_mirror` 走 npmmirror
 
 **脚本编码铁律（踩过多次的坑）**：
@@ -83,7 +83,7 @@ git config core.hooksPath .githooks
 - 权威顺序：**代码 + 测试 > design 现行规格 > 开发日志 > 交接快照 > 草稿**
 - 同一事实只在一处维护：架构 → `notes/design/`；过程 → `notes/dev_log/`；交接 → `notes/handover/`
 - 过期内容**直接删干净**：不留「已修订」「旧方案如下」之类横幅，也不留旧符号稿
-  （与 [`notes/README.md`](notes/README.md) 规则 3、全局《文档守则》§二 一致）
+  （与 [`notes/README.md`](notes/README.md) 规则 3、全局《文档守则》§三 一致）
 
 ## 7. 安全与隐私
 
@@ -94,5 +94,7 @@ git config core.hooksPath .githooks
 
 ## 8. 发布
 
-尚未建立发布流程。第一期形态定为：`scripts\build_win.ps1`（Electron 安装包）+ `scripts\build_web.ps1`（静态产物）。
+仓库是**源码 + 产物同仓**的开源仓库（`block255/CL-exam-system`）：四个产品各一个 tag、开发测试大包一个 tag；
+安装包等产物不入库，发版用 `scripts\publish_release.ps1`。规格见
+[`notes/design/发布与更新.md`](notes/design/发布与更新.md)。
 按全局约定：**改完 → 构建绿色开发版 → 用户上手验 → 确认后才发版**。
