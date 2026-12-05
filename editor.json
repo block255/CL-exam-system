@@ -1,7 +1,7 @@
 {
     "product":  "editor",
     "version":  "0.2.4",
-    "url":  "https://github.com/block255/CL-exam-system-release/releases/download/editor-v0.2.4/CL-Exam-System-Editor-Setup-0.2.4.exe",
+    "url":  "https://github.com/block255/CL-exam-system/releases/download/editor-v0.2.4/CL-Exam-System-Editor-Setup-0.2.4.exe",
     "sha256":  "f9f0a9ed17d6c22f748182a0376c9379530eac195f68d6ab2a7d7850840b00c7",
     "notes":  "本版与其它产品同号；编辑器无功能改动（随沙箱与界面修复一起重打）。",
     "publishedAt":  "2026-11-26T08:11:00+08:00"
