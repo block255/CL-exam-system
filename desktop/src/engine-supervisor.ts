@@ -26,7 +26,7 @@ export interface EngineStatus {
 export interface SupervisorOptions {
   entry: string
   toolsRoot: string
-  /** 容器宿主（沙箱用）；引擎那边拿不到就自己按仓库 `_cache` 猜 */
+  /** 容器宿主（沙箱用）；引擎那边拿不到就自己按仓库 `打包暂存\runner-host\` 猜 */
   runnerHost: string
   dataRoot: string
   port: number

@@ -17,8 +17,8 @@ import { teardownSession, rmWithRetry, type TeardownDeps } from '../src/teardown
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 async function freshRoot(): Promise<string> {
-  await mkdir(join(REPO, '_cache'), { recursive: true })
-  const root = await mkdtemp(join(REPO, '_cache', 'teardown-'))
+  await mkdir(join(REPO, '测试运行'), { recursive: true })
+  const root = await mkdtemp(join(REPO, '测试运行', 'teardown-'))
   configureRunnerCore({ toolsRoot: join(REPO, 'tools'), dataRoot: root, installRoot: REPO })
   return root
 }

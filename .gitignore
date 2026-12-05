@@ -51,8 +51,6 @@ test_data/sample-quick-paper.json
 *.log
 .vite/
 依赖仓库/
-# 开发期缓存目录（代码里的开发态 fallback 仍指向它；见 notes/design/工程配置.md）
-_cache/
 
 # ── 系统 / 编辑器 ──────────────────────────────────
 Thumbs.db

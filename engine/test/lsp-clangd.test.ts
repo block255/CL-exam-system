@@ -18,14 +18,14 @@ import { startLspSession, type LspSession } from '../src/lsp/server.ts'
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const CLANGD = join(REPO, 'tools', 'clangd', 'bin', 'clangd.exe')
 
-configureRunnerCore({ toolsRoot: join(REPO, 'tools'), dataRoot: join(REPO, '_cache', 'test-lsp'), installRoot: REPO })
+configureRunnerCore({ toolsRoot: join(REPO, 'tools'), dataRoot: join(REPO, '测试运行', 'test-lsp'), installRoot: REPO })
 loadBuiltinPacks()
 
 const skip = !existsSync(CLANGD) ? '没有 tools/clangd（先跑 scripts/fetch_tools.ps1）' : false
 
 async function tempPaths(): Promise<QuestionPaths> {
-  await mkdir(join(REPO, '_cache'), { recursive: true })
-  const dir = await mkdtemp(join(REPO, '_cache', 'lsp-clangd-'))
+  await mkdir(join(REPO, '测试运行'), { recursive: true })
+  const dir = await mkdtemp(join(REPO, '测试运行', 'lsp-clangd-'))
   return {
     sessionDir: dir,
     workspaceDir: join(dir, 'workspace'),

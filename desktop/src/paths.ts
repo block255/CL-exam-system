@@ -36,7 +36,7 @@ export interface AppPaths {
   toolsRoot: string
   /**
    * 容器宿主 `runner-host.exe`（沙箱用，规格 `notes/design/共享/沙箱.md`）。
-   * 开发期在 `_cache` 里 —— 那个位置**起不了容器**（工作区标记），引擎自检会降级。
+   * 开发期在 `打包暂存\runner-host\` 里 —— 那个位置**起不了容器**（工作区标记），引擎自检会降级。
    */
   runnerHost: string
   /** 会话数据根（作答存档、编译产物） */
@@ -63,9 +63,9 @@ export function resolvePaths(homeDir: string): AppPaths {
       webIndex: join(DEV_REPO, 'app', 'dist', 'index.html'),
       engineEntry: join(DEV_REPO, 'engine', 'src', 'index.ts'),
       toolsRoot: process.env.HUST_EXAM_TOOLS ?? join(DEV_REPO, 'tools'),
-      runnerHost: join(DEV_REPO, '_cache', 'runner-host', 'runner-host.exe'),
-      // 沙箱里 gcc 的孙子进程只能写工作区 → 开发期数据落在项目 _cache 里（工程配置 §3.1）
-      dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '_cache', IS_DEBUG ? 'desktop-data-debug' : 'desktop-data'),
+      runnerHost: join(DEV_REPO, '打包暂存', 'runner-host', 'runner-host.exe'),
+      // 沙箱里 gcc 的孙子进程只能写工作区 → 开发期数据落在项目 测试运行\ 里（工程配置 §3.1）
+      dataRoot: process.env.HUST_EXAM_DATA ?? join(DEV_REPO, '测试运行', IS_DEBUG ? 'desktop-data-debug' : 'desktop-data'),
       installDir: DEV_REPO,
       logDir: join(userData, 'logs'),
       userData,

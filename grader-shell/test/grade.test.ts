@@ -18,7 +18,7 @@ import { GradeEnvironmentError, gradeStudent } from '../src/grade.ts'
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const GCC = join(REPO, 'tools', 'mingw', 'bin', 'gcc.exe')
 const SKIP = existsSync(GCC) ? false : `缺少工具链 ${GCC}（先跑 scripts\\fetch_tools.ps1）`
-const WORK_TMP = join(REPO, '_cache', 'tmp')
+const WORK_TMP = join(REPO, '测试运行', 'tmp')
 
 const EXAM = 'exam-20261123-0900'
 const PROGRAM = '#include <stdio.h>\nint main(void){int a,b;if(scanf("%d %d",&a,&b)!=2)return 1;printf("%d\\n",a+b);return 0;}\n'

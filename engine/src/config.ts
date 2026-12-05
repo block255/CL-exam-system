@@ -40,11 +40,11 @@ export const PORT = Number(process.env.HUST_EXAM_ENGINE_PORT ?? 5731)
  * 容器宿主 `runner-host.exe`（规格见 `notes/design/共享/沙箱.md`）。
  *
  * - 打包后：`<安装目录>\resources\runner-host.exe`，由壳通过 `HUST_EXAM_RUNNER_HOST` 传进来
- * - 开发期：仓库 `_cache\runner-host\`。**这个位置跑不起来**（工作区里的文件带 AppContainer
+ * - 开发期：仓库 `打包暂存\runner-host\`。**这个位置跑不起来**（工作区里的文件带 AppContainer
  *   capability 标记，从那起的进程不能创建容器进程），所以自检会失败、沙箱自动降级。
  */
 export const RUNNER_HOST = resolve(
-  process.env.HUST_EXAM_RUNNER_HOST ?? join(REPO_ROOT, '_cache', 'runner-host', 'runner-host.exe'),
+  process.env.HUST_EXAM_RUNNER_HOST ?? join(REPO_ROOT, '打包暂存', 'runner-host', 'runner-host.exe'),
 )
 
 /**

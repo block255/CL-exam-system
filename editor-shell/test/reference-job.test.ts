@@ -22,7 +22,7 @@ const SKIP = existsSync(GCC) ? false : `缺少工具链 ${GCC}（先跑 scripts\
  * 临时工作区必须留在**仓库内**：工作区里的 gcc 带受限令牌，写不了工作区外
  * （`Cannot create temporary file … Permission denied`）。与 `TEMP` 指向哪无关。
  */
-const WORK_TMP = join(REPO, '_cache', 'tmp')
+const WORK_TMP = join(REPO, '测试运行', 'tmp')
 
 async function withWorkDir(fn: (dir: string) => Promise<void>): Promise<void> {
   await mkdir(WORK_TMP, { recursive: true })

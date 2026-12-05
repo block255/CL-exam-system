@@ -157,7 +157,7 @@
 
     <main id="groups"></main>
 
-    <!-- 开发夹具那一块；包态由 applyMode() 藏掉（包里没有 _cache\server-test）-->
+    <!-- 开发夹具那一块；包态由 applyMode() 藏掉（包里没有 测试运行\server-test）-->
     <section id="fixtures" hidden>
       <div class="head">
         <strong>测试数据</strong>
@@ -383,7 +383,7 @@
       /**
        * 开发态 / 包态两种模式。
        *
-       * 包态藏掉「测试数据」那一块：它的夹具在 `_cache\server-test`，包里没有，
+       * 包态藏掉「测试数据」那一块：它的夹具在 `测试运行\server-test`，包里没有，
        * 留着就是一排点了会报错的按钮。首次收到状态时决定，之后不再变。
        */
       function applyMode(bundled) {

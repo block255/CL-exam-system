@@ -15,8 +15,8 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 
 /** 起一个不会自己退出的进程（60 秒），拿它当"学生程序还在跑" */
 async function startHanging(): Promise<{ runner: ReturnType<typeof startProcess>; dir: string; exited: () => boolean }> {
-  await mkdir(join(REPO, '_cache'), { recursive: true })
-  const dir = await mkdtemp(join(REPO, '_cache', 'runner-kill-'))
+  await mkdir(join(REPO, '测试运行'), { recursive: true })
+  const dir = await mkdtemp(join(REPO, '测试运行', 'runner-kill-'))
   let exited = false
   const runner = startProcess(
     { command: [process.execPath, '-e', 'setTimeout(() => {}, 60000)'], cwd: dir, timeoutMs: 0 },
@@ -37,8 +37,8 @@ test('killAndWait：返回时 onExit 已经触发过（不是"发完信号就返
 })
 
 test('killAndWait：已经结束的进程直接返回 true，不挂住', async () => {
-  await mkdir(join(REPO, '_cache'), { recursive: true })
-  const dir = await mkdtemp(join(REPO, '_cache', 'runner-kill-'))
+  await mkdir(join(REPO, '测试运行'), { recursive: true })
+  const dir = await mkdtemp(join(REPO, '测试运行', 'runner-kill-'))
   try {
     let exitCount = 0
     const runner = startProcess(

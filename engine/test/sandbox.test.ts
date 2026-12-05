@@ -18,10 +18,10 @@ import { after, before, test } from 'node:test'
 import { startProcess, type SandboxSpec } from '@hust-exam/runner-core'
 
 const REPO = resolve(import.meta.dirname, '..', '..')
-const HOST_SRC = join(REPO, '_cache', 'runner-host', 'runner-host.exe')
+const HOST_SRC = join(REPO, '打包暂存', 'runner-host', 'runner-host.exe')
 const GCC = join(REPO, 'tools', 'mingw', 'bin', 'gcc.exe')
 /** 编译产物落在工作区内：带标记的 gcc 写不了工作区外 */
-const BUILD_DIR = join(REPO, '_cache', 'sandbox-test')
+const BUILD_DIR = join(REPO, '测试运行', 'sandbox-test')
 
 let root = '' // 区外的临时根
 let host = '' // 拷到区外的 runner-host.exe

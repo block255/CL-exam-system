@@ -25,8 +25,8 @@ import type { ReferenceProgress } from '../src/ipc.ts'
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const GCC = join(REPO, 'tools', 'mingw', 'bin', 'gcc.exe')
 const SKIP = existsSync(GCC) ? false : `缺少工具链 ${GCC}（先跑 scripts\\fetch_tools.ps1）`
-/** 见 reference-job.test.ts：工作区里的 gcc 写不了工作区外，临时目录留在 `_cache\tmp` */
-const WORK_TMP = join(REPO, '_cache', 'tmp')
+/** 见 reference-job.test.ts：工作区里的 gcc 写不了工作区外，临时目录留在 `测试运行\tmp` */
+const WORK_TMP = join(REPO, '测试运行', 'tmp')
 
 async function tempDir(): Promise<string> {
   await mkdir(WORK_TMP, { recursive: true })

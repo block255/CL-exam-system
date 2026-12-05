@@ -20,12 +20,12 @@ import {
 import { compileFlags, disposeMirror, prepareMirror } from '../src/lsp/mirror.ts'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-configureRunnerCore({ toolsRoot: join(REPO, 'tools'), dataRoot: join(REPO, '_cache', 'test-lsp'), installRoot: REPO })
+configureRunnerCore({ toolsRoot: join(REPO, 'tools'), dataRoot: join(REPO, '测试运行', 'test-lsp'), installRoot: REPO })
 loadBuiltinPacks()
 
 async function tempPaths(): Promise<QuestionPaths> {
-  await mkdir(join(REPO, '_cache'), { recursive: true })
-  const dir = await mkdtemp(join(REPO, '_cache', 'lsp-mirror-'))
+  await mkdir(join(REPO, '测试运行'), { recursive: true })
+  const dir = await mkdtemp(join(REPO, '测试运行', 'lsp-mirror-'))
   return {
     sessionDir: dir,
     workspaceDir: join(dir, 'workspace'),

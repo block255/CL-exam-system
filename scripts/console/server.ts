@@ -73,7 +73,7 @@ const HEALTH_INTERVAL_MS = 1000
  */
 const LOG_DIR = BUNDLED
   ? join(process.env.LOCALAPPDATA ?? tmpdir(), 'hust-exam-console')
-  : join(REPO, '_cache', 'console')
+  : join(REPO, '测试运行', 'console')
 mkdirSync(LOG_DIR, { recursive: true })
 const logFile = createWriteStream(join(LOG_DIR, 'server.log'), { flags: 'a' })
 const quiet = process.env.HUST_CONSOLE_QUIET === '1'
@@ -305,7 +305,7 @@ function snapshot(): unknown {
   return {
     consolePort: manifest.consolePort,
     runRoot: RUN_ROOT,
-    /** 包态：页面据此隐藏开发夹具那一块（包里没有 `_cache\server-test`）*/
+    /** 包态：页面据此隐藏开发夹具那一块（包里没有 `测试运行\server-test`）*/
     bundled: BUNDLED,
     stack: manifest.stack,
     groups: manifest.groups,
@@ -584,11 +584,11 @@ function readRunFile(path: string): RunFile | null {
   }
 }
 
-/** 安全阀：只肯动 `_cache\` 下的场次目录 */
+/** 安全阀：只肯动 `测试运行\` 下的场次目录 */
 function assertFixtureDir(dataRoot: string): void {
-  const cacheRoot = join(REPO, '_cache').toLowerCase()
-  if (resolve(dataRoot).toLowerCase().startsWith(cacheRoot)) return
-  throw new Error(`拒绝操作：${resolve(dataRoot)} 不在 _cache\\ 下`)
+  const fixtureRoot = join(REPO, '测试运行').toLowerCase()
+  if (resolve(dataRoot).toLowerCase().startsWith(fixtureRoot)) return
+  throw new Error(`拒绝操作：${resolve(dataRoot)} 不在 测试运行\\ 下`)
 }
 
 function isoLocal(date: Date): string {
@@ -631,7 +631,7 @@ function countDirs(dir: string): number {
 /**
  * 8080 上**真正在跑**的是哪一场。
  *
- * 开发控制台的测试数据区只认它自己那张卡的数据根（`_cache\server-test`），
+ * 开发控制台的测试数据区只认它自己那张卡的数据根（`测试运行\server-test`），
  * 但考试可能是**管理端**开的（数据根在管理端自己的 `data\` 下，不在夹具目录里）。
  * 两者不是同一个目录时，面板上的"清空交卷记录"看起来就像没生效——
  * 2026-11-15 用户就这么被坑了一次。所以这里读一下 `/api/meta` 的 examId，

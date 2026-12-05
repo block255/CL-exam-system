@@ -114,10 +114,10 @@ export class ConsoleBackend {
     // 冷启动要建 WS、读清单、探活一轮；10 秒足够，超过就是真出问题了
     for (let i = 0; i < 50; i += 1) {
       await sleep(200)
-      if (this.child === null) return '后端启动后立刻退出了（看 _cache\\console\\server.log）'
+      if (this.child === null) return '后端启动后立刻退出了（看 测试运行\\console\\server.log）'
       if ((await this.state(800)) !== null) return null
     }
-    return '后端 10 秒内没有就绪（端口被占？看 _cache\\console\\server.log）'
+    return '后端 10 秒内没有就绪（端口被占？看 测试运行\\console\\server.log）'
   }
 
   /** 优雅退出：先请后端自己收尾（它会 taskkill 掉所有受管进程），超时再强杀。返回耗时毫秒 */
