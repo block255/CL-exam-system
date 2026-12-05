@@ -50,6 +50,8 @@ test_data/sample-quick-paper.json
 .env.local
 *.log
 .vite/
+依赖仓库/
+# 开发期缓存目录（代码里的开发态 fallback 仍指向它；见 notes/design/工程配置.md）
 _cache/
 
 # ── 系统 / 编辑器 ──────────────────────────────────
@@ -63,3 +65,21 @@ desktop.ini
 # 第三方测试软件（只在开发机放，体积大，不入库）
 test_data/Lightsheet/
 test_data/数语引擎/
+
+# ── 打包与运行中间物（可整删，不入库）──────────────
+# 打包暂存/：pack_*.ps1 的 staging、runner-host 产物、meta、日志
+# 测试运行/：跑测试与调试生成的数据根（server-test、client-data*、lsp-*、cbatch-*）
+# 数据备份/：打包前从包里挪出来的真实数据（含真实场次与判题记录），**绝不入库**
+打包暂存/
+测试运行/
+数据备份/
+
+# ── 本地试验产物（生成物，不入库）──────────────────
+test_data/trial-*/
+test_data/样例/
+test_data/测试试卷*.examdraft.json
+
+# ── 内部过程文档（仓库只放 design 现行规格与索引）──
+notes/dev_log/
+notes/handover/
+notes/梳理讲解材料/

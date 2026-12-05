@@ -70,7 +70,7 @@ $esbuild = Join-Path $repo 'node_modules\.bin\esbuild.cmd'
 if (-not (Test-Path $esbuild)) { throw "找不到 esbuild：$esbuild（先跑 scripts\dev.cmd install）" }
 # ★ 先打到**区内**再拷出去：沙箱只给工作区写权限，esbuild 直接写绿色目录（工作区外）会
 #   `Failed to write to output file: Access is denied`（2026-11-15 实测；PowerShell 自己写区外是行的）
-$bundleDir = Join-Path $repo '_cache\admin-server'
+$bundleDir = Join-Path $repo '打包暂存\admin-server'
 New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
 $bundleOut = Join-Path $bundleDir 'server.mjs'
 & $esbuild (Join-Path $repo 'server\src\index.ts') --bundle --platform=node --format=esm --target=node22 --outfile=$bundleOut

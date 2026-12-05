@@ -26,9 +26,9 @@ const PAPER_PATH = join(SRC_DIR, 'C语言试卷-模拟-paper.json')
 const ANSWER_PATH = join(SRC_DIR, 'C语言试卷-模拟-answer.json')
 const DRAFT_PATH = join(SRC_DIR, 'C语言试卷-模拟.examdraft.json')
 const GCC = join(REPO, 'tools', 'mingw', 'bin', 'gcc.exe')
-const PROBE_DIR = join(REPO, '_cache', 'cbatch-probe')
+const PROBE_DIR = join(REPO, '测试运行', 'cbatch-probe')
 /** gcc 的临时文件也必须在工作区内：沙箱不让它写 %TEMP%（`Cannot create temporary file ... Permission denied`） */
-const PROBE_TMP = join(REPO, '_cache', 'cbatch-tmp')
+const PROBE_TMP = join(REPO, '测试运行', 'cbatch-tmp')
 mkdirSync(PROBE_TMP, { recursive: true })
 const GCC_ENV = { ...process.env, TMP: PROBE_TMP, TEMP: PROBE_TMP }
 

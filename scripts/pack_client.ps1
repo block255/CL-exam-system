@@ -100,11 +100,11 @@ Move-Item -LiteralPath (Join-Path $OutDir 'electron.exe') -Destination (Join-Pat
 Step '编译启动器（用随包 gcc）'
 $gcc = Join-Path $repo 'tools\mingw\bin\gcc.exe'
 if (-not (Test-Path -LiteralPath $gcc)) { throw "缺少编译器：$gcc`n先跑 scripts\fetch_tools.ps1" }
-$env:TMP = (Join-Path $repo '_cache\tmp'); $env:TEMP = $env:TMP
+$env:TMP = (Join-Path $repo '测试运行\tmp'); $env:TEMP = $env:TMP
 New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
 # 必须**先在工作区内**编译再拷出去：gcc 的孙子进程（ld.exe）写不了工作区外，
 # 沙箱下会报 `cannot open output file ... Permission denied`（工程配置 §6 记过这条）
-$launcherBuild = Join-Path $repo '_cache\launcher-build'
+$launcherBuild = Join-Path $repo '打包暂存\launcher-build'
 New-Item -ItemType Directory -Force -Path $launcherBuild | Out-Null
 $launcherExe = Join-Path $launcherBuild 'HUST-Exam-Client.exe'
 & $gcc -O2 -municode -mwindows -o $launcherExe (Join-Path $repo 'desktop\launcher\launcher.c')
@@ -203,7 +203,7 @@ if ($CopyTools) {
 # runner-host.exe 把学生程序关进 AppContainer + Job Object（规格 notes\design\共享\沙箱.md）。
 # 它是 C# 编的 .NET Framework 程序，Windows 10/11 自带运行时。
 Step '编译容器宿主（runner-host）'
-$rhCache = Join-Path $repo '_cache\runner-host'
+$rhCache = Join-Path $repo '打包暂存\runner-host'
 & powershell -ExecutionPolicy Bypass -File (Join-Path $repo 'runner-host\build.ps1') -OutDir $rhCache
 $rhExe = Join-Path $rhCache 'runner-host.exe'
 if (-not (Test-Path -LiteralPath $rhExe)) { throw 'runner-host 编译失败（没有产物）' }

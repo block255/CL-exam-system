@@ -29,7 +29,7 @@ exit /b 1
 :failed
 echo.
 echo   [X] Console backend exited with an error (see above).
-echo       Log: _cache\console\server.log
+echo       Log: server.log under the console data dir
 echo       Port 5740 may already be in use by another instance.
 echo.
 pause

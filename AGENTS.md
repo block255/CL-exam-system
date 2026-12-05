@@ -34,7 +34,7 @@
 ## 常用命令
 
 ```powershell
-scripts\dev.cmd install        # 装依赖（会先设好 _cache 与镜像）
+scripts\dev.cmd install        # 装依赖（会先设好临时目录与镜像）
 scripts\dev.cmd web            # http://127.0.0.1:5730
 scripts\dev.cmd engine         # http://127.0.0.1:5731/health
 scripts\dev.cmd desktop

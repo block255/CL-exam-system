@@ -33,10 +33,10 @@ $products = @{
 }
 
 function Get-Rcedit {
-  $rcedit = Join-Path $repo '_cache\tools\winCodeSign\rcedit-x64.exe'
+  $rcedit = Join-Path $repo '打包暂存\tools\winCodeSign\rcedit-x64.exe'
   if (Test-Path -LiteralPath $rcedit) { return $rcedit }
 
-  $tools = Join-Path $repo '_cache\tools'
+  $tools = Join-Path $repo '打包暂存\tools'
   New-Item -ItemType Directory -Force -Path $tools | Out-Null
   $archive = Join-Path $tools 'winCodeSign-2.6.0.7z'
   if (-not (Test-Path -LiteralPath $archive)) {
@@ -60,8 +60,8 @@ function Set-ExeMeta([string]$path) {
 
   $rcedit = Get-Rcedit
   # rcedit 在**工作区外**提交资源时会报 "Unable to commit changes"（实测：同样的文件搬进
-  # 工作区再改就成功）。所以先拷一份到 `_cache\meta\`，改完再拷回去。
-  $stage = Join-Path $repo '_cache\meta'
+  # 工作区再改就成功）。所以先拷一份到 `打包暂存\meta\`，改完再拷回去。
+  $stage = Join-Path $repo '打包暂存\meta'
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
   $temp = Join-Path $stage ([IO.Path]::GetFileName($path))
   Copy-Item -LiteralPath $path -Destination $temp -Force

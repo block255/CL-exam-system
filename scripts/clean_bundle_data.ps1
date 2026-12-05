@@ -1,11 +1,11 @@
-# ⚠️ 本文件必须以 UTF-8 BOM 保存
+﻿# ⚠️ 本文件必须以 UTF-8 BOM 保存
 #
 # 清掉大包里的**使用数据**：场次、提交、判题记录、编辑器草稿、管理端 profile、日志、站点配置。
 # 包只发程序，数据由各程序第一次运行时自己建。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\clean_bundle_data.ps1 -Bundle D:\Hust-CL-Exam-System\run\hust-exam-dev
 #
-# 做法是**移走**而不是删：统一挪到 `<仓库>\_cache\bundle-data-backup\<时间戳>\<程序>\`，
+# 做法是**移走**而不是删：统一挪到 `<仓库>\数据备份\<时间戳>\<程序>\`，
 # 需要找回测试场次时去那里。清完再扫一遍，发现禁用文件就抛错（让打包失败）。
 
 param(
@@ -18,7 +18,7 @@ $Bundle = [IO.Path]::GetFullPath($Bundle)
 if (-not (Test-Path -LiteralPath $Bundle)) { throw "找不到大包：$Bundle" }
 
 $repo = Split-Path -Parent $PSScriptRoot
-if ($BackupRoot -eq '') { $BackupRoot = Join-Path $repo '_cache\bundle-data-backup' }
+if ($BackupRoot -eq '') { $BackupRoot = Join-Path $repo '数据备份' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $BackupRoot $stamp
 New-Item -ItemType Directory -Force -Path $backup | Out-Null

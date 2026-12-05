@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File runner-host\build.ps1
 #
-# 产物默认落在 _cache\runner-host\runner-host.exe，由 pack_client.ps1 拷进包里。
+# 产物默认落在 打包暂存\runner-host\runner-host.exe，由 pack_client.ps1 拷进包里。
 #
 # 为什么用 C# 而不是 C：C 版在这台机器上始终拿不到可用的 container（CreateProcess
 # 报 87 / 5），同样的 P/Invoke 顺序在 .NET 里一次就通。Windows 10/11 自带 .NET
@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
-if ($OutDir -eq '') { $OutDir = Join-Path $repo '_cache\runner-host' }
+if ($OutDir -eq '') { $OutDir = Join-Path $repo '打包暂存\runner-host' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'

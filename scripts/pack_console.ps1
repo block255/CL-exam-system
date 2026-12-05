@@ -70,7 +70,7 @@ if (-not (Test-Path $esbuild)) { throw "找不到 esbuild：$esbuild（先跑 sc
 $serverDir = Join-Path $appDir 'server'
 New-Item -ItemType Directory -Force -Path $serverDir | Out-Null
 # 先打到区内再拷：这个环境里外部进程只能写工作区
-$bundleDir = Join-Path $repo '_cache\console-server'
+$bundleDir = Join-Path $repo '打包暂存\console-server'
 New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
 $bundleOut = Join-Path $bundleDir 'server.mjs'
 # ws 是 CommonJS，直接 bundle 进 ESM 会在运行时报 Dynamic require of "events" is not supported"，

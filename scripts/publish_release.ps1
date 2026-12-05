@@ -16,7 +16,7 @@
 #
 # 前置：本机要能连 GitHub（本机 hosts 被 S302 指向 127.0.0.1，**先启动 Steamcommunity_302**）。
 # token：`<工作区>\global_credentials\github_token.txt`（classic，repo scope），永不入库。
-# 日志：`_cache\release\publish-<时间>.log`。
+# 日志：`打包暂存\日志\release\publish-<时间>.log`。
 #
 # 产物仓库只在"用户明确说要发"时才跑本脚本（全局《开发守则》§六.7：发布不是每批都做）。
 
@@ -37,7 +37,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $workspace = Split-Path (Split-Path $repoRoot -Parent) -Parent
-$logDir = Join-Path $repoRoot '_cache\release'
+$logDir = Join-Path $repoRoot '打包暂存\日志\release'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 $log = Join-Path $logDir "publish-$stamp.log"

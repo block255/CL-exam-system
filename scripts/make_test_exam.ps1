@@ -6,11 +6,11 @@
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinutes 1 -Students 5
-#   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -OutDir _cache\my-exam -KeepSubmissions
+#   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -OutDir 测试运行\my-exam -KeepSubmissions
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -Status idle   # 只看首页「尚未收到考试信息」
 #   powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -PaperPath test_data\sample-python-paper.json
 #
-# 默认写到 _cache\server-test（控制台「考试服务（预设数据）」那张卡读的就是它的 server.json）。
+# 默认写到 测试运行\server-test（控制台「考试服务（预设数据）」那张卡读的就是它的 server.json）。
 # 改完必须**重启那张卡**：配置与场次都是服务端启动时读进内存的。
 #
 # ★ 时间轴与状态只认 `run.json`（ADR-030）：试卷里**没有** startAt/endAt，
@@ -42,15 +42,15 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $enc = New-Object System.Text.UTF8Encoding($false)
 
-if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = Join-Path $repo '_cache\server-test' }
+if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = Join-Path $repo '测试运行\server-test' }
 if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $repo $OutDir }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 
-# 安全阀：默认只肯清 `_cache\` 下的目录，别把真数据当成测试场次
-$cacheRoot = [IO.Path]::GetFullPath((Join-Path $repo '_cache'))
+# 安全阀：默认只肯清 `测试运行\` 下的目录，别把真数据当成测试场次
+$cacheRoot = [IO.Path]::GetFullPath((Join-Path $repo '测试运行'))
 $insideCache = $OutDir.StartsWith($cacheRoot, [StringComparison]::OrdinalIgnoreCase)
 if (-not $KeepSubmissions -and -not $insideCache -and -not $Force) {
-  throw ("拒绝清理 $OutDir —— 它不在 _cache\ 下。" + "确定是测试目录就加 -Force；不想清就加 -KeepSubmissions。")
+  throw ("拒绝清理 $OutDir —— 它不在 测试运行\ 下。" + "确定是测试目录就加 -Force；不想清就加 -KeepSubmissions。")
 }
 
 if ([string]::IsNullOrWhiteSpace($PaperPath)) {

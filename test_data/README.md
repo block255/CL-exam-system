@@ -22,7 +22,7 @@
 试卷不再带时间，所以这件事由一个脚本一次做完（卷 + 名单 + `run.json`）：
 
 ```powershell
-# 2 分钟后开考、时长 20 分钟：验待考页 → 到点自动进考试（默认写 _cache\server-test）
+# 2 分钟后开考、时长 20 分钟：验待考页 → 到点自动进考试（默认写 测试运行\server-test）
 powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinutes 2
 
 # 已开考 30 秒、总时长 2 分钟：验倒计时 → 时间到自动交卷
@@ -32,7 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -StartInMinu
 powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -Status idle
 
 # 换名字 / 换目录
-powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -ExamId demo-1 -OutDir _cache\my-exam
+powershell -ExecutionPolicy Bypass -File scripts\make_test_exam.ps1 -ExamId demo-1 -OutDir 测试运行\my-exam
 ```
 
 它只改 `examId` / `title` / `durationMin`，题面内容永远只有一份来源。

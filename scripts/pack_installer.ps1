@@ -95,13 +95,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $payload $spec.ExeRel))) {
 }
 
 # ── 使用数据 / 运行日志 / 绝对路径快捷方式：一律不进包 ───────────
-# 挪走（不删）到 _cache\installer\payload-clean\<时间戳>\，然后再确认一遍真的没有了。
+# 挪走（不删）到 打包暂存\installer\payload-clean\<时间戳>\，然后再确认一遍真的没有了。
 # 服务端最容易踩：run\admin 里会有 data\（场次 + 学生提交 + admin-token）、profile\（日志）、
 # 还有 pack_admin 生成的 .lnk（存的是开发机绝对路径）。
 $junkDirs = @('data', 'profile', 'client.json', 'updates', 'sessions')
 $junkFiles = @('*.lnk', '*.log', '*.out', '*.err')
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$park = Join-Path $repo "_cache\installer\payload-clean\$stamp"
+$park = Join-Path $repo "打包暂存\installer\payload-clean\$stamp"
 $moved = @()
 foreach ($pat in $junkFiles) {
   foreach ($f in @(Get-ChildItem -LiteralPath $payload -Force -Filter $pat -ErrorAction SilentlyContinue)) {
@@ -138,7 +138,7 @@ Step ("载荷 {0}：{1:N1} MB / {2} 个文件" -f $payload, $mb, $stat.Count)
 # 而同样的文件拷一份到别处就能编）。所以编译用干净副本，编完就删。
 $buildPayload = $payload
 if (-not $NoStage) {
-  $stage = Join-Path $repo '_cache\installer\payload-stage'
+  $stage = Join-Path $repo '打包暂存\installer\payload-stage'
   Step "编译用副本：$stage（规避工具链上的容器授权 ACE，约 1 GB，几十秒）"
   if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -174,7 +174,7 @@ $nsisDir = Split-Path -Parent $NsisPath
 $makensis = $NsisPath
 
 # ── 头图（150×57）：装出来的向导左上角那块 ──────────────────
-$cacheDir = Join-Path $repo '_cache\installer'
+$cacheDir = Join-Path $repo '打包暂存\installer'
 New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
 $headerBmp = Join-Path $cacheDir 'header.bmp'
 if (-not $SkipHeader) {

@@ -18,11 +18,11 @@
       "id": "server",
       "name": "考试服务（预设数据）",
       "group": "server",
-      "hint": "无窗口；数据根 _cache\\server-test。与下面那张卡二选一",
+      "hint": "无窗口；数据根 测试运行\\server-test。与下面那张卡二选一",
       "script": "dev:server",
       "port": 8080,
       "health": "http://127.0.0.1:8080/api/meta",
-      "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/_cache/server-test/server.json" }
+      "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/测试运行/server-test/server.json" }
     },
     {
       "id": "admin",
@@ -47,10 +47,10 @@
           "id": "debug",
           "name": "debug 版",
           "entry": "${RUN}/client-debug/HUST-Exam-Client-Debug.exe",
-          "env": { "HUST_EXAM_DATA": "${REPO}/_cache/client-data-debug" }
+          "env": { "HUST_EXAM_DATA": "${REPO}/测试运行/client-data-debug" }
         }
       ],
-      "env": { "HUST_EXAM_DATA": "${REPO}/_cache/client-data" },
+      "env": { "HUST_EXAM_DATA": "${REPO}/测试运行/client-data" },
       "port": 5731,
       "health": "http://127.0.0.1:5731/health"
     },
@@ -62,7 +62,7 @@
       "script": "dev:engine",
       "port": 5731,
       "health": "http://127.0.0.1:5731/health",
-      "env": { "HUST_EXAM_DATA": "${REPO}/_cache/console/engine-data" }
+      "env": { "HUST_EXAM_DATA": "${REPO}/测试运行/console/engine-data" }
     },
     {
       "id": "web",
@@ -105,7 +105,7 @@
       "hint": "读 submissions 产出 batches/batch-*.zip（判题器的输入）",
       "command": "node",
       "args": ["server/src/batch.ts"],
-      "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/_cache/server-test/server.json" }
+      "env": { "HUST_EXAM_SERVER_CONFIG": "${REPO}/测试运行/server-test/server.json" }
     }
   ]
 }

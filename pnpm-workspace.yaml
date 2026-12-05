@@ -14,8 +14,8 @@ packages:
 
 # ── 包仓库位置 ───────────────────────────────────────────────
 # 默认 store 会落在 %LOCALAPPDATA%\pnpm\store（C 盘）；项目在 D 盘时 pnpm 会退回
-# 到工作区根建 .pnpm-store。统一压到工作区 _cache\ 下（可随时删，重建会自动下载）。
-storeDir: ../../_cache/pnpm-store
+# 到工作区根建 .pnpm-store。这里压到项目内的 依赖仓库\pnpm（可随时删，重建会自动下载）。
+storeDir: ./依赖仓库/pnpm
 
 # ── 依赖布局 ─────────────────────────────────────────────────
 # hoisted：依赖平铺到根 node_modules。

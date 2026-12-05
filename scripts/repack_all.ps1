@@ -47,7 +47,7 @@ $RunRoot = [IO.Path]::GetFullPath($RunRoot)
 if ($BundleDir -eq '') { $BundleDir = Join-Path $RunRoot 'hust-exam-dev' }
 $BundleDir = [IO.Path]::GetFullPath($BundleDir)
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
-$logDir = Join-Path $repo '_cache\repack'
+$logDir = Join-Path $repo '打包暂存\日志\repack'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir "repack-$stamp.log"
 $report = New-Object System.Collections.Generic.List[object]
@@ -100,7 +100,7 @@ if ($doBundle) {
 }
 $i = 1
 foreach ($line in $steps) { Write-Host ("  {0}" -f $line) }
-Write-Host '  预计 35–60 分钟（实测：大包约 3.5 分钟、zip 422 秒；磁盘慢的话更久）；日志写到 _cache\repack\' -ForegroundColor DarkGray
+Write-Host '  预计 35–60 分钟（实测：大包约 3.5 分钟、zip 422 秒；磁盘慢的话更久）；日志写到 打包暂存\日志\repack\' -ForegroundColor DarkGray
 if ($Preview) { Write-Host "`n[repack] -Preview：只看计划，未执行任何命令。" -ForegroundColor Yellow; exit 0 }
 
 # ── 前置检查 ─────────────────────────────────────────────────

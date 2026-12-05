@@ -70,7 +70,7 @@ try {
 }
 
 Write-Host '[build] runner-host'
-$rhCache = Join-Path $repo '_cache\runner-host'
+$rhCache = Join-Path $repo '打包暂存\runner-host'
 & powershell -ExecutionPolicy Bypass -File (Join-Path $repo 'runner-host\build.ps1') -OutDir $rhCache
 if (-not (Test-Path -LiteralPath (Join-Path $rhCache 'runner-host.exe'))) { throw 'runner-host 编译失败' }
 

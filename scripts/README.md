@@ -5,7 +5,7 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `env.ps1` | **点源**引入：把 npm 缓存/TEMP/electron 缓存重定向到 `_cache\`、设镜像。其它脚本第一行都 dot-source 它 |
+| `env.ps1` | **点源**引入：把 npm 缓存/TEMP/electron 缓存重定向到 `tmp\` 与 `依赖仓库\`、设镜像。其它脚本第一行都 dot-source 它 |
 | `dev.ps1` | 开发入口，`-Target web\|engine\|desktop\|install` |
 | `dev.cmd` | 上面的双击/命令行包装（`dev.cmd web`） |
 | `fetch_tools.ps1` | 从 `references\` 解压 clangd / pyright 到 `tools\`，并做可用性校验 |
@@ -56,9 +56,9 @@ powershell -ExecutionPolicy Bypass -File scripts\fix_electron.ps1
 
 | 内容 | 位置 | 谁设置的 |
 |---|---|---|
-| npm 包缓存 | `_cache\npm` | `env.ps1` |
-| 临时目录 | `_cache\tmp` | `env.ps1` |
-| electron 下载缓存 | `_cache\electron` | `env.ps1`（`electron_config_cache`） |
-| pnpm store | `<工作区根>\_cache\pnpm-store` | `pnpm-workspace.yaml` 的 `storeDir` 指到这里（工作区内、可随 `_cache\` 删）|
+| npm 包缓存 | `依赖仓库\npm` | `env.ps1` |
+| 临时目录 | `tmp` | `env.ps1` |
+| electron 下载缓存 | `依赖仓库\electron` | `env.ps1`（`electron_config_cache`） |
+| pnpm store | `<工作区根>\依赖仓库\pnpm` | `pnpm-workspace.yaml` 的 `storeDir` 指到这里（工作区内、可随 `依赖仓库\` 删）|
 
 > 待补：`build_web.ps1` / `build_win.ps1`（打包批次再加，不要提前写空壳）。
