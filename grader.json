@@ -1,0 +1,8 @@
+{
+    "product":  "grader",
+    "version":  "0.2.4",
+    "url":  "https://github.com/block255/CL-exam-system-release/releases/download/grader-v0.2.4/CL-Exam-System-Grader-Setup-0.2.4.exe",
+    "sha256":  "e9014adba79f334d99f20c81dfa2b1585f7c5c51e0bbd89087333e55964e1893",
+    "notes":  "修复：干净机器上预检误报「容器写不了自己的 TEMP」（根因同上是 profile 存在性判据），现在能建 profile、正常批改；安装器失败提示按原因区分。",
+    "publishedAt":  "2026-11-26T08:10:34+08:00"
+}
